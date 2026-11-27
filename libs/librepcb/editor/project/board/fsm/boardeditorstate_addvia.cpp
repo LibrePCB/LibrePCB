@@ -529,11 +529,11 @@ void BoardEditorState_AddVia::updateClosestNetSignal(
   // Otherwise the last candidate is returned.
   if (!mClosestNetSignalIsUpToDate) {
     const NetSignal* netsignal = getCurrentNetSignal();
-    std::shared_ptr<QGraphicsItem> item =
-        findItemAtPos(pos,
-                      FindFlag::Vias | FindFlag::FootprintPads |
-                          FindFlag::NetLines | FindFlag::AcceptNextGridMatch,
-                      nullptr, {}, {scene.getVias().value(mCurrentViaToPlace)});
+    std::shared_ptr<QGraphicsItem> item = findItemAtPos(
+        pos,
+        FindFlag::Vias | FindFlag::FootprintPads | FindFlag::BoardPads |
+            FindFlag::NetLines | FindFlag::AcceptNextGridMatch,
+        nullptr, {}, {scene.getVias().value(mCurrentViaToPlace)});
     if (auto netline = std::dynamic_pointer_cast<BGI_NetLine>(item)) {
       netsignal = netline->getNetLine().getNetSegment().getNetSignal();
     } else if (auto pad = std::dynamic_pointer_cast<BGI_Pad>(item)) {
