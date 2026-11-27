@@ -138,6 +138,82 @@ def approve_connection(client, app, helpers):
 RESISTOR_UUID = "ef80cd5e-2689-47ee-8888-31d04fc99174"
 DEMO_COMPONENT_UUID = "45022bef-9310-4aa2-92ef-acec1b95aa4e"
 
+# UUID of the "LibrePCB Base" library on the test API server (see
+# tests/data/server/api/v1/libraries/v1, downloaded from its "blobs").
+BASE_LIBRARY_UUID = "a9ddf0c6-9b1c-4730-b300-01b4f192ad40"
+
+
+def test_mcp_library_tools(librepcb, helpers, tmp_path):
+    """The library tools: Listing remote libraries, installing one from
+    the (mocked) library server, querying the library database with
+    raw SQL, and uninstalling again."""
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    config = tmp_path / ".config.json"
+
+    with librepcb.open() as app:
+        client = McpClient(config)
+        try:
+            approve_connection(client, app, helpers)
+
+            # List the remote libraries (fetched from the API server).
+            libraries = []
+            deadline = time.time() + 30
+            while True:
+                libraries = call_ok(client, "list_remote_libraries")
+                if libraries:
+                    break
+                assert time.time() < deadline, "no remote libraries showed up"
+                time.sleep(0.5)
+            names = {library["name"] for library in libraries}
+            assert "LibrePCB Base" in names, libraries
+            base = next(library for library in libraries
+                        if library["uuid"] == BASE_LIBRARY_UUID)
+            assert base["installed_version"] is None, base
+
+            # Installing an unknown library is rejected clearly.
+            raw = client.call_tool("install_libraries",
+                                   {"libraries": ["Nope"]})
+            assert raw["isError"] is True, raw
+            assert "no remote library matching 'Nope'" in tool_text(raw)
+
+            # Install by name; the download is served by the mock.
+            result = call_ok(client, "install_libraries",
+                             {"libraries": ["LibrePCB Base"]})
+            assert result["installed"][0]["name"] == "LibrePCB Base", result
+            libraries = call_ok(client, "list_remote_libraries")
+            base = next(library for library in libraries
+                        if library["uuid"] == BASE_LIBRARY_UUID)
+            assert base["installed_version"] is not None, base
+
+            # The library content is in the database now.
+            rows = call_ok(client, "query_library_database",
+                           {"query": "SELECT count(*) AS components "
+                                     "FROM components"})
+            assert rows[0]["components"] >= 10, rows
+            # The schema can be inspected.
+            rows = call_ok(client, "query_library_database",
+                           {"query": "SELECT count(*) AS tables "
+                                     "FROM sqlite_schema "
+                                     "WHERE sql IS NOT NULL"})
+            assert rows[0]["tables"] >= 10, rows
+
+            # Uninstall again, by UUID.
+            result = call_ok(client, "uninstall_libraries",
+                             {"libraries": [BASE_LIBRARY_UUID]})
+            assert result["uninstalled"][0]["name"] == "LibrePCB Base", result
+            libraries = call_ok(client, "list_remote_libraries")
+            base = next(library for library in libraries
+                        if library["uuid"] == BASE_LIBRARY_UUID)
+            assert base["installed_version"] is None, base
+            rows = call_ok(client, "query_library_database",
+                           {"query": "SELECT count(*) AS components "
+                                     "FROM components"})
+            assert rows[0]["components"] == 0, rows
+        finally:
+            client.close()
+
 
 def test_mcp_symbol_tools(librepcb, helpers, tmp_path):
     """The symbol tools: Searching the library database for parts,

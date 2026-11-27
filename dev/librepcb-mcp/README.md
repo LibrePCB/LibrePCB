@@ -8,8 +8,9 @@ EDA units (nanometers, microdegrees) are translated away, and the tools
 compose RPC calls into convenient workflows. See
 [dev/plans/mcp-server.md](../plans/mcp-server.md) for the design.
 
-**Status: PoC.** The tool surface is still small (workspace info and
-open projects so far) and grows with the RPC API.
+**Status: PoC.** The tool surface is still small (workspace info,
+projects, symbols and remote libraries so far) and grows with the RPC
+API.
 
 ## Prerequisites
 

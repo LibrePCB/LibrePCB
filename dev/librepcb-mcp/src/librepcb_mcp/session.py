@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 
 import librepcb_rpc
@@ -144,19 +145,47 @@ class Session:
         self._current_project = None
 
     def startup(self):
-        """Try to connect at server startup (best effort, never fatal).
+        """Try to connect in the background until it works.
 
-        Called in a background thread: The confirmation of an unknown
-        client key is interactive, so this must not delay the MCP
-        handshake.
+        The application may not be running (yet) when the MCP server
+        starts — a normal situation, since MCP clients start their
+        servers at client startup — so connection attempts are repeated
+        until the application is reachable. Tool calls reconnect
+        lazily anyway; this just makes the (possibly interactive)
+        connection happen early.
         """
-        try:
-            conn = self._connection()
-            print(f"Connected to LibrePCB {conn.server_version} "
-                  f"(session {conn.session}).", file=sys.stderr)
-        except Exception as e:
-            print(f"Warning: No LibrePCB connection yet ({e}). "
-                  "Retrying on the first tool call.", file=sys.stderr)
+        warned = False
+        while True:
+            try:
+                conn = self._connection()
+            except TimeoutError as e:
+                # The application is running, but the (interactive)
+                # authorization did not complete — maybe the user just
+                # missed the notification, so ask again later.
+                if not warned:
+                    print(f"Warning: No LibrePCB connection yet ({e}). "
+                          "Retrying in the background.", file=sys.stderr)
+                    warned = True
+                time.sleep(10.0)
+            except OSError as e:
+                # Note: TimeoutError is an OSError subclass, so it has
+                # to be caught first.
+                if not warned:
+                    print(f"Warning: No LibrePCB connection yet ({e}). "
+                          "Retrying in the background until the "
+                          "application is reachable.", file=sys.stderr)
+                    warned = True
+                time.sleep(1.0)
+            except librepcb_rpc.RpcError as e:
+                # Access was denied, or the server is not compatible:
+                # Retrying makes no sense (tool calls will report it).
+                print(f"Warning: No LibrePCB connection ({e.message}).",
+                      file=sys.stderr)
+                return
+            else:
+                print(f"Connected to LibrePCB {conn.server_version} "
+                      f"(session {conn.session}).", file=sys.stderr)
+                return
 
     def call(self, method, *args, timeout=DEFAULT_TIMEOUT, **kwargs):
         """Call an RPC method, (re)connecting as needed, and return the

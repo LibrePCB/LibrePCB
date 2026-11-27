@@ -12,8 +12,9 @@ hand-rolled protocol implementation (next to `dev/rpc-gui/client.py` and
 `tests/ui/rpc/test_rpc_server.py`), the protocol client is extracted into
 a shared library which both the rpc-gui and the MCP server use.
 
-**Status:** In development — milestones 1-4 (shared client library, MCP
-server skeleton, project & undo tools, symbol tools) are done.
+**Status:** In development — milestones 1-5 (shared client library, MCP
+server skeleton, project & undo tools, symbol tools, workspace
+libraries) are done.
 
 ## 1. Architecture
 
@@ -193,7 +194,9 @@ dev/librepcb-mcp/
 | Units are nm / µdeg integers | LLM-facing floats in mm / degrees, converted in `convert.py`. |
 | Rule-check message handles are transient | `run_rule_checks` stores them; `approve_rule_checks` approves by index, with a re-run hint when stale. |
 | MCP cannot return binaries | `export_graphics` without a path returns the blob as MCP image content; with a path it writes files and returns the paths. |
-| `WorkspaceDb` needs `wait()` after changes | `install_libraries` waits implicitly. |
+| `WorkspaceDb` needs `wait()` after changes | `install_libraries`/`uninstall_libraries` wait implicitly. |
+| Remote libraries are identified by UUID | `install_libraries`/`uninstall_libraries` accept names or UUIDs. |
+| No high-level library search API yet | `query_library_database` exposes `WorkspaceDb/query_sql` raw (read-only, unstable schema) until a proper wrapper exists. |
 
 ### 3.3 PoC tool surface (~16 tools)
 
@@ -201,7 +204,8 @@ dev/librepcb-mcp/
 `set_project_metadata`, `save_project`, `close_project`, `list_symbols`,
 `find_parts`, `add_symbol`, `add_gate`, `run_rule_checks`,
 `approve_rule_checks`, `export_graphics`, `undo`/`redo`,
-`get_workspace_info`, `install_libraries`.
+`get_workspace_info`, `list_remote_libraries`, `install_libraries`,
+`uninstall_libraries`, `query_library_database`.
 
 The old 58-tool surface of PR #1912 (see `rpc/librepcb-mcp-tools.yaml`)
 remains the long-term reference; the PoC covers what the current RPC API
@@ -253,10 +257,15 @@ default (production) workspace must never be read or written.
    variant; positions are mm, rotations degrees. Verified by
    `test_mcp_symbol_tools` against the real application (Populated
    Library incl. a multi-gate component).*
-5. **Rule checks** — run + approve-by-index with staleness handling.
-6. **Graphics export** — file mode + image content mode.
-7. **Workspace/libraries** — workspace info, `install_libraries` with
-   implicit `WorkspaceDb/wait`.
+5. **Workspace libraries** — `list_remote_libraries`,
+   `install_libraries`/`uninstall_libraries` (by name or UUID, implicit
+   `WorkspaceDb/wait`), `query_library_database` (raw
+   `WorkspaceDb/query_sql`; a proper wrapper comes later). *Status:
+   done — verified by `test_mcp_library_tools` against the real
+   application and the local test API server (install, query,
+   uninstall).*
+6. **Rule checks** — run + approve-by-index with staleness handling.
+7. **Graphics export** — file mode + image content mode.
 8. **README + `smoke.py`** + polish.
 
 ## 6. Deferred
