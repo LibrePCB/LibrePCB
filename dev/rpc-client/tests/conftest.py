@@ -22,11 +22,11 @@ NONCE = "mock-nonce"
 class MockServer:
     """A minimal RPC server for testing the client library."""
 
-    def __init__(self):
+    def __init__(self, port=0):
         self.received = []
         self.handler = self.handle_handshake
         self._listener = socket.socket()
-        self._listener.bind(("127.0.0.1", 0))
+        self._listener.bind(("127.0.0.1", port))
         self._listener.listen(1)
         self.port = self._listener.getsockname()[1]
         self._sock = None

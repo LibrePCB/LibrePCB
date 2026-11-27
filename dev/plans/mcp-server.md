@@ -12,7 +12,8 @@ hand-rolled protocol implementation (next to `dev/rpc-gui/client.py` and
 `tests/ui/rpc/test_rpc_server.py`), the protocol client is extracted into
 a shared library which both the rpc-gui and the MCP server use.
 
-**Status:** In development — milestone 1 (shared client library) is done.
+**Status:** In development — milestones 1-2 (shared client library, MCP
+server skeleton) are done.
 
 ## 1. Architecture
 
@@ -23,9 +24,10 @@ a shared library which both the rpc-gui and the MCP server use.
                 │ stdio, JSON
 ┌───────────────▽──────────────────────────────────────────────┐
 │ dev/librepcb-mcp  (package "librepcb-mcp")                    │
-│   FastMCP tools  ──higher-level, LLM-facing──┐               │
-│   session.py: connection, handle cache,      │               │
-│               "current project", conversions │               │
+│   MCP tools  ──higher-level, LLM-facing──┐                  │
+│   session.py: connection, handle cache,  │                  │
+│               "current project",        │                  │
+│               conversions               │                  │
 └───────────────△───────────────────────────────────────────────┘
                 │ in-process imports (editable path dependency)
 ┌───────────────▽──────────────────────────────────────────────┐
@@ -128,7 +130,7 @@ req.cancel()                    # -> [3, msgid]; completes exactly once
   (the server negotiated a protocol version this client does not speak).
 - **Threading:** one reader thread per connection; the msgid allocator
   and the socket writes are locked, so `call()` is safe from multiple
-  threads (FastMCP runs sync tools in worker threads).
+  threads (the mcp SDK runs sync tools in worker threads).
 - **Key handling:** `connect(name, keypair)` performs the whole
   handshake; the client is identified by its pubkey, so each client
   application uses its own key (each key is confirmed once by the user).
@@ -158,7 +160,7 @@ dev/librepcb-mcp/
   smoke.py                      # smoke test against a running application
   src/librepcb_mcp/
     __init__.py
-    server.py                   # FastMCP wiring, tool registration, main()
+    server.py                   # MCPServer wiring, tool registration, main()
     session.py                  # LibrePCBSession (see below)
     convert.py                  # mm<->nm, deg<->µdeg, binary->base64, ...
     tools/
@@ -229,10 +231,14 @@ default (production) workspace must never be read or written.
    import (minimal change, full `client.py` port deferred). *Status:
    done — 28 unit tests pass (in-process mock msgpack server), rpc-gui
    imports the generated `api` from the library.*
-2. **MCP skeleton** — FastMCP, session (connect/auth/reconnect, key in
+2. **MCP skeleton** — MCPServer, session (connect/auth/reconnect, key in
    gitignored `.config.json`), `get_workspace_info` +
    `list_open_projects`; Inspector check incl. the first-run approval
-   notification.
+   notification. *Status: done — implemented against the official
+   `mcp` SDK v2 (FastMCP was renamed to `MCPServer`); verified by the
+   system test `tests/ui/rpc/test_mcp_server.py` (a hand-rolled stdio
+   MCP client, incl. the approval click) against the real
+   application.*
 3. **Project & undo tools** — handle resolution, `set` merge,
    save/close/undo/redo.
 4. **Symbol tools** — `find_parts` (query_sql), `list_symbols`,

@@ -216,9 +216,6 @@ structs:
       - name: obj
         type: handle
         description: The opaque handle of the project (to be passed back in the "obj" key of requests targeting this project).
-      - name: uuid
-        type: string
-        description: The project UUID (null if the project file contains an invalid UUID).
       - name: name
         type: string
         description: The project name.

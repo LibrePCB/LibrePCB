@@ -43,5 +43,8 @@ build/
 __pycache__/
 *.pyc
 
+# LibrePCB MCP server (local client key, see dev/librepcb-mcp/README.md)
+dev/librepcb-mcp/.config.json
+
 # CMake
 CMakeLists.txt.user
