@@ -13,3 +13,16 @@ CLASSES = [
     "{{ cls.name or "Protocol" }}",
 {% endfor %}
 ]
+
+# The parameters of every method, by their wire method name, in
+# specification order. The receiver handle of non-static methods is the
+# reserved "obj" parameter (the first one). Positional arguments of
+# Connection.call() are mapped to these names, keyword arguments by name.
+METHODS = {
+{% for cls in spec.classes %}
+{% for method in cls.methods %}
+{% set names = (method.params or []) | map(attribute="name") | join('", "') %}
+    "{{ (cls.name ~ "/" ~ method.name) if cls.name else method.name }}": [{% if names %}"{{ names }}"{% endif %}],
+{% endfor %}
+{% endfor %}
+}

@@ -88,10 +88,29 @@ wheels = [
 ]
 
 [[package]]
+name = "librepcb-rpc"
+version = "0.1.0"
+source = { editable = "../rpc-client" }
+dependencies = [
+    { name = "pynacl" },
+    { name = "u-msgpack-python" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pynacl", specifier = ">=1.6" },
+    { name = "u-msgpack-python", specifier = ">=2.8" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
 name = "librepcb-rpc-gui"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "librepcb-rpc" },
     { name = "pynacl" },
     { name = "slint" },
     { name = "u-msgpack-python" },
@@ -99,6 +118,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "librepcb-rpc", editable = "../rpc-client" },
     { name = "pynacl", specifier = ">=1.6" },
     { name = "slint", specifier = "==1.17.1b2" },
     { name = "u-msgpack-python", specifier = ">=2.8" },

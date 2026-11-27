@@ -14,7 +14,7 @@ from datetime import timedelta
 import slint
 from nacl.signing import SigningKey
 
-import api
+from librepcb_rpc import api
 from client import RpcClient, fmt_value
 from pages.protocol import ProtocolPage
 from pages.project_editor import ProjectEditorPage

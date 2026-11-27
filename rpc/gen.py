@@ -23,8 +23,13 @@ templates from `rpc/templates/`:
   to read them from request arguments (`get`/`tryGet`).
 - `libs/librepcb/editor/rpc/api/commands.cpp` — the generated command
   dispatcher (see the RPC server documentation).
+- `dev/rpc-client/src/librepcb_rpc/api.py` — the protocol version, the
+  classes and the method parameters for the Python client library
+  (librepcb-rpc, used by the RPC GUI and the MCP server).
+- `dev/rpc-client/src/librepcb_rpc/errors.py` — the error classes for
+  the Python client library.
 
-Both files are committed to the repository, so building does not require
+All files are committed to the repository, so building does not require
 Python. Later, this script will also validate the specification file.
 
 Usage:
@@ -56,7 +61,10 @@ CMAKELISTS_FILE = REPO_DIR / "libs" / "librepcb" / "editor" / "CMakeLists.txt"
 COMMANDS_FILE = EDITOR_API_DIR / "commands.cpp"
 RPCERRORS_FILE = EDITOR_API_DIR / "rpcerrors.h"
 RPCTYPES_FILE = EDITOR_API_DIR / "rpctypes.h"
-RPCGUI_API_FILE = REPO_DIR / "dev" / "rpc-gui" / "api.py"
+RPCCLIENT_PACKAGE_DIR = (REPO_DIR / "dev" / "rpc-client" / "src"
+                         / "librepcb_rpc")
+RPCCLIENT_API_FILE = RPCCLIENT_PACKAGE_DIR / "api.py"
+RPCCLIENT_ERRORS_FILE = RPCCLIENT_PACKAGE_DIR / "errors.py"
 
 CPP_STUB = """/*
  * LibrePCB - Professional EDA for everyone!
@@ -237,10 +245,18 @@ def main():
     ), encoding="utf-8")
     print(f"Generated {COMMANDS_FILE}")
 
-    RPCGUI_API_FILE.write_text(env.get_template("api.py.j2").render(
-        spec=spec,
-    ), encoding="utf-8")
-    print(f"Generated {RPCGUI_API_FILE}")
+    rendered = env.get_template("api.py.j2").render(spec=spec)
+    # Unlike the C++/Rust files, no formatter adds the trailing newline.
+    if not rendered.endswith("\n"):
+        rendered += "\n"
+    RPCCLIENT_API_FILE.write_text(rendered, encoding="utf-8")
+    print(f"Generated {RPCCLIENT_API_FILE}")
+
+    rendered = env.get_template("errors.py.j2").render(spec=spec)
+    if not rendered.endswith("\n"):
+        rendered += "\n"
+    RPCCLIENT_ERRORS_FILE.write_text(rendered, encoding="utf-8")
+    print(f"Generated {RPCCLIENT_ERRORS_FILE}")
     return 0
 
 

@@ -12,7 +12,7 @@ hand-rolled protocol implementation (next to `dev/rpc-gui/client.py` and
 `tests/ui/rpc/test_rpc_server.py`), the protocol client is extracted into
 a shared library which both the rpc-gui and the MCP server use.
 
-**Status:** In development (milestone 1).
+**Status:** In development — milestone 1 (shared client library) is done.
 
 ## 1. Architecture
 
@@ -226,8 +226,9 @@ default (production) workspace must never be read or written.
 1. **`dev/rpc-client/`** — `Connection`/`RpcRequest` (chainable),
    `generate_keypair()`, `connect()`, streaming merge; `rpc/gen.py`
    emits `api.py` + `errors.py` there; rpc-gui switches its `api`
-   import (minimal change, full `client.py` port deferred). *Status: in
-   progress.*
+   import (minimal change, full `client.py` port deferred). *Status:
+   done — 28 unit tests pass (in-process mock msgpack server), rpc-gui
+   imports the generated `api` from the library.*
 2. **MCP skeleton** — FastMCP, session (connect/auth/reconnect, key in
    gitignored `.config.json`), `get_workspace_info` +
    `list_open_projects`; Inspector check incl. the first-run approval
