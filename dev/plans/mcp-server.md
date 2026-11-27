@@ -12,8 +12,8 @@ hand-rolled protocol implementation (next to `dev/rpc-gui/client.py` and
 `tests/ui/rpc/test_rpc_server.py`), the protocol client is extracted into
 a shared library which both the rpc-gui and the MCP server use.
 
-**Status:** In development — milestones 1-2 (shared client library, MCP
-server skeleton) are done.
+**Status:** In development — milestones 1-3 (shared client library, MCP
+server skeleton, project & undo tools) are done.
 
 ## 1. Architecture
 
@@ -188,7 +188,7 @@ dev/librepcb-mcp/
 | RPC-level problem | MCP-level solution |
 |---|---|
 | Opaque handles (`obj`) | The session resolves projects/schematics by name, uuid, path or index; tools never expose handles. Recovery from `InvalidHandle`: re-list + retry once. |
-| `ProjectEditor/set` requires all fields | `set_project_metadata` fetches the current values, merges the overrides and calls `set`. |
+| `ProjectEditor/set` requires all fields (per spec) | `set_project_metadata` only sends the provided fields (the implementation accepts partial updates) and refuses empty calls. |
 | `SymbolInstance/add` needs library UUIDs | `find_parts` (via `WorkspaceDb/query_sql`) returns ready-to-use identifier bundles; `add_symbol` accepts those or raw UUIDs. The LLM never writes SQL. |
 | Units are nm / µdeg integers | LLM-facing floats in mm / degrees, converted in `convert.py`. |
 | Rule-check message handles are transient | `run_rule_checks` stores them; `approve_rule_checks` approves by index, with a re-run hint when stale. |
@@ -239,8 +239,12 @@ default (production) workspace must never be read or written.
    system test `tests/ui/rpc/test_mcp_server.py` (a hand-rolled stdio
    MCP client, incl. the approval click) against the real
    application.*
-3. **Project & undo tools** — handle resolution, `set` merge,
-   save/close/undo/redo.
+3. **Project & undo tools** — handle resolution, metadata editing,
+   save/close/undo/redo. *Status: done — the session resolves projects
+   by name/UUID/path/index (with stale-handle recovery);
+   `close_project` refuses to discard unsaved changes unless forced;
+   `get_project` includes the undo/redo state; verified by
+   `test_mcp_project_tools` against the real application.*
 4. **Symbol tools** — `find_parts` (query_sql), `list_symbols`,
    `add_symbol`, `add_gate`.
 5. **Rule checks** — run + approve-by-index with staleness handling.

@@ -104,6 +104,16 @@ def tool_text(result):
         if block.get("type") == "text")
 
 
+def call_ok(client, name, arguments=None):
+    """Call a tool, assert success and return its parsed JSON result."""
+    raw = client.call_tool(name, arguments)
+    assert not raw.get("isError"), (
+        f"tool {name} failed: {tool_text(raw)}\n"
+        "--- server stderr (last lines) ---\n"
+        + "".join(client.stderr_lines[-40:]))
+    return json.loads(tool_text(raw))
+
+
 # --- The tests --------------------------------------------------------------
 
 
@@ -142,16 +152,11 @@ def test_mcp_server(librepcb, helpers, tmp_path):
             projects = []
             deadline = time.time() + 10
             while True:
-                raw = client.call_tool("list_open_projects")
-                assert not raw.get("isError"), (
-                    tool_text(raw)
-                    + "\n--- server stderr (last lines) ---\n"
-                    + "".join(client.stderr_lines[-40:]))
-                projects = json.loads(tool_text(raw))
+                projects = call_ok(client, "list_open_projects")
                 if any(p["name"] == "Empty Project" for p in projects):
                     break
                 assert time.time() < deadline, \
-                    f"the project did not show up: {result}"
+                    f"the project did not show up: {projects}"
                 time.sleep(0.1)
             project = next(p for p in projects
                            if p["name"] == "Empty Project")
@@ -171,3 +176,107 @@ def test_mcp_server_not_running(tmp_path):
         assert "Could not connect" in tool_text(result), result
     finally:
         client.close()
+
+
+def test_mcp_project_tools(librepcb, helpers, tmp_path):
+    """The project tools: implicit resolution of the CLI-opened project,
+    metadata editing with undo/redo, saving, the guarded close, opening
+    by path, creating a new project and explicit resolution."""
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    config = tmp_path / ".config.json"
+
+    with librepcb.open() as app:
+        client = McpClient(config)
+        try:
+            notification = helpers.wait_for_notification(
+                app, "RPC Connection Request")
+            notification.trigger()
+
+            # The CLI project is opened asynchronously, so poll until it
+            # shows up.
+            deadline = time.time() + 10
+            while not call_ok(client, "list_open_projects"):
+                assert time.time() < deadline, "the project did not show up"
+                time.sleep(0.1)
+
+            # get_project resolves the only open project implicitly.
+            info = call_ok(client, "get_project")
+            assert info["name"] == "Empty Project"
+            assert info["unsaved_changes"] is False
+            assert len(info["sheets"]) == 1, info
+            assert len(info["boards"]) == 1, info
+            assert info["sheets"][0]["name"], info
+            assert info["next_undo"] is None and info["next_redo"] is None
+            initial_author = info["author"]
+            initial_version = info["version"]
+            path = info["path"]
+            assert path.endswith("Empty Project.lpp"), path
+
+            # Set metadata: Only the given fields change.
+            info = call_ok(client, "set_project_metadata",
+                           {"author": "MCP Test", "version": "1.2.3"})
+            assert info["author"] == "MCP Test"
+            assert info["version"] == "1.2.3"
+            assert info["name"] == "Empty Project"  # Untouched.
+            assert info["unsaved_changes"] is True
+
+            # Undo reverts, redo re-applies.
+            state = call_ok(client, "undo")
+            assert state["undone"], state
+            info = call_ok(client, "get_project")
+            assert info["author"] == initial_author
+            assert info["version"] == initial_version
+            assert info["next_undo"] is None
+            assert info["next_redo"] == state["undone"]
+            state = call_ok(client, "redo")
+            assert state["redone"] is not None, state
+            info = call_ok(client, "get_project")
+            assert info["author"] == "MCP Test"
+
+            # Save clears the unsaved state.
+            result = call_ok(client, "save_project")
+            assert result == {"saved": True, "project": "Empty Project"}
+            assert call_ok(client, "get_project")["unsaved_changes"] is False
+
+            # Closing a project with unsaved changes is guarded...
+            call_ok(client, "set_project_metadata", {"author": "Lost Author"})
+            raw = client.call_tool("close_project")
+            assert raw["isError"] is True, raw
+            assert "unsaved" in tool_text(raw), tool_text(raw)
+            # ...but can be forced.
+            result = call_ok(client, "close_project",
+                             {"discard_unsaved_changes": True})
+            assert result == {"closed": True, "project": "Empty Project"}
+            assert call_ok(client, "list_open_projects") == []
+
+            # Reopen by path: The saved (not the discarded) author.
+            info = call_ok(client, "open_project", {"path": path})
+            assert info["name"] == "Empty Project"
+            info = call_ok(client, "get_project")
+            assert info["author"] == "MCP Test"
+            assert info["unsaved_changes"] is False
+
+            # Create another project — now two are open, so explicit
+            # references are needed (by name, index and path).
+            new_path = str(tmp_path / "MCP Test Project"
+                           / "MCP Test Project.lpp")
+            info = call_ok(client, "create_project",
+                           {"path": new_path, "name": "MCP Test"})
+            assert info["name"] == "MCP Test"
+            assert info["path"] == new_path
+            projects = call_ok(client, "list_open_projects")
+            assert {p["name"] for p in projects} == \
+                {"Empty Project", "MCP Test"}
+            info = call_ok(client, "get_project", {"project": "MCP Test"})
+            assert info["name"] == "MCP Test"
+            for index in (1, 2):
+                info = call_ok(client, "get_project", {"project": index})
+                assert info["name"] in ("Empty Project", "MCP Test")
+            # An unknown reference is reported clearly.
+            raw = client.call_tool("get_project", {"project": "Nope"})
+            assert raw["isError"] is True, raw
+            assert "no open project matching 'Nope'" in tool_text(raw)
+        finally:
+            client.close()

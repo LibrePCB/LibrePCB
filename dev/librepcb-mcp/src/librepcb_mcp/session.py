@@ -33,6 +33,74 @@ DEFAULT_TIMEOUT = 120.0
 # client key is interactive, so this may take a while on first use.
 CONNECT_TIMEOUT = 60.0
 
+# The RPC error code for an invalid object handle (see rpc/api.yml).
+_ERROR_INVALID_HANDLE = 41
+
+
+class RpcToolError(ToolError):
+    """A tool failure caused by an RPC error (see rpc/api.yml).
+
+    The RPC error code is attached, so callers can react to specific
+    errors — e.g. re-resolve a stale handle on RpcInvalidHandle.
+    """
+
+    def __init__(self, error):
+        super().__init__(f"{error.message} (RPC error {error.code}).")
+        self.code = error.code
+
+
+def _project_overview(projects):
+    """Format the open projects for an error message."""
+    return ", ".join(
+        f"{index + 1}: {p['name']} ({p['path']})"
+        for index, p in enumerate(projects))
+
+
+def _match_project(projects, ref, current):
+    """Pick one project from a list by reference.
+
+    The ref may be None (the only open project, or the last used one),
+    a 1-based index, the project name, its UUID or its file path.
+    """
+    if not projects:
+        raise ToolError(
+            "No project is open in LibrePCB. Open one with open_project "
+            "or create_project first.")
+    if ref is None:
+        if len(projects) == 1:
+            return projects[0]
+        for project in projects:
+            if project["obj"] == current:
+                return project
+        raise ToolError(
+            "Multiple projects are open, so the 'project' argument is "
+            "required (name, UUID, path or index): "
+            + _project_overview(projects))
+    if isinstance(ref, int):
+        if 1 <= ref <= len(projects):
+            return projects[ref - 1]
+        raise ToolError(
+            f"There is no project with index {ref} (valid: 1-"
+            f"{len(projects)}): " + _project_overview(projects))
+    for predicate in (
+            # By UUID, then by exact path, path basename and name
+            # (each step case-insensitive on the name as a fallback).
+            lambda p: p.get("uuid") and p["uuid"].lower() == ref.lower(),
+            lambda p: p["path"] == ref,
+            lambda p: os.path.basename(p["path"]) == ref,
+            lambda p: p["name"] == ref,
+            lambda p: p["name"].lower() == ref.lower()):
+        matches = [p for p in projects if predicate(p)]
+        if len(matches) > 1:
+            raise ToolError(
+                f"The project reference {ref!r} is ambiguous: "
+                + _project_overview(matches))
+        if matches:
+            return matches[0]
+    raise ToolError(
+        f"There is no open project matching {ref!r}: "
+        + _project_overview(projects))
+
 
 def load_keypair(config_file=CONFIG_FILE):
     """The client keypair of the MCP server.
@@ -72,6 +140,8 @@ class Session:
         self._connect_timeout = connect_timeout
         self._conn = None
         self._connect_lock = threading.Lock()
+        # The handle of the project used last (for implicit resolution).
+        self._current_project = None
 
     def startup(self):
         """Try to connect at server startup (best effort, never fatal).
@@ -129,8 +199,7 @@ class Session:
             try:
                 return conn.call(method, *args, **kwargs).wait(timeout)
             except librepcb_rpc.RpcError as e:
-                raise ToolError(
-                    f"{e.message} (RPC error {e.code}).") from e
+                raise RpcToolError(e) from e
             except TimeoutError:
                 raise ToolError(
                     f"{method} did not complete within {timeout} s. Is "
@@ -142,6 +211,51 @@ class Session:
                     "Lost the connection to LibrePCB. Is the "
                     "application still running?") from None
         raise AssertionError("unreachable")
+
+    # --- Project resolution ------------------------------------------------
+
+    def resolve_project(self, ref=None):
+        """Resolve a project reference to its (handle, summary).
+
+        The ref may be None (the only open project, or the one used
+        last), a 1-based index, the project name, its UUID or its file
+        path. The resolved project is remembered for implicit
+        resolution by later calls.
+        """
+        projects = self.call("ProjectEditor/list").get("projects", [])
+        summary = _match_project(projects, ref, self._current_project)
+        self._current_project = summary["obj"]
+        return summary["obj"], summary
+
+    def call_project(self, ref, method, *args, timeout=DEFAULT_TIMEOUT,
+                     **kwargs):
+        """Call a method on a project (by reference).
+
+        Recovers from a stale handle: Handles die e.g. when the project
+        is closed, so an InvalidHandle error re-resolves the reference
+        and retries once (the failed command did nothing, so this is
+        safe). For an implicit reference (None) the retry is skipped —
+        re-resolving it could then pick a different project.
+        """
+        handle, _ = self.resolve_project(ref)
+        try:
+            return self.call(method, handle, *args, timeout=timeout,
+                             **kwargs)
+        except RpcToolError as e:
+            if e.code != _ERROR_INVALID_HANDLE or ref is None:
+                raise
+            handle, _ = self.resolve_project(ref)
+            return self.call(method, handle, *args, timeout=timeout,
+                             **kwargs)
+
+    def use_project(self, handle):
+        """Remember the project used last (for implicit resolution)."""
+        self._current_project = handle
+
+    def forget_project(self, handle):
+        """Forget the last-used project (e.g. after closing it)."""
+        if self._current_project == handle:
+            self._current_project = None
 
     def _connection(self):
         """The authenticated connection, connecting if needed.
