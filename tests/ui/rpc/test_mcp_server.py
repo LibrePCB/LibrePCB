@@ -114,7 +114,129 @@ def call_ok(client, name, arguments=None):
     return json.loads(tool_text(raw))
 
 
+def approve_connection(client, app, helpers):
+    """Wait for the first-connection approval notification and click it.
+
+    The client key is unknown to the application, so the connection
+    request has to be confirmed interactively.
+    """
+    try:
+        notification = helpers.wait_for_notification(
+            app, "RPC Connection Request", timeout=30)
+    except TimeoutError as e:
+        raise AssertionError(
+            "The RPC connection request notification did not appear.\n"
+            "--- MCP server stderr ---\n"
+            + "".join(client.stderr_lines)) from e
+    notification.trigger()
+
+
 # --- The tests --------------------------------------------------------------
+
+# UUIDs of the library components used by the tests (from the
+# "Populated Library" test library, tests/data/libraries).
+RESISTOR_UUID = "ef80cd5e-2689-47ee-8888-31d04fc99174"
+DEMO_COMPONENT_UUID = "45022bef-9310-4aa2-92ef-acec1b95aa4e"
+
+
+def test_mcp_symbol_tools(librepcb, helpers, tmp_path):
+    """The symbol tools: Searching the library database for parts,
+    placing symbols with default and with explicit representation/gate,
+    adding a gate of a multi-gate component, listing and undoing."""
+    librepcb.add_local_library_to_workspace("libraries/Populated Library.lplib")
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    config = tmp_path / ".config.json"
+
+    with librepcb.open() as app:
+        client = McpClient(config)
+        try:
+            approve_connection(client, app, helpers)
+
+            # find_parts waits for the library scan (WorkspaceDb/wait),
+            # but poll defensively until the resistor shows up.
+            parts = []
+            deadline = time.time() + 30
+            while True:
+                parts = [p for p in call_ok(client, "find_parts",
+                                            {"query": "resistor"})
+                         if p["component"] == RESISTOR_UUID]
+                if parts:
+                    break
+                assert time.time() < deadline, "the resistor did not show up"
+                time.sleep(0.5)
+            resistor = parts[0]
+            assert resistor["name"] == "Resistor", resistor
+            assert resistor["prefix"] == "R", resistor
+            assert resistor["default_value"] == "{{RESISTANCE}}", resistor
+            european = next(
+                r for r in resistor["representations"]
+                if r["name"] == "European")
+            assert european["norm"] == "IEC 60617", european
+            assert european["gates"], european
+            american = next(
+                r for r in resistor["representations"]
+                if r["name"] == "American")
+            assert american["gates"], american
+
+            # An empty query lists everything, up to the limit.
+            parts = call_ok(client, "find_parts", {})
+            assert len(parts) == 10, parts
+
+            # Place a resistor with the default representation & gate.
+            result = call_ok(client, "add_symbol", {
+                "component": RESISTOR_UUID, "x_mm": 10, "y_mm": 5,
+                "rotation_deg": 90})
+            assert result["name"] == "R1", result
+            assert result["x_mm"] == 10, result
+            assert result["y_mm"] == 5, result
+            assert result["rotation_deg"] == 90, result
+            assert result["mirror"] is False, result
+            resistor_instance = result["component"]
+
+            # Place another one with an explicit representation & gate.
+            result = call_ok(client, "add_symbol", {
+                "component": RESISTOR_UUID, "x_mm": 20, "y_mm": 6,
+                "representation": american["representation"],
+                "gate": american["gates"][0]["gate"]})
+            assert result["name"] == "R2", result
+
+            # A multi-gate component: The Demo Component has a variant
+            # with two gates, so its second gate can be added separately.
+            parts = call_ok(client, "find_parts", {"query": "Demo Component"})
+            demo = next(p for p in parts
+                         if p["component"] == DEMO_COMPONENT_UUID)
+            variant = next(v for v in demo["representations"]
+                           if len(v["gates"]) >= 2)
+            result = call_ok(client, "add_symbol", {
+                "component": DEMO_COMPONENT_UUID, "x_mm": 0, "y_mm": 0})
+            demo_instance = result["component"]
+            result = call_ok(client, "add_gate", {
+                "component_instance": demo_instance,
+                "gate": variant["gates"][1]["gate"],
+                "x_mm": 50, "y_mm": 50})
+
+            # All four symbols are placed, with converted units.
+            symbols = call_ok(client, "list_symbols")
+            names = [s["name"] for s in symbols]
+            assert len(symbols) == 4, symbols
+            assert "R1" in names and "R2" in names, names
+            placed = next(s for s in symbols if s["name"] == "R1")
+            assert placed["x_mm"] == 10, placed
+            assert placed["y_mm"] == 5, placed
+            assert placed["rotation_deg"] == 90, placed
+            assert placed["component"] == resistor_instance, placed
+            demo_symbols = [s for s in symbols
+                            if s["component"] == demo_instance]
+            assert len(demo_symbols) == 2, symbols
+
+            # The symbol tools work on the project's undo stack.
+            state = call_ok(client, "undo")
+            assert state["undone"], state
+            assert len(call_ok(client, "list_symbols")) == 3
+        finally:
+            client.close()
 
 
 def test_mcp_server(librepcb, helpers, tmp_path):
@@ -139,9 +261,7 @@ def test_mcp_server(librepcb, helpers, tmp_path):
 
             # The client key is unknown to the application, so the
             # connection request has to be confirmed interactively.
-            notification = helpers.wait_for_notification(
-                app, "RPC Connection Request")
-            notification.trigger()
+            approve_connection(client, app, helpers)
 
             # Workspace info → the workspace of this app instance.
             result = tool_text(client.call_tool("get_workspace_info"))
@@ -190,9 +310,7 @@ def test_mcp_project_tools(librepcb, helpers, tmp_path):
     with librepcb.open() as app:
         client = McpClient(config)
         try:
-            notification = helpers.wait_for_notification(
-                app, "RPC Connection Request")
-            notification.trigger()
+            approve_connection(client, app, helpers)
 
             # The CLI project is opened asynchronously, so poll until it
             # shows up.

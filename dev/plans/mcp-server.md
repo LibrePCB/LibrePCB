@@ -12,8 +12,8 @@ hand-rolled protocol implementation (next to `dev/rpc-gui/client.py` and
 `tests/ui/rpc/test_rpc_server.py`), the protocol client is extracted into
 a shared library which both the rpc-gui and the MCP server use.
 
-**Status:** In development — milestones 1-3 (shared client library, MCP
-server skeleton, project & undo tools) are done.
+**Status:** In development — milestones 1-4 (shared client library, MCP
+server skeleton, project & undo tools, symbol tools) are done.
 
 ## 1. Architecture
 
@@ -246,7 +246,13 @@ default (production) workspace must never be read or written.
    `get_project` includes the undo/redo state; verified by
    `test_mcp_project_tools` against the real application.*
 4. **Symbol tools** — `find_parts` (query_sql), `list_symbols`,
-   `add_symbol`, `add_gate`.
+   `add_symbol`, `add_gate`. *Status: done — `find_parts` searches the
+   (internal, unstable) library database with escaped SQL, attaches
+   representations/gates from `WorkspaceDb/get` and matching devices;
+   `add_symbol` defaults representation/gate to the component's first
+   variant; positions are mm, rotations degrees. Verified by
+   `test_mcp_symbol_tools` against the real application (Populated
+   Library incl. a multi-gate component).*
 5. **Rule checks** — run + approve-by-index with staleness handling.
 6. **Graphics export** — file mode + image content mode.
 7. **Workspace/libraries** — workspace info, `install_libraries` with

@@ -257,6 +257,41 @@ class Session:
         if self._current_project == handle:
             self._current_project = None
 
+    def resolve_schematic(self, project=None, schematic=None):
+        """Resolve a schematic sheet to its (handle, sheet, summary).
+
+        The project is resolved as by resolve_project(); the schematic
+        ref may be None (the first sheet), a 1-based index, the sheet
+        name or its UUID.
+        """
+        project_handle, summary = self.resolve_project(project)
+        details = self.call("ProjectEditor/get", project_handle)
+        sheets = details.get("sheets", [])
+        if not sheets:
+            raise ToolError(
+                f"The project '{summary['name']}' has no schematic sheets.")
+        if schematic is None:
+            sheet = sheets[0]
+        elif isinstance(schematic, int):
+            if not 1 <= schematic <= len(sheets):
+                raise ToolError(
+                    f"There is no schematic with index {schematic} "
+                    f"(valid: 1-{len(sheets)}): " + _sheet_overview(sheets))
+            sheet = sheets[schematic - 1]
+        else:
+            matches = [
+                sheet for sheet in sheets
+                if sheet.get("uuid") == schematic
+                or sheet.get("name") == schematic
+                or (sheet.get("name") or "").lower() == schematic.lower()
+            ]
+            if len(matches) != 1:
+                raise ToolError(
+                    f"There is no schematic matching {schematic!r}: "
+                    + _sheet_overview(sheets))
+            sheet = matches[0]
+        return sheet["obj"], sheet, summary
+
     def _connection(self):
         """The authenticated connection, connecting if needed.
 
@@ -272,3 +307,10 @@ class Session:
                 timeout=self._connect_timeout)
             self._conn = conn
             return conn
+
+
+def _sheet_overview(sheets):
+    """Format the schematic sheets of a project for an error message."""
+    return ", ".join(
+        f"{index + 1}: {sheet.get('name')}"
+        for index, sheet in enumerate(sheets))
