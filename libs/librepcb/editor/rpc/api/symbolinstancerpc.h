@@ -49,8 +49,11 @@ namespace rpc {
 /**
  * @brief The SymbolInstance RPC API (see the RPC server documentation)
  *
- * Read/modify the symbol instances of a schematic. The object handle is a
- * schematic handle, as returned by `ProjectEditor`.
+ * Read, add and place the symbol instances of a schematic. The handle is a
+ * `SchematicEditor` handle, the symbols are addressed by UUID. Symbols are
+ * removed by `SchematicEditor.edit` (or together with their component by
+ * `ComponentInstance.remove`). Component properties (designator, value,
+ * attributes, device) are modified by `ComponentInstance.set`.
  */
 class SymbolInstanceRpc final {
 public:
@@ -63,7 +66,7 @@ public:
   // General Methods
 
   /**
-   * @brief List all symbol instances in a schematic.
+   * @brief List all symbol instances of a schematic, with their pins.
    */
   static void list(GuiApplication& app, RpcObjectRegistry& registry,
                    RpcRequest& request);
@@ -75,19 +78,26 @@ public:
                   RpcRequest& request);
 
   /**
-   * @brief Set details about a symbol instance.
+   * @brief Move, rotate or mirror a symbol instance. Only the passed
+   *        properties are modified. Wires attached to the pins follow them
+   *        (but are not re-routed, update the net segments afterwards if
+   *        needed).
    */
   static void set(GuiApplication& app, RpcObjectRegistry& registry,
                   RpcRequest& request);
 
   /**
-   * @brief Add a symbol to a schematic.
+   * @brief Add a new component to the circuit, and its first gate as symbol
+   *        to the schematic (the library elements are copied into the project
+   *        library automatically). For components with several gates, add the
+   *        other gates with `add_gate`.
    */
   static void add(GuiApplication& app, RpcObjectRegistry& registry,
                   RpcRequest& request);
 
   /**
-   * @brief Add a symbol of an already existing component to a schematic.
+   * @brief Add a symbol of an already existing component (i.e. another gate
+   *        of a multi-gate component) to the schematic.
    */
   static void add_gate(GuiApplication& app, RpcObjectRegistry& registry,
                        RpcRequest& request);

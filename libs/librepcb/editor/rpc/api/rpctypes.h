@@ -114,6 +114,115 @@ struct RpcEnumTraits<AttributeType> {
 };
 
 /**
+ * @brief The LibraryElementType enum (see the API specification)
+ *
+ * The values are transferred as strings in lower_snake_case (the C++
+ * identifiers are derived from them). They are read from request
+ * arguments with the generic argument readers in rpchelpers.h.
+ */
+enum class LibraryElementType {
+  Library,
+  ComponentCategory,
+  PackageCategory,
+  Symbol,
+  Package,
+  Component,
+  Device,
+  Organization,
+};
+
+/**
+ * @brief Conversion data for the LibraryElementType enum
+ *
+ * Used by the generic argument readers in rpchelpers.h.
+ */
+template <>
+struct RpcEnumTraits<LibraryElementType> {
+  /// The enum name (used in error messages).
+  static constexpr const char* NAME = "LibraryElementType";
+
+  /// The map from wire strings to enum values.
+  static const QHash<QString, LibraryElementType>& mapFromString() noexcept {
+    static const QHash<QString, LibraryElementType> sMap = {
+        {"library", LibraryElementType::Library},
+        {"component_category", LibraryElementType::ComponentCategory},
+        {"package_category", LibraryElementType::PackageCategory},
+        {"symbol", LibraryElementType::Symbol},
+        {"package", LibraryElementType::Package},
+        {"component", LibraryElementType::Component},
+        {"device", LibraryElementType::Device},
+        {"organization", LibraryElementType::Organization},
+    };
+    return sMap;
+  }
+
+  /// The map from enum values to wire strings.
+  static const QHash<LibraryElementType, QString>& mapToString() noexcept {
+    static const QHash<LibraryElementType, QString> sMap = {
+        {LibraryElementType::Library, "library"},
+        {LibraryElementType::ComponentCategory, "component_category"},
+        {LibraryElementType::PackageCategory, "package_category"},
+        {LibraryElementType::Symbol, "symbol"},
+        {LibraryElementType::Package, "package"},
+        {LibraryElementType::Component, "component"},
+        {LibraryElementType::Device, "device"},
+        {LibraryElementType::Organization, "organization"},
+    };
+    return sMap;
+  }
+};
+
+/**
+ * @brief The PackageAssemblyType enum (see the API specification)
+ *
+ * The values are transferred as strings in lower_snake_case (the C++
+ * identifiers are derived from them). They are read from request
+ * arguments with the generic argument readers in rpchelpers.h.
+ */
+enum class PackageAssemblyType {
+  None,
+  Tht,
+  Smt,
+  Mixed,
+  Other,
+};
+
+/**
+ * @brief Conversion data for the PackageAssemblyType enum
+ *
+ * Used by the generic argument readers in rpchelpers.h.
+ */
+template <>
+struct RpcEnumTraits<PackageAssemblyType> {
+  /// The enum name (used in error messages).
+  static constexpr const char* NAME = "PackageAssemblyType";
+
+  /// The map from wire strings to enum values.
+  static const QHash<QString, PackageAssemblyType>& mapFromString() noexcept {
+    static const QHash<QString, PackageAssemblyType> sMap = {
+        {"none", PackageAssemblyType::None},
+        {"tht", PackageAssemblyType::Tht},
+        {"smt", PackageAssemblyType::Smt},
+        {"mixed", PackageAssemblyType::Mixed},
+        {"other", PackageAssemblyType::Other},
+    };
+    return sMap;
+  }
+
+  /// The map from enum values to wire strings.
+  static const QHash<PackageAssemblyType, QString>& mapToString() noexcept {
+    static const QHash<PackageAssemblyType, QString> sMap = {
+        {PackageAssemblyType::None, "none"},
+        {PackageAssemblyType::Tht, "tht"},
+        {PackageAssemblyType::Smt, "smt"},
+        {PackageAssemblyType::Mixed, "mixed"},
+        {PackageAssemblyType::Other, "other"},
+    };
+    return sMap;
+  }
+};
+
+/**
  * @brief The BackupRestoreMode enum (see the API specification)
  *
  * The values are transferred as strings in lower_snake_case (the C++
@@ -152,6 +261,50 @@ struct RpcEnumTraits<BackupRestoreMode> {
         {BackupRestoreMode::Abort, "abort"},
         {BackupRestoreMode::Discard, "discard"},
         {BackupRestoreMode::Restore, "restore"},
+    };
+    return sMap;
+  }
+};
+
+/**
+ * @brief The RuleCheckSeverity enum (see the API specification)
+ *
+ * The values are transferred as strings in lower_snake_case (the C++
+ * identifiers are derived from them). They are read from request
+ * arguments with the generic argument readers in rpchelpers.h.
+ */
+enum class RuleCheckSeverity {
+  Hint,
+  Warning,
+  Error,
+};
+
+/**
+ * @brief Conversion data for the RuleCheckSeverity enum
+ *
+ * Used by the generic argument readers in rpchelpers.h.
+ */
+template <>
+struct RpcEnumTraits<RuleCheckSeverity> {
+  /// The enum name (used in error messages).
+  static constexpr const char* NAME = "RuleCheckSeverity";
+
+  /// The map from wire strings to enum values.
+  static const QHash<QString, RuleCheckSeverity>& mapFromString() noexcept {
+    static const QHash<QString, RuleCheckSeverity> sMap = {
+        {"hint", RuleCheckSeverity::Hint},
+        {"warning", RuleCheckSeverity::Warning},
+        {"error", RuleCheckSeverity::Error},
+    };
+    return sMap;
+  }
+
+  /// The map from enum values to wire strings.
+  static const QHash<RuleCheckSeverity, QString>& mapToString() noexcept {
+    static const QHash<RuleCheckSeverity, QString> sMap = {
+        {RuleCheckSeverity::Hint, "hint"},
+        {RuleCheckSeverity::Warning, "warning"},
+        {RuleCheckSeverity::Error, "error"},
     };
     return sMap;
   }

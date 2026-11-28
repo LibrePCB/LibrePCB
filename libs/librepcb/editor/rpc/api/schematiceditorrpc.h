@@ -49,7 +49,10 @@ namespace rpc {
 /**
  * @brief The SchematicEditor RPC API (see the RPC server documentation)
  *
- * A schematic opened in the application.
+ * A schematic sheet of an open project. The handles are obtained from
+ * `ProjectEditor.get`. A handle becomes invalid when the schematic is removed
+ * or the project is closed. All modifications are done on the project's undo
+ * stack.
  */
 class SchematicEditorRpc final {
 public:
@@ -62,22 +65,53 @@ public:
   // General Methods
 
   /**
-   * @brief Create a new schematic, adding it to the project.
+   * @brief Create a new schematic sheet, adding it to the project.
    */
   static void create(GuiApplication& app, RpcObjectRegistry& registry,
                      RpcRequest& request);
 
   /**
-   * @brief Get details about a schematic.
+   * @brief Get the content of a schematic.
    */
   static void get(GuiApplication& app, RpcObjectRegistry& registry,
                   RpcRequest& request);
 
   /**
-   * @brief Remove (delete) schematic.
+   * @brief Remove the schematic sheet from the project, including all its
+   *        content. Components whose last symbol is removed are removed from
+   *        the circuit as well.
    */
   static void remove(GuiApplication& app, RpcObjectRegistry& registry,
                      RpcRequest& request);
+
+  /**
+   * @brief Add, update and remove items of the schematic, as one undo command
+   *        (see "Item editing" in the API conventions). The items are exactly
+   *        as within the `schematic.lp` file (see `get`). Supported
+   *        S-expression types for `add`: `netsegment`, `polygon` and `text`.
+   *        For `update`: `polygon` and `text` (net segments can not be
+   *        updated in place: to modify one, add the new one with a new UUID
+   *        and remove the old one in the same call; pins which stay connected
+   *        keep their net and their board traces). Net segments: Each segment
+   *        belongs to one existing net (see `Net.add`), and contains
+   *        junctions, lines and labels. Line ends refer to a junction of the
+   *        same segment or to a symbol pin (`(symbol <symbol-uuid>) (pin
+   *        <lib-pin-uuid>)`), which allows to draw any kind of wire, from pin
+   *        to pin or between many pins. Pins which are not connected to any
+   *        net yet are connected to the net of the segment automatically.
+   *        Pins which are connected to another net cause an error (use
+   *        `Net.merge` first). All lines of a segment must be connected to
+   *        each other (this is not checked). `remove` accepts UUIDs of
+   *        symbols (the symbol and the wires attached to its pins are
+   *        removed; the component is removed when its last symbol is
+   *        removed), net segments, lines, labels and junctions within net
+   *        segments (remaining wires are split into separate net segments
+   *        automatically), polygons and texts. Pins which lose their last
+   *        wire are disconnected from their net, which also removes the board
+   *        traces attached to the corresponding pads.
+   */
+  static void edit(GuiApplication& app, RpcObjectRegistry& registry,
+                   RpcRequest& request);
 };
 
 /*******************************************************************************

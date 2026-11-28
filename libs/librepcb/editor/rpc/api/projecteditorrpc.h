@@ -68,7 +68,9 @@ public:
                    RpcRequest& request);
 
   /**
-   * @brief Create a new project and open it.
+   * @brief Create a new project and open it. The project contains no
+   *        schematic and no board yet, use `SchematicEditor.create` and
+   *        `BoardEditor.create` to add them.
    */
   static void create(GuiApplication& app, RpcObjectRegistry& registry,
                      RpcRequest& request);
@@ -105,6 +107,16 @@ public:
    */
   static void close(GuiApplication& app, RpcObjectRegistry& registry,
                     RpcRequest& request);
+
+  /**
+   * @brief Get the circuit of the project, i.e. all component instances (with
+   *        their designators, values, attributes, assembly options and the
+   *        nets of their signals) and all nets (with their names). This is
+   *        the netlist of the project, e.g. to look up designators, pins and
+   *        nets.
+   */
+  static void get_circuit(GuiApplication& app, RpcObjectRegistry& registry,
+                          RpcRequest& request);
 };
 
 /*******************************************************************************

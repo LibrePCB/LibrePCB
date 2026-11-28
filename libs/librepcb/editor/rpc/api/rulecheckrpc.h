@@ -49,8 +49,11 @@ namespace rpc {
 /**
  * @brief The RuleCheck RPC API (see the RPC server documentation)
  *
- * Various kinds of rule checks - library checks, electrical rule check (ERC),
- * and design rule check (DRC).
+ * Various kinds of rule checks - library element checks, electrical rule check
+ * (ERC), and design rule check (DRC). The handle determines the check: a
+ * `LibraryElementEditor` handle runs the library element checks, a
+ * `ProjectEditor` handle the ERC, and a `BoardEditor` handle the DRC (which
+ * rebuilds the planes first).
  */
 class RuleCheckRpc final {
 public:

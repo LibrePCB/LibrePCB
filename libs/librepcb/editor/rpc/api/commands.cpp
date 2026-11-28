@@ -25,13 +25,24 @@
  *  Includes
  ******************************************************************************/
 #include "../rpcrequest.h"
+#include "boardeditorrpc.h"
+#include "componenteditorrpc.h"
+#include "componentinstancerpc.h"
+#include "deviceeditorrpc.h"
+#include "deviceinstancerpc.h"
 #include "graphicsexportrpc.h"
+#include "libraryelementeditorrpc.h"
+#include "libraryrpc.h"
+#include "netrpc.h"
+#include "outputjobsrpc.h"
+#include "packageeditorrpc.h"
 #include "projecteditorrpc.h"
 #include "protocolrpc.h"
 #include "remotelibraryrpc.h"
 #include "rpcerrors.h"
 #include "rulecheckrpc.h"
 #include "schematiceditorrpc.h"
+#include "symboleditorrpc.h"
 #include "symbolinstancerpc.h"
 #include "undostackrpc.h"
 #include "workspacedbrpc.h"
@@ -62,6 +73,30 @@ void rpcDispatchCommand(GuiApplication& app, RpcObjectRegistry& registry,
       {"initialize", &ProtocolRpc::initialize},
       {"authenticate", &ProtocolRpc::authenticate},
       {"ping", &ProtocolRpc::ping},
+      {"Workspace/get", &WorkspaceRpc::get},
+      {"WorkspaceDb/wait", &WorkspaceDbRpc::wait},
+      {"WorkspaceDb/query_sql", &WorkspaceDbRpc::query_sql},
+      {"WorkspaceDb/get", &WorkspaceDbRpc::get},
+      {"RemoteLibrary/list", &RemoteLibraryRpc::list},
+      {"RemoteLibrary/apply", &RemoteLibraryRpc::apply},
+      {"RemoteLibrary/get", &RemoteLibraryRpc::get},
+      {"Library/create", &LibraryRpc::create},
+      {"LibraryElementEditor/list", &LibraryElementEditorRpc::list},
+      {"LibraryElementEditor/open", &LibraryElementEditorRpc::open},
+      {"LibraryElementEditor/get", &LibraryElementEditorRpc::get},
+      {"LibraryElementEditor/save", &LibraryElementEditorRpc::save},
+      {"LibraryElementEditor/close", &LibraryElementEditorRpc::close},
+      {"SymbolEditor/create", &SymbolEditorRpc::create},
+      {"SymbolEditor/set", &SymbolEditorRpc::set},
+      {"SymbolEditor/edit", &SymbolEditorRpc::edit},
+      {"PackageEditor/create", &PackageEditorRpc::create},
+      {"PackageEditor/set", &PackageEditorRpc::set},
+      {"PackageEditor/edit", &PackageEditorRpc::edit},
+      {"ComponentEditor/create", &ComponentEditorRpc::create},
+      {"ComponentEditor/set", &ComponentEditorRpc::set},
+      {"ComponentEditor/edit", &ComponentEditorRpc::edit},
+      {"DeviceEditor/create", &DeviceEditorRpc::create},
+      {"DeviceEditor/set", &DeviceEditorRpc::set},
       {"ProjectEditor/list", &ProjectEditorRpc::list},
       {"ProjectEditor/create", &ProjectEditorRpc::create},
       {"ProjectEditor/open", &ProjectEditorRpc::open},
@@ -69,27 +104,42 @@ void rpcDispatchCommand(GuiApplication& app, RpcObjectRegistry& registry,
       {"ProjectEditor/set", &ProjectEditorRpc::set},
       {"ProjectEditor/save", &ProjectEditorRpc::save},
       {"ProjectEditor/close", &ProjectEditorRpc::close},
+      {"ProjectEditor/get_circuit", &ProjectEditorRpc::get_circuit},
+      {"Net/add", &NetRpc::add},
+      {"Net/set", &NetRpc::set},
+      {"Net/merge", &NetRpc::merge},
+      {"Net/remove", &NetRpc::remove},
+      {"ComponentInstance/set", &ComponentInstanceRpc::set},
+      {"ComponentInstance/remove", &ComponentInstanceRpc::remove},
       {"SchematicEditor/create", &SchematicEditorRpc::create},
       {"SchematicEditor/get", &SchematicEditorRpc::get},
       {"SchematicEditor/remove", &SchematicEditorRpc::remove},
+      {"SchematicEditor/edit", &SchematicEditorRpc::edit},
       {"SymbolInstance/list", &SymbolInstanceRpc::list},
       {"SymbolInstance/get", &SymbolInstanceRpc::get},
       {"SymbolInstance/set", &SymbolInstanceRpc::set},
       {"SymbolInstance/add", &SymbolInstanceRpc::add},
       {"SymbolInstance/add_gate", &SymbolInstanceRpc::add_gate},
-      {"RuleCheck/run", &RuleCheckRpc::run},
-      {"RuleCheck/set", &RuleCheckRpc::set},
-      {"GraphicsExport/run", &GraphicsExportRpc::run},
-      {"Workspace/get", &WorkspaceRpc::get},
+      {"BoardEditor/create", &BoardEditorRpc::create},
+      {"BoardEditor/get", &BoardEditorRpc::get},
+      {"BoardEditor/set", &BoardEditorRpc::set},
+      {"BoardEditor/remove", &BoardEditorRpc::remove},
+      {"BoardEditor/edit", &BoardEditorRpc::edit},
+      {"BoardEditor/get_pads", &BoardEditorRpc::get_pads},
+      {"BoardEditor/get_airwires", &BoardEditorRpc::get_airwires},
+      {"BoardEditor/rebuild_planes", &BoardEditorRpc::rebuild_planes},
+      {"DeviceInstance/add", &DeviceInstanceRpc::add},
+      {"DeviceInstance/set", &DeviceInstanceRpc::set},
       {"UndoStack/get", &UndoStackRpc::get},
       {"UndoStack/undo", &UndoStackRpc::undo},
       {"UndoStack/redo", &UndoStackRpc::redo},
-      {"RemoteLibrary/list", &RemoteLibraryRpc::list},
-      {"RemoteLibrary/apply", &RemoteLibraryRpc::apply},
-      {"RemoteLibrary/get", &RemoteLibraryRpc::get},
-      {"WorkspaceDb/wait", &WorkspaceDbRpc::wait},
-      {"WorkspaceDb/query_sql", &WorkspaceDbRpc::query_sql},
-      {"WorkspaceDb/get", &WorkspaceDbRpc::get},
+      {"RuleCheck/run", &RuleCheckRpc::run},
+      {"RuleCheck/set", &RuleCheckRpc::set},
+      {"GraphicsExport/get_layers", &GraphicsExportRpc::get_layers},
+      {"GraphicsExport/run", &GraphicsExportRpc::run},
+      {"OutputJobs/list", &OutputJobsRpc::list},
+      {"OutputJobs/add_defaults", &OutputJobsRpc::add_defaults},
+      {"OutputJobs/run", &OutputJobsRpc::run},
   };
   if (auto func = sCommands.value(request.getMethod(), nullptr)) {
     func(app, registry, request);

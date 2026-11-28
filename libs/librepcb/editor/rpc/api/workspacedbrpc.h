@@ -87,13 +87,16 @@ public:
                         RpcRequest& request);
 
   /**
-   * @brief Get details about a specific library element. This accesses not
+   * @brief Get the content of a specific library element (e.g. to inspect the
+   *        pins of a symbol or the signals of a component). This accesses not
    *        only the database, but also loads the library element from disk.
    *        So this is a more heavy operation and may take a few milliseconds
    *        up to maybe a second. The data will be cached - any further call
    *        on the same library element will be responded from memory, as long
    *        as no library rescan was started in the mean time (rescan
-   *        invalidates the cache).
+   *        invalidates the cache). Note that unsaved modifications in open
+   *        library element editors are not contained (use
+   *        `LibraryElementEditor.get` instead).
    */
   static void get(GuiApplication& app, RpcObjectRegistry& registry,
                   RpcRequest& request);

@@ -49,7 +49,11 @@ namespace rpc {
 /**
  * @brief The GraphicsExport RPC API (see the RPC server documentation)
  *
- * Provides access to 2D renderings.
+ * Provides access to 2D renderings of schematics, boards and library elements,
+ * e.g. to review a design visually. The handle determines what is rendered: a
+ * `SchematicEditor` handle renders the schematic sheet, a `BoardEditor` handle
+ * the board, and a `LibraryElementEditor` handle a symbol or a package
+ * footprint (other library element types are not supported).
  */
 class GraphicsExportRpc final {
 public:
@@ -62,8 +66,18 @@ public:
   // General Methods
 
   /**
-   * @brief Run a graphics export of a complete schematic, a single sheet, or
-   *        a board.
+   * @brief Get all layers (color roles) which can be rendered for the given
+   *        object, with their default colors, in their default paint order
+   *        (top-most first).
+   */
+  static void get_layers(GuiApplication& app, RpcObjectRegistry& registry,
+                         RpcRequest& request);
+
+  /**
+   * @brief Render a schematic sheet, a board, a symbol or a package footprint
+   *        into image files (or a PDF). Rendering errors which allow a
+   *        partial rendering are streamed in a notification (`errors`); if
+   *        nothing can be rendered, an RPC error is returned instead.
    */
   static void run(GuiApplication& app, RpcObjectRegistry& registry,
                   RpcRequest& request);

@@ -48,7 +48,107 @@ An attribute.
 | `name` | `string` | Attribute name (key). |
 | `type` | [`AttributeType`](@ref doc_rpc_api_type_AttributeType) | Type of the attribute. |
 | `value` | `string` | Value of the attribute. If type is not string, the value has to be a valid number, otherwise it will be rejected. |
-| `unit` | `AttributeUnit` | TODO |
+| `unit` | `string?` | Unit of the attribute (e.g. "kiloohm"), must be a valid unit of the attribute type. Nil for attributes without unit (e.g. of type string). |
+
+---
+
+## Part {#doc_rpc_api_type_Part}
+
+A manufacturer part (MPN).
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `mpn` | `string` | Manufacturer part number. |
+| `manufacturer` | `string` | Manufacturer name. |
+
+---
+
+## WorkspaceDetails {#doc_rpc_api_type_WorkspaceDetails}
+
+Information about a workspace.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `path` | `string` | Absolute file path to the workspace. |
+| `projects_path` | `string` | Absolute file path to the projects root directory in the workspace. |
+| `libraries_path` | `string` | Absolute file path to the libraries root directory in the workspace. Local (editable) libraries are located in its subdirectory `local/`, remote (read-only) libraries in `remote/`. |
+
+---
+
+## RemoteLibrarySummary {#doc_rpc_api_type_RemoteLibrarySummary}
+
+A summary of a remote library.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `uuid` | `uuid` | The remote library UUID. |
+| `name` | `string` | The remote library name. |
+| `description` | `string` | The remote library description. |
+| `path` | `string` | The file path of the library directory, relative to the workspace libraries root folder (or absolute if it is located outside of it). Only meaningful if the library is installed. |
+| `installed_version` | `string?` | The installed version, or nil if not installed. |
+| `online_version` | `string?` | The latest available version, or nil if unknown. |
+
+---
+
+## LibraryElementEditorSummary {#doc_rpc_api_type_LibraryElementEditorSummary}
+
+A summary of an open library element editor.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque handle of the editor. |
+| `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | The type of the edited library element (only symbol, package, component or device). |
+| `uuid` | `uuid` | The UUID of the library element. |
+| `name` | `string` | The (default) name of the library element. |
+| `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. For new elements, this is the path where it will be saved to. |
+| `library` | `string` | File path to the library directory which contains the element, relative to the workspace libraries root folder. |
+| `new` | `bool` | Whether the element has never been saved yet. |
+| `dirty` | `bool` | Whether the editor has unsaved changes. |
+| `writable` | `bool` | Whether the element can be modified (false e.g. for elements of remote libraries). |
+| `current` | `bool` | Whether the editor is the currently active tab in its window, i.e. the element the user is currently looking at. |
+
+---
+
+## LibraryElementEditorDetails {#doc_rpc_api_type_LibraryElementEditorDetails}
+
+Details about an open library element editor.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque handle of the editor. |
+| `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | The type of the edited library element. |
+| `uuid` | `uuid` | The UUID of the library element. |
+| `name` | `string` | The (default) name of the library element. |
+| `path` | `string` | See `LibraryElementEditorSummary`. |
+| `library` | `string` | See `LibraryElementEditorSummary`. |
+| `new` | `bool` | Whether the element has never been saved yet. |
+| `dirty` | `bool` | Whether the editor has unsaved changes. |
+| `writable` | `bool` | Whether the element can be modified. |
+| `current` | `bool` | Whether the editor is the currently active tab. |
+| `content` | `SExpr` | The complete library element in its current state (including unsaved modifications), as it would be written to its main file (e.g. `package.lp`). It contains all metadata and all items with their UUIDs, which are needed for `edit`. |
+
+---
+
+## DevicePadSignal {#doc_rpc_api_type_DevicePadSignal}
+
+The assignment of a package pad to a component signal.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `pad` | `uuid` | UUID of the package pad. |
+| `signal` | `uuid?` | UUID of the component signal, or nil if the pad is not connected to any signal. |
 
 ---
 
@@ -77,18 +177,22 @@ Details about an open project.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `uuid` | `string` | The project UUID. |
+| `obj` | `handle` | The opaque handle of the project. |
+| `uuid` | `uuid` | The project UUID. |
 | `name` | `string` | The project name. |
 | `author` | `string` | The project author. |
 | `version` | `string` | The project version. |
 | `path` | `string` | The absolute path of the project file. |
 | `dirty` | `bool` | Whether the project has unsaved changes (i.e. its undo stack is not clean). |
-| `sheets` | `array` of [`SchematicSummary`](@ref doc_rpc_api_type_SchematicSummary) | All schematic sheets of the project. |
-| `boards` | `array` of [`BoardSummary`](@ref doc_rpc_api_type_BoardSummary) | All boards of the project. |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | Project attributes. |
+| `locale_order` | `array` of `string` | Locale order. |
+| `norm_order` | `array` of `string` | Norm order. |
+| `sheets` | `array` of [`SchematicEditorSummary`](@ref doc_rpc_api_type_SchematicEditorSummary) | All schematic sheets of the project. |
+| `boards` | `array` of [`BoardEditorSummary`](@ref doc_rpc_api_type_BoardEditorSummary) | All boards of the project. |
 
 ---
 
-## SchematicSummary {#doc_rpc_api_type_SchematicSummary}
+## SchematicEditorSummary {#doc_rpc_api_type_SchematicEditorSummary}
 
 A summary of a schematic sheet.
 
@@ -96,12 +200,13 @@ A summary of a schematic sheet.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `uuid` | `string` | The schematic UUID. |
+| `obj` | `handle` | The opaque handle of the schematic (see `SchematicEditor`). |
+| `uuid` | `uuid` | The schematic UUID. |
 | `name` | `string` | The schematic name. |
 
 ---
 
-## BoardSummary {#doc_rpc_api_type_BoardSummary}
+## BoardEditorSummary {#doc_rpc_api_type_BoardEditorSummary}
 
 A summary of a board.
 
@@ -109,73 +214,56 @@ A summary of a board.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `uuid` | `string` | The board UUID. |
+| `obj` | `handle` | The opaque handle of the board (see `BoardEditor`). |
+| `uuid` | `uuid` | The board UUID. |
 | `name` | `string` | The board name. |
+
+---
+
+## NetSummary {#doc_rpc_api_type_NetSummary}
+
+A summary of a net.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `uuid` | `uuid` | The net UUID. |
+| `name` | `string` | The net name. |
+| `auto_name` | `bool` | Whether the name was assigned automatically (e.g. "N3"). Nets with an automatic name get renamed when connected to a net label or supply symbol of another name. |
 
 ---
 
 ## SchematicEditorDetails {#doc_rpc_api_type_SchematicEditorDetails}
 
-A summary of a schematic sheet.
+Details about a schematic sheet.
 
 **Fields:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `uuid` | `string` | The schematic UUID. |
-| `directory` | `string` | Directory name. |
+| `obj` | `handle` | The opaque handle of the schematic. |
+| `uuid` | `uuid` | The schematic UUID. |
 | `name` | `string` | The schematic name. |
-| `grid_interval` | `Length` |  |
+| `content` | `SExpr` | The complete schematic in its current state, as it would be written to its `schematic.lp` file (symbols with their positions, net segments with their junctions, lines and labels, polygons and texts). Pin positions are not contained, see `SymbolInstance.list`. |
 
 ---
 
-## Part {#doc_rpc_api_type_Part}
+## SymbolPinInstance {#doc_rpc_api_type_SymbolPinInstance}
 
-A part of a component instance.
+A pin of a symbol in a schematic.
 
 **Fields:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `mpn` | `string` | Manufacturer part number. |
-| `manufacturer` | `string` | Manufacturer name. |
-
----
-
-## SymbolPinInstanceSummary {#doc_rpc_api_type_SymbolPinInstanceSummary}
-
-Information about a symbol pin in a schematic.
-
-**Fields:**
-
-| Name | Type | Description |
-|------|------|-------------|
-| `obj` | `handle` |  |
-| `uuid` | `string` |  |
-| `name` | `string` |  |
-| `net` | `string` |  |
-| `position` | `Point` |  |
-| `rotation` | `Angle` |  |
-
----
-
-## SymbolInstanceSummary {#doc_rpc_api_type_SymbolInstanceSummary}
-
-A summary of a symbol instance.
-
-**Fields:**
-
-| Name | Type | Description |
-|------|------|-------------|
-| `obj` | `handle` | The opaque handle of the symbol instance. |
-| `uuid` | `string` | The symbol instance UUID. |
-| `component` | `string` | The UUID of the parent component instance. |
-| `name` | `string` | The symbol name (e.g. "R1"). |
-| `value` | `string` | The component instance value, in raw form. |
-| `value_display` | `string` | The component instance value, in substituted form. |
-| `position` | `Point` | The symbol position. |
-| `rotation` | `Angle` | The symbol rotation. |
-| `mirror` | `bool` | Whether the symbol is mirrored. |
+| `uuid` | `uuid` | The UUID of the library symbol pin. |
+| `name` | `string` | The pin name, e.g. "VCC". |
+| `signal` | `uuid?` | The UUID of the component signal which the pin is mapped to (nil if the pin is not mapped to any signal). |
+| `net` | `uuid?` | The UUID of the connected net, or nil if unconnected. |
+| `wired` | `bool` | Whether any wire is attached to the pin. |
+| `position` | `Point` | The position of the pin's connection point in schematic coordinates. |
+| `rotation` | `Angle` | The rotation of the pin in schematic coordinates. |
 
 ---
 
@@ -187,46 +275,96 @@ Details about a symbol instance.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `obj` | `handle` | The opaque handle of the symbol instance. |
-| `uuid` | `string` | The symbol instance UUID. |
-| `component` | `string` | The UUID of the parent component instance. |
-| `name` | `string` | The symbol name (e.g. "R1"). |
-| `value` | `string` | The component instance value, in raw form. |
-| `value_display` | `string` | The component instance value, in substituted form. |
+| `uuid` | `uuid` | The symbol instance UUID. |
+| `component` | `uuid` | The UUID of the component instance. |
+| `gate` | `uuid` | The UUID of the component gate. |
+| `name` | `string` | The symbol name (designator plus gate suffix, e.g. "U1A"). |
+| `value` | `string` | The component value, in substituted form. |
 | `position` | `Point` | The symbol position. |
 | `rotation` | `Angle` | The symbol rotation. |
 | `mirror` | `bool` | Whether the symbol is mirrored. |
-| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | The attributes of the parent component instance. |
-| `pins` | `array` of [`SymbolPinInstanceSummary`](@ref doc_rpc_api_type_SymbolPinInstanceSummary) |  |
+| `pins` | `array` of [`SymbolPinInstance`](@ref doc_rpc_api_type_SymbolPinInstance) | All pins of the symbol. |
 
 ---
 
-## RuleCheckMessage {#doc_rpc_api_type_RuleCheckMessage}
+## BoardEditorDetails {#doc_rpc_api_type_BoardEditorDetails}
 
-An electrical rule check (ERC) message.
+Details about a board.
 
 **Fields:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `obj` | `handle` | The object handle of the message (a hash of its approval), to be passed in the "obj"-like parameters of the `set` method. |
-| `severity` | `ErcSeverity` | The severity of the message. |
-| `message` | `string` | The human-readable message. |
-| `description` | `string?` | An optional, more detailed description of the message, if available. |
-| `approved` | `bool` | Whether the message is currently approved. |
+| `obj` | `handle` | The opaque handle of the board. |
+| `uuid` | `uuid` | The board UUID. |
+| `name` | `string` | The board name. |
+| `content` | `SExpr` | The complete board in its current state, as it would be written to its `board.lp` file (settings, design rules, DRC settings, devices with their placement, net segments with their vias, junctions and traces, planes, zones, polygons including the board outline and cutouts, texts and holes). Pad geometries are not contained, see `get_pads`. |
 
 ---
 
-## WorkspaceDetails {#doc_rpc_api_type_WorkspaceDetails}
+## BoardPadGeometry {#doc_rpc_api_type_BoardPadGeometry}
 
-Information about a workspace.
+The geometry of a pad on one layer, in board coordinates.
 
 **Fields:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `path` | `string` | Absolute file path to the workspace. |
-| `projects_path` | `string` | Absolute file path to the projects root directory in the workspace. |
+| `layer` | `string` | The layer ID, e.g. "top_cu". |
+| `outlines` | `array` of `array` | The outlines of the copper area, each as an array of `Vertex` (closed paths). |
+| `holes` | `array` of `array` | The holes of the pad, each as `[<diameter>, <path>]` where `<diameter>` is a `Length` and `<path>` an array of `Vertex` (a single vertex for round holes, more vertices for slots). |
+
+---
+
+## BoardPad {#doc_rpc_api_type_BoardPad}
+
+A pad on a board (of a device or of a net segment).
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `uuid` | `uuid` | The UUID of the pad (the footprint pad UUID for device pads). |
+| `device` | `uuid?` | The UUID of the device (i.e. of its component instance), or nil for pads of net segments. |
+| `package_pad` | `uuid?` | The UUID of the package pad which the pad belongs to (nil if not connected to a package pad). |
+| `name` | `string` | The pad name, e.g. "1". |
+| `net` | `uuid?` | The UUID of the connected net, or nil if unconnected. |
+| `position` | `Point` | The pad position in board coordinates. |
+| `rotation` | `Angle` | The pad rotation in board coordinates. |
+| `mirror` | `bool` | Whether the pad is mirrored (i.e. on the bottom side). |
+| `geometries` | `array` of [`BoardPadGeometry`](@ref doc_rpc_api_type_BoardPadGeometry) | The pad geometry on every layer it exists on. |
+
+---
+
+## BoardAirWire {#doc_rpc_api_type_BoardAirWire}
+
+An unrouted connection (air wire), i.e. two items of the same net which are not connected by copper yet.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `net` | `uuid` | The UUID of the net. |
+| `from` | `Point` | Start position. |
+| `to` | `Point` | End position. |
+
+---
+
+## DeviceInstanceDetails {#doc_rpc_api_type_DeviceInstanceDetails}
+
+Details about a device on a board.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `component` | `uuid` | The UUID of the component instance. |
+| `device` | `uuid` | The UUID of the library device. |
+| `footprint` | `uuid` | The UUID of the package footprint. |
+| `position` | `Point` | The device position. |
+| `rotation` | `Angle` | The device rotation. |
+| `mirror` | `bool` | Whether the device is mirrored (i.e. on the bottom side). |
+| `locked` | `bool` | Whether the device is locked. |
 
 ---
 
@@ -245,26 +383,60 @@ The state of a document's undo stack.
 
 ---
 
-## RemoteLibrarySummary {#doc_rpc_api_type_RemoteLibrarySummary}
+## RuleCheckMessage {#doc_rpc_api_type_RuleCheckMessage}
 
-A summary of a remote library.
+A rule check message.
 
 **Fields:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `uuid` | `string` | The remote library UUID. |
-| `name` | `string` | The remote library name. |
-| `description` | `string` | The remote library description. |
-| `installed_version` | `string?` | The installed version, if the library is installed. |
-| `online_version` | `string?` | The latest available version, if known. |
+| `obj` | `handle` | The object handle of the message (a hash of its approval), to be passed in the "obj"-like parameters of the `set` method. |
+| `severity` | [`RuleCheckSeverity`](@ref doc_rpc_api_type_RuleCheckSeverity) | The severity of the message. |
+| `message` | `string` | The human-readable message. |
+| `description` | `string?` | An optional, more detailed description of the message, if available. |
+| `approved` | `bool` | Whether the message is currently approved. |
+| `locations` | `array` of `array` | The locations (areas) the message refers to, each as an array of `Vertex` (closed paths) in the coordinates of the checked schematic, board or library element. May be empty. |
 
 ---
 
-## WorkspaceDbDetails {#doc_rpc_api_type_WorkspaceDbDetails}
+## GraphicsExportLayer {#doc_rpc_api_type_GraphicsExportLayer}
 
-Information about the workspace library database.
+A layer (color role) to render.
 
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | The name of the layer (color role), e.g. "board_copper_top", "board_outlines" or "schematic_symbol_outlines". The available names are listed by `get_layers`. |
+| `color` | `string?` | Hex RGB(A) color, e.g. "#FF0000" or "#FF000080". If nil or omitted, the default color of the layer is used. |
+
+---
+
+## GraphicsExportRegion {#doc_rpc_api_type_GraphicsExportRegion}
+
+The area of the scene which an output file represents. The mapping between pixels and scene coordinates is linear: the top left corner of the image (pixel [0, 0]) corresponds to `top_left`, the bottom right corner (pixel [width, height]) to `bottom_right`. Note that scene coordinates have the y-axis pointing up, and if the rendering is flipped, the x-coordinate of `top_left` is greater than the one of `bottom_right`.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `top_left` | `Point` | The scene coordinate of the top left image corner. |
+| `bottom_right` | `Point` | The scene coordinate of the bottom right image corner. |
+
+---
+
+## OutputJobSummary {#doc_rpc_api_type_OutputJobSummary}
+
+A summary of an output job.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `uuid` | `uuid` | The output job UUID. |
+| `type` | `string` | The output job type, e.g. "gerber_excellon". |
+| `name` | `string` | The output job name. |
 
 ---
 
@@ -281,12 +453,52 @@ Information about the workspace library database.
 | `frequency` |  |
 
 ---
+## LibraryElementType (Enum) {#doc_rpc_api_type_LibraryElementType}
+
+The type of a library element.
+
+| Value | Description |
+|-------|-------------|
+| `library` |  |
+| `component_category` |  |
+| `package_category` |  |
+| `symbol` |  |
+| `package` |  |
+| `component` |  |
+| `device` |  |
+| `organization` |  |
+
+---
+## PackageAssemblyType (Enum) {#doc_rpc_api_type_PackageAssemblyType}
+
+The assembly type of a package.
+
+| Value | Description |
+|-------|-------------|
+| `none` | Nothing to mount (i.e. not a package, just a footprint). |
+| `tht` | Pure THT package. |
+| `smt` | Pure SMT package. |
+| `mixed` | Mixed THT/SMT package. |
+| `other` | Anything special, e.g. mechanical parts. |
+
+---
 ## BackupRestoreMode (Enum) {#doc_rpc_api_type_BackupRestoreMode}
 | Value | Description |
 |-------|-------------|
 | `abort` | Do not attempt to open a file which has an auto-save backup. Abort with an error instead. |
 | `discard` | Discard the backup, restore and load the last saved state. |
 | `restore` | Restore the auto-save backup, if available. |
+
+---
+## RuleCheckSeverity (Enum) {#doc_rpc_api_type_RuleCheckSeverity}
+
+The severity of a rule check message.
+
+| Value | Description |
+|-------|-------------|
+| `hint` |  |
+| `warning` |  |
+| `error` |  |
 
 ---
 
@@ -362,6 +574,527 @@ A request which is answered with a nil result by the server itself, without any 
 
 ---
 
+## Class Workspace {#doc_rpc_api_class_Workspace}
+
+Access to the currently opened workspace.
+
+### Workspace/get {#doc_rpc_api_method_Workspace_get}
+
+Get information about the workspace.
+
+**Params:** None
+
+**Result:** [`WorkspaceDetails`](@ref doc_rpc_api_type_WorkspaceDetails)
+
+**Since:** 2.2.0
+
+---
+
+## Class WorkspaceDb {#doc_rpc_api_class_WorkspaceDb}
+
+The library database of the currently opened workspace.
+IMPORTANT: After the app startup, and after each modification of the local or remote libraries (install/remove/create/edit), call `wait()` before accessing the database again. Otherwise, the database may not reflect the changes yet, i.e. returns outdated information.
+
+### WorkspaceDb/wait {#doc_rpc_api_method_WorkspaceDb_wait}
+
+Wait for the library rescan to complete. If the database is already up-to-date, this method returns immediately. If a scan is currently in progress or scheduled, the method blocks until the scan finished. During the scan, progress notifications will be emitted.
+
+**Params:** None
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### WorkspaceDb/query_sql {#doc_rpc_api_method_WorkspaceDb_query_sql}
+
+Query the SQLite database directly (read-only). To inspect the database scheme, you may use this query:
+
+    SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL
+
+ATTENTION: This is a low-level, unstable method! The SQLite database scheme may change between LibrePCB releases without notice. This method may be removed in future.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `query` | `string` | SQL query. |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `rows` | `array` of `map` | Result rows. |
+
+
+**Since:** 2.2.0
+
+---
+
+### WorkspaceDb/get {#doc_rpc_api_method_WorkspaceDb_get}
+
+Get the content of a specific library element (e.g. to inspect the pins of a symbol or the signals of a component). This accesses not only the database, but also loads the library element from disk. So this is a more heavy operation and may take a few milliseconds up to maybe a second. The data will be cached - any further call on the same library element will be responded from memory, as long as no library rescan was started in the mean time (rescan invalidates the cache). Note that unsaved modifications in open library element editors are not contained (use `LibraryElementEditor.get` instead).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | Type of the library element. |
+| `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
+| `uuid` | `uuid` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number will be returned. If omitted, the `path` argument must be passed instead. |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `uuid` | `uuid` | UUID of the library element. |
+| `version` | `string` | Version of the library element. |
+| `name` | `string` | Name of the library element (default locale). |
+| `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. |
+| `content` | `SExpr` | The complete library element, as stored in its main file (e.g. `symbol.lp`). |
+
+
+**Since:** 2.2.0
+
+---
+
+## Class RemoteLibrary {#doc_rpc_api_class_RemoteLibrary}
+
+Allows to list, install, update and uninstall remote libraries (i.e. the libraries provided by the configured API servers). Remote libraries are identified by their UUID, no object handles are involved.
+
+### RemoteLibrary/list {#doc_rpc_api_method_RemoteLibrary_list}
+
+Fetch all remote libraries. If the application already has the list ready, this method immediately returns all of them. If the list needs to be fetched from the configured servers first, an (empty) notification is sent immediately and the response follows once all libraries are fetched.
+
+**Params:** None
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `libraries` | `array` of [`RemoteLibrarySummary`](@ref doc_rpc_api_type_RemoteLibrarySummary) | All remote libraries, in an unspecified (but stable) order. |
+
+
+**Since:** 2.2.0
+
+---
+
+### RemoteLibrary/apply {#doc_rpc_api_method_RemoteLibrary_apply}
+
+Install/update or uninstall remote libraries in one batch. Note that dependent libraries will automatically be installed/updated or uninstalled too. This behavior may change in future releases. Any pending selection made by the user in the application's library manager is discarded. If the operation takes some time, an (empty) notification is sent immediately and the response follows once the operation is finished.
+IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to wait for the library changes to appear in the database!
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `install` | `array` of `uuid` | UUIDs of libraries to install or update (may be empty). Unknown UUIDs are rejected. |
+| `uninstall` | `array` of `uuid` | UUIDs of libraries to uninstall (may be empty). A UUID must not be contained in both `install` and `uninstall`. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### RemoteLibrary/get {#doc_rpc_api_method_RemoteLibrary_get}
+
+Get information about a remote library.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `uuid` | The UUID of the remote library (not an object handle). Unknown UUIDs result in error 41 (invalid handle). |
+
+**Result:** [`RemoteLibrarySummary`](@ref doc_rpc_api_type_RemoteLibrarySummary)
+
+**Since:** 2.2.0
+
+---
+
+## Class Library {#doc_rpc_api_class_Library}
+
+Create local libraries. Existing libraries are listed by `WorkspaceDb.query_sql`, library elements are created and modified with the library element editors (e.g. `SymbolEditor`).
+
+### Library/create {#doc_rpc_api_method_Library_create}
+
+Create a new, empty local library in the workspace (the same way as the "Create Library" tab of the application does). Call `WorkspaceDb.wait()` afterwards before querying the database.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `name` | `string` | Library name, e.g. "My Parts". |
+| `description` | `string` (default: `""`) | Library description. |
+| `author` | `string?` | Author, defaults to the user name of the workspace. |
+| `version` | `string` (default: `"0.1"`) | Library version. |
+| `dependencies` | `array` of `uuid` (default: `[]`) | UUIDs of libraries whose elements are used by this library (e.g. the "LibrePCB Base" library). |
+| `directory` | `string?` | Directory name of the new library within `local/` of the workspace libraries directory, must not exist yet. If omitted, it is derived from the name. |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `path` | `string` | File path to the created library directory, relative to the workspace libraries root folder (to be passed to e.g. `SymbolEditor.create`). |
+
+
+**Since:** 2.2.0
+
+---
+
+## Class LibraryElementEditor {#doc_rpc_api_class_LibraryElementEditor}
+
+A library element (symbol, package, component or device) opened in an editor tab of the application. The handle refers to the editor tab: It becomes invalid when the tab is closed (also if closed by the user). Each editor has its own undo stack (see `UndoStack`), and all modifications are done on that stack, visible to the user in the editor.
+This class provides the operations common to all library element types. The type-specific operations are provided by `SymbolEditor`, `PackageEditor`, `ComponentEditor` and `DeviceEditor`, which take the same handle.
+Modifications fail if the user currently has an active editor tool (e.g. drawing a polygon), or if the library is read-only (e.g. a remote library).
+
+### LibraryElementEditor/list {#doc_rpc_api_method_LibraryElementEditor_list}
+
+List all open library element editors (of all windows), e.g. to find the element the user is currently working on.
+
+**Params:** None
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `editors` | `array` of [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary) | All open library element editors. |
+
+
+**Since:** 2.2.0
+
+---
+
+### LibraryElementEditor/open {#doc_rpc_api_method_LibraryElementEditor_open}
+
+Open an existing library element in an editor tab. If the element is already open, nothing is changed and the already open editor is returned.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | Type of the library element (only symbol, package, component or device). |
+| `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
+| `uuid` | `uuid` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number is opened. If omitted, the `path` argument must be passed instead. |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### LibraryElementEditor/get {#doc_rpc_api_method_LibraryElementEditor_get}
+
+Get the current state of a library element editor.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+
+**Result:** [`LibraryElementEditorDetails`](@ref doc_rpc_api_type_LibraryElementEditorDetails)
+
+**Since:** 2.2.0
+
+---
+
+### LibraryElementEditor/save {#doc_rpc_api_method_LibraryElementEditor_save}
+
+Save the library element to disk (into its library). Afterwards, call `WorkspaceDb.wait()` before using the element in projects or other library elements.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### LibraryElementEditor/close {#doc_rpc_api_method_LibraryElementEditor_close}
+
+Close the editor tab. Attention: Unsaved changes are discarded (call `save` first, if desired). New elements which were never saved are lost.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+## Class SymbolEditor {#doc_rpc_api_class_SymbolEditor}
+
+Create and modify symbols. The handle is a `LibraryElementEditor` handle of a symbol editor. Use `LibraryElementEditor` for opening, reading, saving and closing.
+
+### SymbolEditor/create {#doc_rpc_api_method_SymbolEditor_create}
+
+Create a new symbol and open it in an editor tab. The symbol is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `name` | `string` | Symbol name. |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### SymbolEditor/set {#doc_rpc_api_method_SymbolEditor_set}
+
+Set the metadata of the symbol. Only the passed properties are modified.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string` | Name (default locale). |
+| `description` | `string` | Description (default locale). |
+| `keywords` | `string` | Comma-separated keywords (default locale). |
+| `author` | `string` | Author. |
+| `version` | `string` | Version, e.g. "0.1". |
+| `deprecated` | `bool` | Whether the element is deprecated. |
+| `categories` | `array` of `uuid` | UUIDs of the component categories. |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### SymbolEditor/edit {#doc_rpc_api_method_SymbolEditor_edit}
+
+Add, update and remove items of the symbol, as one undo command (see "Item editing" in the API conventions). Supported S-expression types: `pin`, `polygon`, `circle` and `text` (exactly as within the `symbol.lp` file, see `LibraryElementEditor.get`). Note that updating an item keeps its UUID; pin UUIDs are referenced by components, so prefer updating pins over replacing them.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `add` | `array` of `SExpr` (default: `[]`) | Items to add. |
+| `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+## Class PackageEditor {#doc_rpc_api_class_PackageEditor}
+
+Create and modify packages (with their footprints). The handle is a `LibraryElementEditor` handle of a package editor. Use `LibraryElementEditor` for opening, reading, saving and closing.
+
+### PackageEditor/create {#doc_rpc_api_method_PackageEditor_create}
+
+Create a new package and open it in an editor tab. The package is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `name` | `string` | Package name. |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### PackageEditor/set {#doc_rpc_api_method_PackageEditor_set}
+
+Set the metadata and properties of the package. Only the passed properties are modified.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string` | Name (default locale). |
+| `description` | `string` | Description (default locale). |
+| `keywords` | `string` | Comma-separated keywords (default locale). |
+| `author` | `string` | Author. |
+| `version` | `string` | Version, e.g. "0.1". |
+| `deprecated` | `bool` | Whether the element is deprecated. |
+| `categories` | `array` of `uuid` | UUIDs of the package categories. |
+| `assembly_type` | [`PackageAssemblyType`](@ref doc_rpc_api_type_PackageAssemblyType) | Assembly type. |
+| `min_copper_clearance` | `Length` | Minimum copper clearance of the package pads (0 = none, only the board's design rules apply). |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### PackageEditor/edit {#doc_rpc_api_method_PackageEditor_edit}
+
+Add, update and remove items of the package, as one undo command (see "Item editing" in the API conventions). The items are exactly as within the `package.lp` file (see `LibraryElementEditor.get`).
+Without `footprint`, the items are package-level items: `pad` (package pads, i.e. the logical pads with their names) and `footprint` (whole footprints including their children; updating a footprint replaces all its children, so prefer footprint-level edits instead).
+With `footprint`, the items are children of that footprint: `pad` (footprint pads, i.e. the copper of a package pad), `polygon`, `circle`, `stroke_text`, `zone` (keep-out zones) and `hole` (non-plated holes).
+Note that updating an item keeps its UUID; package pad UUIDs are referenced by devices, so prefer updating pads over replacing them.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `footprint` | `uuid?` | UUID of the footprint whose children are modified. If omitted (or nil), package-level items are modified. |
+| `add` | `array` of `SExpr` (default: `[]`) | Items to add. |
+| `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+## Class ComponentEditor {#doc_rpc_api_class_ComponentEditor}
+
+Create and modify components. The handle is a `LibraryElementEditor` handle of a component editor. Use `LibraryElementEditor` for opening, reading, saving and closing.
+
+### ComponentEditor/create {#doc_rpc_api_method_ComponentEditor_create}
+
+Create a new component and open it in an editor tab. The component is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `name` | `string` | Component name. |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### ComponentEditor/set {#doc_rpc_api_method_ComponentEditor_set}
+
+Set the metadata and properties of the component. Only the passed properties are modified.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string` | Name (default locale). |
+| `description` | `string` | Description (default locale). |
+| `keywords` | `string` | Comma-separated keywords (default locale). |
+| `author` | `string` | Author. |
+| `version` | `string` | Version, e.g. "0.1". |
+| `deprecated` | `bool` | Whether the element is deprecated. |
+| `categories` | `array` of `uuid` | UUIDs of the component categories. |
+| `schematic_only` | `bool` | Whether the component is schematic-only (e.g. a supply symbol or frame, without package). |
+| `default_value` | `string` | Default value, e.g. "{{MPN or DEVICE}}". |
+| `prefix` | `string` | Designator prefix, e.g. "U". |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | Attributes of the component (replaces all existing attributes). |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### ComponentEditor/edit {#doc_rpc_api_method_ComponentEditor_edit}
+
+Add, update and remove items of the component, as one undo command (see "Item editing" in the API conventions). The items are exactly as within the `component.lp` file (see `LibraryElementEditor.get`).
+Without `variant`, the items are component-level items: `signal` and `variant` (symbol variants, including their gates; updating a variant replaces all its gates).
+With `variant`, the items are `gate` items of that symbol variant (each with its symbol UUID, placement, suffix and the mapping of all symbol pins to component signals). Gates of multi-gate components need distinct suffixes (e.g. "A", "B").
+Note that updating an item keeps its UUID; signal UUIDs are referenced by devices and projects, so prefer updating signals over replacing them.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `variant` | `uuid?` | UUID of the symbol variant whose gates are modified. If omitted (or nil), component-level items are modified. |
+| `add` | `array` of `SExpr` (default: `[]`) | Items to add. |
+| `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+## Class DeviceEditor {#doc_rpc_api_class_DeviceEditor}
+
+Create and modify devices. The handle is a `LibraryElementEditor` handle of a device editor. Use `LibraryElementEditor` for opening, reading, saving and closing. Devices have no `edit` method, since their pads are determined by the package (only their signal assignment is set), and their parts have no UUIDs.
+
+### DeviceEditor/create {#doc_rpc_api_method_DeviceEditor_create}
+
+Create a new device and open it in an editor tab. The device is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `name` | `string` | Device name. |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
+### DeviceEditor/set {#doc_rpc_api_method_DeviceEditor_set}
+
+Set the metadata and properties of the device. Only the passed properties are modified.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string` | Name (default locale). |
+| `description` | `string` | Description (default locale). |
+| `keywords` | `string` | Comma-separated keywords (default locale). |
+| `author` | `string` | Author. |
+| `version` | `string` | Version, e.g. "0.1". |
+| `deprecated` | `bool` | Whether the element is deprecated. |
+| `categories` | `array` of `uuid` | UUIDs of the component categories. |
+| `component` | `uuid` | UUID of the component. Changing it unassigns all pads from signals which do not exist in the new component. |
+| `package` | `uuid` | UUID of the package. Changing it re-creates the pinout for the pads of the new package (all unassigned). Applied before `pinout`. |
+| `pinout` | `array` of [`DevicePadSignal`](@ref doc_rpc_api_type_DevicePadSignal) | Signal assignments of pads to modify (pads not contained are kept as they are). |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | Attributes of the device (replaces all existing attributes). |
+| `parts` | `array` of `SExpr` | Parts of the device as `part` S-expressions (replaces all existing parts). |
+
+**Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
+
+**Since:** 2.2.0
+
+---
+
 ## Class ProjectEditor {#doc_rpc_api_class_ProjectEditor}
 
 A project opened in the application.
@@ -387,7 +1120,7 @@ List all open projects.
 
 ### ProjectEditor/create {#doc_rpc_api_method_ProjectEditor_create}
 
-Create a new project and open it.
+Create a new project and open it. The project contains no schematic and no board yet, use `SchematicEditor.create` and `BoardEditor.create` to add them.
 
 **Params:**
 
@@ -490,23 +1223,162 @@ Close project. Attention: If there were unsaved changes in the project, they wil
 
 ---
 
-## Class SchematicEditor {#doc_rpc_api_class_SchematicEditor}
+### ProjectEditor/get_circuit {#doc_rpc_api_method_ProjectEditor_get_circuit}
 
-A schematic opened in the application.
-
-### SchematicEditor/create {#doc_rpc_api_method_SchematicEditor_create}
-
-Create a new schematic, adding it to the project.
+Get the circuit of the project, i.e. all component instances (with their designators, values, attributes, assembly options and the nets of their signals) and all nets (with their names). This is the netlist of the project, e.g. to look up designators, pins and nets.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `name` | `string?` |  |
-| `directory` | `string?` |  |
 
-**Result:** `SchematicEditorSummary`
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `content` | `SExpr` | The complete circuit in its current state, as it would be written to the `circuit/circuit.lp` file. |
+
+
+**Since:** 2.2.0
+
+---
+
+## Class Net {#doc_rpc_api_class_Net}
+
+Add, modify and remove nets (net signals) of a project. The handle is a `ProjectEditor` handle. Nets are listed by `ProjectEditor.get_circuit`.
+
+### Net/add {#doc_rpc_api_method_Net_add}
+
+Add a new, unconnected net to the project (in the default net class). Nets are connected to pins by adding net segments to schematics (see `SchematicEditor.edit`).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string?` | Net name (e.g. "VCC"), must not exist yet. If omitted, an automatic name is assigned. |
+
+**Result:** [`NetSummary`](@ref doc_rpc_api_type_NetSummary)
+
+**Since:** 2.2.0
+
+---
+
+### Net/set {#doc_rpc_api_method_Net_set}
+
+Rename a net.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `uuid` | `uuid` | The net UUID. |
+| `name` | `string?` | The new net name, must not exist yet. Nil to assign an automatic name. |
+
+**Result:** [`NetSummary`](@ref doc_rpc_api_type_NetSummary)
+
+**Since:** 2.2.0
+
+---
+
+### Net/merge {#doc_rpc_api_method_Net_merge}
+
+Merge a net into another net (e.g. before wiring two pins of different nets together). All schematic and board items of the merged net are moved to the target net, then the merged net is removed.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `uuid` | `uuid` | The UUID of the net to merge (which will be removed). |
+| `into` | `uuid` | The UUID of the net to merge into (which will be kept). |
+
+**Result:** [`NetSummary`](@ref doc_rpc_api_type_NetSummary)
+
+**Since:** 2.2.0
+
+---
+
+### Net/remove {#doc_rpc_api_method_Net_remove}
+
+Remove a net. Fails if the net is still in use (i.e. connected to any pin or contained in any schematic or board).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `uuid` | `uuid` | The net UUID. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+## Class ComponentInstance {#doc_rpc_api_class_ComponentInstance}
+
+Modify and remove the component instances (parts) of a project's circuit. The handle is a `ProjectEditor` handle. Component instances are listed by `ProjectEditor.get_circuit` and created by `SymbolInstance.add` (together with their first symbol).
+
+### ComponentInstance/set {#doc_rpc_api_method_ComponentInstance_set}
+
+Set properties of a component instance. Only the passed properties are modified.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `uuid` | `uuid` | The component instance UUID. |
+| `name` | `string` | The designator, e.g. "R1". Must be unique in the project. |
+| `value` | `string` | The value, e.g. "{{RESISTANCE}}" or "LM358". |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | The attributes (replaces all existing attributes). |
+| `device` | `uuid?` | Library device UUID of the assembly option (replaces all existing assembly options by a single one). Nil to remove all assembly options (no device chosen). The board device is not changed by this, see `DeviceInstance.set`. |
+| `part` | `Part?` | The part of the assembly option (only relevant together with `device`). Nil or omitted for none. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### ComponentInstance/remove {#doc_rpc_api_method_ComponentInstance_remove}
+
+Remove a component instance from the project, including all its symbols (with the wires attached to their pins) in all schematics and its devices (with the traces attached to their pads) in all boards.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `uuid` | `uuid` | The component instance UUID. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+## Class SchematicEditor {#doc_rpc_api_class_SchematicEditor}
+
+A schematic sheet of an open project. The handles are obtained from `ProjectEditor.get`. A handle becomes invalid when the schematic is removed or the project is closed. All modifications are done on the project's undo stack.
+
+### SchematicEditor/create {#doc_rpc_api_method_SchematicEditor_create}
+
+Create a new schematic sheet, adding it to the project.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string` | The schematic name, e.g. "Power Supply". |
+
+**Result:** [`SchematicEditorSummary`](@ref doc_rpc_api_type_SchematicEditorSummary)
 
 **Since:** 2.2.0
 
@@ -514,7 +1386,7 @@ Create a new schematic, adding it to the project.
 
 ### SchematicEditor/get {#doc_rpc_api_method_SchematicEditor_get}
 
-Get details about a schematic.
+Get the content of a schematic.
 
 **Params:**
 
@@ -530,7 +1402,7 @@ Get details about a schematic.
 
 ### SchematicEditor/remove {#doc_rpc_api_method_SchematicEditor_remove}
 
-Remove (delete) schematic.
+Remove the schematic sheet from the project, including all its content. Components whose last symbol is removed are removed from the circuit as well.
 
 **Params:**
 
@@ -544,13 +1416,35 @@ Remove (delete) schematic.
 
 ---
 
+### SchematicEditor/edit {#doc_rpc_api_method_SchematicEditor_edit}
+
+Add, update and remove items of the schematic, as one undo command (see "Item editing" in the API conventions). The items are exactly as within the `schematic.lp` file (see `get`).
+Supported S-expression types for `add`: `netsegment`, `polygon` and `text`. For `update`: `polygon` and `text` (net segments can not be updated in place: to modify one, add the new one with a new UUID and remove the old one in the same call; pins which stay connected keep their net and their board traces).
+Net segments: Each segment belongs to one existing net (see `Net.add`), and contains junctions, lines and labels. Line ends refer to a junction of the same segment or to a symbol pin (`(symbol <symbol-uuid>) (pin <lib-pin-uuid>)`), which allows to draw any kind of wire, from pin to pin or between many pins. Pins which are not connected to any net yet are connected to the net of the segment automatically. Pins which are connected to another net cause an error (use `Net.merge` first). All lines of a segment must be connected to each other (this is not checked).
+`remove` accepts UUIDs of symbols (the symbol and the wires attached to its pins are removed; the component is removed when its last symbol is removed), net segments, lines, labels and junctions within net segments (remaining wires are split into separate net segments automatically), polygons and texts. Pins which lose their last wire are disconnected from their net, which also removes the board traces attached to the corresponding pads.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `add` | `array` of `SExpr` (default: `[]`) | Items to add. |
+| `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
 ## Class SymbolInstance {#doc_rpc_api_class_SymbolInstance}
 
-Read/modify the symbol instances of a schematic. The object handle is a schematic handle, as returned by `ProjectEditor`.
+Read, add and place the symbol instances of a schematic. The handle is a `SchematicEditor` handle, the symbols are addressed by UUID. Symbols are removed by `SchematicEditor.edit` (or together with their component by `ComponentInstance.remove`). Component properties (designator, value, attributes, device) are modified by `ComponentInstance.set`.
 
 ### SymbolInstance/list {#doc_rpc_api_method_SymbolInstance_list}
 
-List all symbol instances in a schematic.
+List all symbol instances of a schematic, with their pins.
 
 **Params:**
 
@@ -564,7 +1458,7 @@ List all symbol instances in a schematic.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `symbols` | `array` of [`SymbolInstanceSummary`](@ref doc_rpc_api_type_SymbolInstanceSummary) | Symbol summaries. |
+| `symbols` | `array` of [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails) | All symbol instances. |
 
 
 **Since:** 2.2.0
@@ -580,6 +1474,7 @@ Get details about a symbol instance.
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
+| `uuid` | `uuid` | The symbol instance UUID. |
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
@@ -589,18 +1484,17 @@ Get details about a symbol instance.
 
 ### SymbolInstance/set {#doc_rpc_api_method_SymbolInstance_set}
 
-Set details about a symbol instance.
+Move, rotate or mirror a symbol instance. Only the passed properties are modified. Wires attached to the pins follow them (but are not re-routed, update the net segments afterwards if needed).
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `value` | `string` | The value of the parent component instance. |
+| `uuid` | `uuid` | The symbol instance UUID. |
 | `position` | `Point` | The symbol position. |
 | `rotation` | `Angle` | The symbol rotation. |
 | `mirror` | `bool` | Whether the symbol is mirrored. |
-| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | The attributes of the parent component instance. |
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
@@ -610,22 +1504,24 @@ Set details about a symbol instance.
 
 ### SymbolInstance/add {#doc_rpc_api_method_SymbolInstance_add}
 
-Add a symbol to a schematic.
+Add a new component to the circuit, and its first gate as symbol to the schematic (the library elements are copied into the project library automatically). For components with several gates, add the other gates with `add_gate`.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `component` | `string` | Library component UUID. |
-| `representation` | `string` | Library component representation UUID. |
-| `gate` | `string` | Gate UUID. |
-| `device` | `string?` | Library device UUID. If provided, the component becomes a real (assembled) part. If omitted, the symbol is a schematic-only component. |
+| `component` | `uuid` | Library component UUID. |
+| `representation` | `uuid` | Library component symbol variant UUID. |
+| `gate` | `uuid` | Gate UUID (of the symbol variant). |
+| `device` | `uuid?` | Library device UUID. If provided, the component becomes a real (assembled) part. If omitted, no device is chosen yet. |
 | `part` | `Part?` | The part to add (only relevant together with `device`). |
-| `position` | `Point` |  |
-| `rotation` | `Angle` |  |
-| `mirror` | `bool` |  |
-| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) |  |
+| `name` | `string` | The designator, e.g. "R1". If omitted, the next free designator is assigned automatically. |
+| `value` | `string` | The value. If omitted, the default value of the component is used. |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) (default: `[]`) | The attributes of the component instance. |
+| `position` | `Point` | The symbol position. |
+| `rotation` | `Angle` (default: `0`) | The symbol rotation. |
+| `mirror` | `bool` (default: `false`) | Whether the symbol is mirrored. |
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
@@ -635,18 +1531,18 @@ Add a symbol to a schematic.
 
 ### SymbolInstance/add_gate {#doc_rpc_api_method_SymbolInstance_add_gate}
 
-Add a symbol of an already existing component to a schematic.
+Add a symbol of an already existing component (i.e. another gate of a multi-gate component) to the schematic.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `component` | `string` | Component instance UUID. |
-| `gate` | `string` | Gate UUID. |
-| `position` | `Point` |  |
-| `rotation` | `Angle` |  |
-| `mirror` | `bool` |  |
+| `component` | `uuid` | Component instance UUID. |
+| `gate` | `uuid` | Gate UUID (of the component instance's symbol variant). Each gate can be placed only once. |
+| `position` | `Point` | The symbol position. |
+| `rotation` | `Angle` (default: `0`) | The symbol rotation. |
+| `mirror` | `bool` (default: `false`) | Whether the symbol is mirrored. |
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
@@ -654,45 +1550,57 @@ Add a symbol of an already existing component to a schematic.
 
 ---
 
-## Class RuleCheck {#doc_rpc_api_class_RuleCheck}
+## Class BoardEditor {#doc_rpc_api_class_BoardEditor}
 
-Various kinds of rule checks - library checks, electrical rule check (ERC), and design rule check (DRC).
+A board of an open project. The handles are obtained from `ProjectEditor.get`. A handle becomes invalid when the board is removed or the project is closed. All modifications are done on the project's undo stack.
 
-### RuleCheck/run {#doc_rpc_api_method_RuleCheck_run}
+### BoardEditor/create {#doc_rpc_api_method_BoardEditor_create}
 
-Runs the check and return all emitted messages, together with their approved state.
+Create a new board, adding it to the project. The board is empty (no outline, no devices) and has the default settings.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `quick` | `bool` | Run only the most important checks, not the complete suite of checks. This is much faster than the full check, but will return only a partial result. This flag is only supported for the DRC, not for the other checks. |
+| `name` | `string` | The board name, e.g. "default". |
 
-**Result:**
-
-**Fields:**
-
-| Name | Type | Description |
-|------|------|-------------|
-| `messages` | `array` of [`RuleCheckMessage`](@ref doc_rpc_api_type_RuleCheckMessage) |  |
-
+**Result:** [`BoardEditorSummary`](@ref doc_rpc_api_type_BoardEditorSummary)
 
 **Since:** 2.2.0
 
 ---
 
-### RuleCheck/set {#doc_rpc_api_method_RuleCheck_set}
+### BoardEditor/get {#doc_rpc_api_method_BoardEditor_get}
 
-Set the approved state of multiple messages (bulk setter). The handles of a previous `run()` call are only valid as long as the ERC messages did not change.
+Get the content of a board.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `messages` | `array` of `handle` | The object handles of the messages to modify. |
-| `approved` | `bool` | The approved state to set on all given messages. |
+
+**Result:** [`BoardEditorDetails`](@ref doc_rpc_api_type_BoardEditorDetails)
+
+**Since:** 2.2.0
+
+---
+
+### BoardEditor/set {#doc_rpc_api_method_BoardEditor_set}
+
+Set board settings. Only the passed properties are modified.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string` | The board name. |
+| `inner_layers` | `int` | Number of inner copper layers (0 for a 2-layer board). |
+| `thickness` | `Length` | PCB thickness. |
+| `design_rules` | `SExpr` | The design rules (defaults for new traces and vias, stop mask, solder paste, ...) as `design_rules` node, as contained in the `get` result. To change single values, modify the node from `get` and pass it back (all values are replaced). |
+| `drc_settings` | `SExpr` | The DRC settings (minimum clearances, widths, drill diameters, ...) as `design_rule_check` node, as contained in the `get` result. To change single values (e.g. the minimum copper clearance), modify the node from `get` and pass it back (all values are replaced; contained message approvals are ignored). |
 
 **Result:** None
 
@@ -700,25 +1608,55 @@ Set the approved state of multiple messages (bulk setter). The handles of a prev
 
 ---
 
-## Class GraphicsExport {#doc_rpc_api_class_GraphicsExport}
+### BoardEditor/remove {#doc_rpc_api_method_BoardEditor_remove}
 
-Provides access to 2D renderings.
-
-### GraphicsExport/run {#doc_rpc_api_method_GraphicsExport_run}
-
-Run a graphics export of a complete schematic, a single sheet, or a board.
+Remove the board from the project.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `path` | `string` | Absolute destination file path. If not provided, the file(s) will be returned as binary blobs in the response. |
-| `format` | `string` (default: `png`) | Image format. Only respected if `path` is absent, If `path` is given, the format will be auto-detected from its file extension. |
-| `dpi` | `integer` (default: `300`) | Resolution. |
-| `flip` | `bool` | If true, the rendering will be flipped to the bottom side. Only supported for boards. |
-| `realistic` | `bool` | If true, a realistic rendering will be done. Only supported for boards. |
-| `background` | `string` (default: `#00000000`) | Hex RGB(A) background color. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### BoardEditor/edit {#doc_rpc_api_method_BoardEditor_edit}
+
+Add, update and remove items of the board, as one undo command (see "Item editing" in the API conventions). The items are exactly as within the `board.lp` file (see `get`). Devices are added and placed by `DeviceInstance` instead.
+Without `device`, the supported S-expression types are `netsegment`, `plane`, `zone` (keep-out zones), `polygon` (including the board outline on layer `brd_outlines` and cutouts on layer `brd_cutouts`), `stroke_text` and `hole` (non-plated holes).
+With `device`, the items are `stroke_text` items of that device (e.g. to move, resize or hide its name and value texts).
+Net segments: Each segment belongs to one net (or none) and contains vias, junctions and traces. Trace ends refer to a junction or via of the same segment, or to a device pad (`(device <component-uuid>) (pad <footprint-pad-uuid>)`). Pads must belong to the net of the segment, otherwise the call fails. To extend or modify a route, read the segment with `get`, modify it and pass it in `update`.
+`remove` accepts UUIDs of devices (i.e. component instance UUIDs; the device is removed from the board only), net segments, vias, traces and junctions within net segments (remaining traces are split into separate net segments automatically), planes, zones, polygons, stroke texts (with `device`: device texts) and holes.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `device` | `uuid?` | UUID of the device (i.e. of its component instance) whose texts are modified. If omitted (or nil), board items are modified. |
+| `add` | `array` of `SExpr` (default: `[]`) | Items to add. |
+| `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### BoardEditor/get_pads {#doc_rpc_api_method_BoardEditor_get_pads}
+
+Get all pads of the board with their geometry in board coordinates (e.g. to find positions for traces, or to check for overlaps).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
 
 **Result:**
 
@@ -726,26 +1664,96 @@ Run a graphics export of a complete schematic, a single sheet, or a board.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `paths` | `array` of `string` | Absolute file paths to the written output files. Only provided if a `path` was passed. |
-| `files` | `array` of `binary` | Output files (image or PDF) in the requested format as binary blobs. Only provided if `path` was not passed. |
-| `errors` | `array` of `string` | Any occurred rendering errors if the image could be rendered partially. If the image could not be rendered at all, an RPC error is returned instead. |
+| `pads` | `array` of [`BoardPad`](@ref doc_rpc_api_type_BoardPad) | All pads of the board. |
 
 
 **Since:** 2.2.0
 
 ---
 
-## Class Workspace {#doc_rpc_api_class_Workspace}
+### BoardEditor/get_airwires {#doc_rpc_api_method_BoardEditor_get_airwires}
 
-Access to the currently opened workspace.
+Get all unrouted connections of the board (the air wires, which are rebuilt before returning them).
 
-### Workspace/get {#doc_rpc_api_method_Workspace_get}
+**Params:**
 
-Get information about the workspace.
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
 
-**Params:** None
+**Result:**
 
-**Result:** [`WorkspaceDetails`](@ref doc_rpc_api_type_WorkspaceDetails)
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `airwires` | `array` of [`BoardAirWire`](@ref doc_rpc_api_type_BoardAirWire) | All air wires of the board. |
+
+
+**Since:** 2.2.0
+
+---
+
+### BoardEditor/rebuild_planes {#doc_rpc_api_method_BoardEditor_rebuild_planes}
+
+Rebuild (fill) all planes of the board, and wait until it finished. Call this before generating production data if planes have been added or modified. The DRC rebuilds the planes automatically.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+## Class DeviceInstance {#doc_rpc_api_class_DeviceInstance}
+
+Add and place the devices (footprints) of component instances on a board. The handle is a `BoardEditor` handle, devices are addressed by the UUID of their component instance. Devices are removed by `BoardEditor.edit`.
+
+### DeviceInstance/add {#doc_rpc_api_method_DeviceInstance_add}
+
+Add the device of a component instance to the board (the library elements are copied into the project library automatically). Each component instance can be added only once per board. Its name and value texts are taken from the footprint.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `component` | `uuid` | The UUID of the component instance. |
+| `device` | `uuid?` | The UUID of the library device. If omitted, the device of the component instance's assembly option is used (fails if there is none). |
+| `footprint` | `uuid?` | The UUID of the package footprint. If omitted, the default footprint is used. |
+| `position` | `Point` | The device position. |
+| `rotation` | `Angle` (default: `0`) | The device rotation. |
+| `mirror` | `bool` (default: `false`) | Whether to place the device on the bottom side. |
+
+**Result:** [`DeviceInstanceDetails`](@ref doc_rpc_api_type_DeviceInstanceDetails)
+
+**Since:** 2.2.0
+
+---
+
+### DeviceInstance/set {#doc_rpc_api_method_DeviceInstance_set}
+
+Move, rotate, flip or replace a device. Only the passed properties are modified. Traces attached to the pads follow them (but are not re-routed). Replacing the device or footprint removes traces of pads which do not exist anymore.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `component` | `uuid` | The UUID of the component instance. |
+| `device` | `uuid` | The UUID of the library device. |
+| `footprint` | `uuid` | The UUID of the package footprint. |
+| `position` | `Point` | The device position. |
+| `rotation` | `Angle` | The device rotation. |
+| `mirror` | `bool` | Whether the device is on the bottom side. |
+| `locked` | `bool` | Whether the device is locked. |
+
+**Result:** [`DeviceInstanceDetails`](@ref doc_rpc_api_type_DeviceInstanceDetails)
 
 **Since:** 2.2.0
 
@@ -753,7 +1761,7 @@ Get information about the workspace.
 
 ## Class UndoStack {#doc_rpc_api_class_UndoStack}
 
-The undo stack of an open document. The handle may point to a project or a library element.
+The undo stack of an open document. The handle is either a `ProjectEditor` handle (for the project including all its schematics and boards) or a `LibraryElementEditor` handle.
 
 ### UndoStack/get {#doc_rpc_api_method_UndoStack_get}
 
@@ -803,15 +1811,20 @@ Redo the last undone the last command, then return the new state. If there is no
 
 ---
 
-## Class RemoteLibrary {#doc_rpc_api_class_RemoteLibrary}
+## Class RuleCheck {#doc_rpc_api_class_RuleCheck}
 
-Allows to list, install, update and uninstall remote libraries.
+Various kinds of rule checks - library element checks, electrical rule check (ERC), and design rule check (DRC). The handle determines the check: a `LibraryElementEditor` handle runs the library element checks, a `ProjectEditor` handle the ERC, and a `BoardEditor` handle the DRC (which rebuilds the planes first).
 
-### RemoteLibrary/list {#doc_rpc_api_method_RemoteLibrary_list}
+### RuleCheck/run {#doc_rpc_api_method_RuleCheck_run}
 
-Fetch all remote libraries. If the application already has the list ready, this method immediately returns all of them at once. If the list needs to be fetched from the configured servers first, this method streams the libraries in notifications.
+Runs the check and return all emitted messages, together with their approved state.
 
-**Params:** None
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `quick` | `bool` | Run only the most important checks, not the complete suite of checks. This is much faster than the full check, but will return only a partial result. This flag is only supported for the DRC, not for the other checks. |
 
 **Result:**
 
@@ -819,24 +1832,24 @@ Fetch all remote libraries. If the application already has the list ready, this 
 
 | Name | Type | Description |
 |------|------|-------------|
-| `libraries` | `array` of [`RemoteLibrarySummary`](@ref doc_rpc_api_type_RemoteLibrarySummary) | All remote libraries, in an unspecified (but stable) order. |
+| `messages` | `array` of [`RuleCheckMessage`](@ref doc_rpc_api_type_RuleCheckMessage) |  |
 
 
 **Since:** 2.2.0
 
 ---
 
-### RemoteLibrary/apply {#doc_rpc_api_method_RemoteLibrary_apply}
+### RuleCheck/set {#doc_rpc_api_method_RuleCheck_set}
 
-Install/update or uninstall remote libraries in one batch. Note that dependent libraries will automatically be installed/updated or uninstalled too. This behavior may change in future releases.
-IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to wait for the library changes to appear in the database!
+Set the approved state of multiple messages (bulk setter). The handles of a previous `run()` call are only valid as long as the ERC messages did not change.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `install` | `array` of `uuid` | UUID of libraries to install. |
-| `uninstall` | `array` of `uuid` | UUID of libraries to uninstall. |
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `messages` | `array` of `handle` | The object handles of the messages to modify. |
+| `approved` | `bool` | The approved state to set on all given messages. |
 
 **Result:** None
 
@@ -844,9 +1857,76 @@ IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to wait for the l
 
 ---
 
-### RemoteLibrary/get {#doc_rpc_api_method_RemoteLibrary_get}
+## Class GraphicsExport {#doc_rpc_api_class_GraphicsExport}
 
-Get details about a remote library.
+Provides access to 2D renderings of schematics, boards and library elements, e.g. to review a design visually. The handle determines what is rendered: a `SchematicEditor` handle renders the schematic sheet, a `BoardEditor` handle the board, and a `LibraryElementEditor` handle a symbol or a package footprint (other library element types are not supported).
+
+### GraphicsExport/get_layers {#doc_rpc_api_method_GraphicsExport_get_layers}
+
+Get all layers (color roles) which can be rendered for the given object, with their default colors, in their default paint order (top-most first).
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `realistic` | `bool` (default: `false`) | If true, get the layers of the realistic rendering. Only supported for boards. |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `layers` | `array` of [`GraphicsExportLayer`](@ref doc_rpc_api_type_GraphicsExportLayer) | All available layers, each with its default color. |
+
+
+**Since:** 2.2.0
+
+---
+
+### GraphicsExport/run {#doc_rpc_api_method_GraphicsExport_run}
+
+Render a schematic sheet, a board, a symbol or a package footprint into image files (or a PDF). Rendering errors which allow a partial rendering are streamed in a notification (`errors`); if nothing can be rendered, an RPC error is returned instead.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `path` | `string` | Absolute destination file path. If not provided, the file(s) will be returned as binary blobs in the response. |
+| `format` | `string` (default: `png`) | Image format ("png", "jpg", "svg", "pdf", ...). Only respected if `path` is absent. If `path` is given, the format will be auto-detected from its file extension. |
+| `dpi` | `int` (default: `300`) | Resolution in pixels per inch (for pixmap formats). |
+| `region` | `array` of `Point` | Region to render, as two opposite corners `[<Point>, <Point>]` in scene coordinates (e.g. to render a detail at a high DPI). If omitted, the bounding rectangle of the whole content is rendered. |
+| `layers` | `array` of [`GraphicsExportLayer`](@ref doc_rpc_api_type_GraphicsExportLayer) | Layers to render, ordered from top-most to bottom-most (later layers are painted below earlier ones). If omitted, all default layers with their default colors are rendered (see `get_layers`). |
+| `footprint` | `uuid?` | The footprint to render (only for package editors). If omitted, the footprint currently shown in the editor is rendered. |
+| `flip` | `bool` (default: `false`) | If true, the rendering is mirrored horizontally, i.e. shows the bottom side as seen from below. Only supported for boards. |
+| `realistic` | `bool` (default: `false`) | If true, a realistic rendering will be done (solder resist, silkscreen, copper finish). Only supported for boards. |
+| `background` | `string` (default: `#00000000`) | Hex RGB(A) background color. |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `paths` | `array` of `string` | Absolute file paths to the written output files. Only provided if a `path` was passed (otherwise nil). |
+| `files` | `array` of `binary` | Output files (image or PDF) in the requested format as binary blobs. Only provided if `path` was not passed (otherwise nil). |
+| `regions` | `array` of [`GraphicsExportRegion`](@ref doc_rpc_api_type_GraphicsExportRegion) | The scene region represented by each output file (same order as `paths` or `files`), e.g. to map pixels back to scene coordinates. |
+| `errors` | `array` of `string` | Any occurred rendering errors if the image could be rendered partially (delivered in a notification before the response). |
+
+
+**Since:** 2.2.0
+
+---
+
+## Class OutputJobs {#doc_rpc_api_class_OutputJobs}
+
+Generate production data (Gerber/Excellon, PDFs, pick&place, BOM, archives, ...) with the output jobs of a project. The handle is a `ProjectEditor` handle.
+
+### OutputJobs/list {#doc_rpc_api_method_OutputJobs_list}
+
+List all output jobs of the project.
 
 **Params:**
 
@@ -854,42 +1934,28 @@ Get details about a remote library.
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
 
-**Result:** `RemoteLibraryDetails`
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `jobs` | `array` of [`OutputJobSummary`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs, in their configured order. |
+
 
 **Since:** 2.2.0
 
 ---
 
-## Class WorkspaceDb {#doc_rpc_api_class_WorkspaceDb}
+### OutputJobs/add_defaults {#doc_rpc_api_method_OutputJobs_add_defaults}
 
-The library database of the currently opened workspace.
-IMPORTANT: After the app startup, and after each modification of the local or remote libraries (install/remove/create/edit), call `wait()` before accessing the database again. Otherwise, the database may not reflect the changes yet, i.e. returns outdated information.
-
-### WorkspaceDb/wait {#doc_rpc_api_method_WorkspaceDb_wait}
-
-Wait for the library rescan to complete. If the database is already up-to-date, this method returns immediately. If a scan is currently in progress or scheduled, the method blocks until the scan finished. During the scan, progress notifications will be emitted.
-
-**Params:** None
-
-**Result:** [`WorkspaceDbDetails`](@ref doc_rpc_api_type_WorkspaceDbDetails)
-
-**Since:** 2.2.0
-
----
-
-### WorkspaceDb/query_sql {#doc_rpc_api_method_WorkspaceDb_query_sql}
-
-Query the SQLite database directly (read-only). To inspect the database scheme, you may use this query:
-
-    SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL
-
-ATTENTION: This is a low-level, unstable method! The SQLite database scheme may change between LibrePCB releases without notice. This method may be removed in future.
+Add the default set of output jobs to the project (the same as the output jobs dialog of the application adds), e.g. for a new project which has no output jobs yet. The jobs are added as one undo command; save the project to keep them.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `query` | `string` | SQL query. |
+| `obj` | `handle` | The opaque receiver handle of this method. |
 
 **Result:**
 
@@ -897,26 +1963,34 @@ ATTENTION: This is a low-level, unstable method! The SQLite database scheme may 
 
 | Name | Type | Description |
 |------|------|-------------|
-| `rows` | `array` of `map` | Result rows. |
+| `jobs` | `array` of [`OutputJobSummary`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs of the project afterwards. |
 
 
 **Since:** 2.2.0
 
 ---
 
-### WorkspaceDb/get {#doc_rpc_api_method_WorkspaceDb_get}
+### OutputJobs/run {#doc_rpc_api_method_OutputJobs_run}
 
-Get details about a specific library element. This accesses not only the database, but also loads the library element from disk. So this is a more heavy operation and may take a few milliseconds up to maybe a second. The data will be cached - any further call on the same library element will be responded from memory, as long as no library rescan was started in the mean time (rescan invalidates the cache).
+Run output jobs, writing the files into the output directory of the project. Note that planes are not rebuilt automatically, call `BoardEditor.rebuild_planes` before if needed. This blocks the application until all jobs are finished, which may take some time.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `type` | `string` | Type of library element to open ("library", "component_category", "package_category", "symbol", "package", "component", "device", "organization"). |
-| `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
-| `uuid` | `string` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number will be returned. If omitted, the `path` argument must be passed instead. |
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `jobs` | `array` of `uuid` | UUIDs of the jobs to run. If omitted, all jobs of the project are run. |
 
-**Result:** None
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `directory` | `string` | Absolute path to the output directory. |
+| `paths` | `array` of `string` | Absolute paths of all written files. |
+| `warnings` | `array` of `string` | Warnings emitted while running the jobs. |
+
 
 **Since:** 2.2.0
 

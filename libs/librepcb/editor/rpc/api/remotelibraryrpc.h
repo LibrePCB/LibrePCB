@@ -49,7 +49,9 @@ namespace rpc {
 /**
  * @brief The RemoteLibrary RPC API (see the RPC server documentation)
  *
- * Allows to list, install, update and uninstall remote libraries.
+ * Allows to list, install, update and uninstall remote libraries (i.e. the
+ * libraries provided by the configured API servers). Remote libraries are
+ * identified by their UUID, no object handles are involved.
  */
 class RemoteLibraryRpc final {
 public:
@@ -63,9 +65,10 @@ public:
 
   /**
    * @brief Fetch all remote libraries. If the application already has the
-   *        list ready, this method immediately returns all of them at once.
-   *        If the list needs to be fetched from the configured servers first,
-   *        this method streams the libraries in notifications.
+   *        list ready, this method immediately returns all of them. If the
+   *        list needs to be fetched from the configured servers first, an
+   *        (empty) notification is sent immediately and the response follows
+   *        once all libraries are fetched.
    */
   static void list(GuiApplication& app, RpcObjectRegistry& registry,
                    RpcRequest& request);
@@ -74,14 +77,18 @@ public:
    * @brief Install/update or uninstall remote libraries in one batch. Note
    *        that dependent libraries will automatically be installed/updated
    *        or uninstalled too. This behavior may change in future releases.
-   *        IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to
-   *        wait for the library changes to appear in the database!
+   *        Any pending selection made by the user in the application's
+   *        library manager is discarded. If the operation takes some time, an
+   *        (empty) notification is sent immediately and the response follows
+   *        once the operation is finished. IMPORTANT: After calling this
+   *        method, use `WorkspaceDb.wait()` to wait for the library changes
+   *        to appear in the database!
    */
   static void apply(GuiApplication& app, RpcObjectRegistry& registry,
                     RpcRequest& request);
 
   /**
-   * @brief Get details about a remote library.
+   * @brief Get information about a remote library.
    */
   static void get(GuiApplication& app, RpcObjectRegistry& registry,
                   RpcRequest& request);

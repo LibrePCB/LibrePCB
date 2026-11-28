@@ -881,9 +881,29 @@ add_library(
   project/schematic/symbolinstancepropertiesdialog.cpp
   project/schematic/symbolinstancepropertiesdialog.h
   project/schematic/symbolinstancepropertiesdialog.ui
+  rpc/api/boardeditorrpc.cpp
+  rpc/api/boardeditorrpc.h
   rpc/api/commands.cpp
+  rpc/api/componenteditorrpc.cpp
+  rpc/api/componenteditorrpc.h
+  rpc/api/componentinstancerpc.cpp
+  rpc/api/componentinstancerpc.h
+  rpc/api/deviceeditorrpc.cpp
+  rpc/api/deviceeditorrpc.h
+  rpc/api/deviceinstancerpc.cpp
+  rpc/api/deviceinstancerpc.h
   rpc/api/graphicsexportrpc.cpp
   rpc/api/graphicsexportrpc.h
+  rpc/api/libraryelementeditorrpc.cpp
+  rpc/api/libraryelementeditorrpc.h
+  rpc/api/libraryrpc.cpp
+  rpc/api/libraryrpc.h
+  rpc/api/netrpc.cpp
+  rpc/api/netrpc.h
+  rpc/api/outputjobsrpc.cpp
+  rpc/api/outputjobsrpc.h
+  rpc/api/packageeditorrpc.cpp
+  rpc/api/packageeditorrpc.h
   rpc/api/projecteditorrpc.cpp
   rpc/api/projecteditorrpc.h
   rpc/api/protocolrpc.cpp
@@ -897,6 +917,8 @@ add_library(
   rpc/api/rulecheckrpc.h
   rpc/api/schematiceditorrpc.cpp
   rpc/api/schematiceditorrpc.h
+  rpc/api/symboleditorrpc.cpp
+  rpc/api/symboleditorrpc.h
   rpc/api/symbolinstancerpc.cpp
   rpc/api/symbolinstancerpc.h
   rpc/api/undostackrpc.cpp

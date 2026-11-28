@@ -49,8 +49,9 @@ namespace rpc {
 /**
  * @brief The UndoStack RPC API (see the RPC server documentation)
  *
- * The undo stack of an open document. The handle may point to a project or a
- * library element.
+ * The undo stack of an open document. The handle is either a `ProjectEditor`
+ * handle (for the project including all its schematics and boards) or a
+ * `LibraryElementEditor` handle.
  */
 class UndoStackRpc final {
 public:
