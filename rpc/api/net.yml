@@ -1,0 +1,78 @@
+name: Net
+description: >-
+  Add, modify and remove nets (net signals) of a project. The handle is a
+  `ProjectEditor` handle. Nets are listed by `ProjectEditor.get_circuit`.
+since: "2.2.0"
+
+structs:
+  - name: NetSummary
+    description: A summary of a net.
+    fields:
+      - name: uuid
+        type: uuid
+        description: The net UUID.
+      - name: name
+        type: string
+        description: The net name.
+      - name: auto_name
+        type: bool
+        description: >-
+          Whether the name was assigned automatically (e.g. "N3"). Nets with
+          an automatic name get renamed when connected to a net label or
+          supply symbol of another name.
+
+methods:
+  - name: add
+    description: >-
+      Add a new, unconnected net to the project (in the default net class).
+      Nets are connected to pins by adding net segments to schematics (see
+      `SchematicEditor.edit`).
+    params:
+      - name: obj
+      - name: name
+        type: string?
+        description: >-
+          Net name (e.g. "VCC"), must not exist yet. If omitted, an
+          automatic name is assigned.
+    result: NetSummary
+
+  - name: set
+    description: Rename a net.
+    params:
+      - name: obj
+      - name: uuid
+        type: uuid
+        description: The net UUID.
+      - name: name
+        type: string?
+        description: >-
+          The new net name, must not exist yet. Nil to assign an automatic
+          name.
+    result: NetSummary
+
+  - name: merge
+    description: >-
+      Merge a net into another net (e.g. before wiring two pins of
+      different nets together). All schematic and board items of the
+      merged net are moved to the target net, then the merged net is
+      removed.
+    params:
+      - name: obj
+      - name: uuid
+        type: uuid
+        description: The UUID of the net to merge (which will be removed).
+      - name: into
+        type: uuid
+        description: The UUID of the net to merge into (which will be kept).
+    result: NetSummary
+
+  - name: remove
+    description: >-
+      Remove a net. Fails if the net is still in use (i.e. connected to any
+      pin or contained in any schematic or board).
+    params:
+      - name: obj
+      - name: uuid
+        type: uuid
+        description: The net UUID.
+    result: []

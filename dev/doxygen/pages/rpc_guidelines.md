@@ -54,10 +54,12 @@ Handler Implementation
   `getOptionalArg(request, name, defaultValue)` for optional arguments
   with their documented default, and `getOptionalArg<T>(request, name)`
   for optional arguments where the caller handles absence. Supported
-  types: `bool`, `qint64`, `double`, `QString`, `QByteArray`,
-  `QVariantMap`, `Uuid` (the "uuid" extension type — a string UUID is
-  *not* accepted), any enum of the specification, and `QList<T>` of any
-  of these. Invalid values (including an explicit nil) throw
+  types: `bool`, `qint64`, `double`, `QString`, `QByteArray`, `QColor`
+  (hex string), `QVariantMap`, `Uuid` (a 36-character string, like every
+  UUID of the protocol — no msgpack extension types are used),
+  `ElementName`, `FileProofName`, `AttributeList`, any enum of the
+  specification, and `QList<T>` / `QSet<T>` of any of these. Invalid
+  values (including an explicit nil) throw
   `RpcInvalidArgs` instead of being silently coerced. The raw QVariant
   access (`request.getArg(name)`) remains only for special cases (e.g.
   object handles passed to the registry, or the initialize token).
@@ -98,8 +100,12 @@ Object Handles
 Object handles are identity-based (see \ref doc_rpc_api_params): they
 refer to registered objects and are invalid once the object is destroyed.
 
+- Handles are only used for **editors** (open projects, schematics,
+  boards and library element editor tabs), i.e. long-living objects with
+  a well-defined lifetime. Everything within an editor (symbols, net
+  segments, pins, pads, ...) is addressed by its UUID instead.
 - Command implementations obtain handles from the registry (passed as the
-  `registry` parameter): `registry.registerObject(obj)` embeds a handle
+  `registry` parameter): `registry.getHandle(obj)` embeds a handle
   into a response (registering the object on first use; the same object
   always yields the same handle).
 - Lookup is typed and throwing:

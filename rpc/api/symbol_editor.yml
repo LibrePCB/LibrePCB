@@ -1,0 +1,80 @@
+name: SymbolEditor
+description: >-
+  Create and modify symbols. The handle is a `LibraryElementEditor` handle
+  of a symbol editor. Use `LibraryElementEditor` for opening, reading,
+  saving and closing.
+since: "2.2.0"
+
+methods:
+  - name: create
+    description: >-
+      Create a new symbol and open it in an editor tab. The symbol is empty
+      and not saved yet (it will be saved to the given library by
+      `LibraryElementEditor.save`).
+    params:
+      - name: library
+        type: string
+        description: >-
+          File path to the (local) library directory, relative to the
+          workspace libraries root folder.
+      - name: name
+        type: string
+        description: Symbol name.
+    result: LibraryElementEditorSummary
+
+  - name: set
+    description: >-
+      Set the metadata of the symbol. Only the passed properties are
+      modified.
+    params:
+      - name: obj
+      - name: name
+        type: string
+        description: Name (default locale).
+      - name: description
+        type: string
+        description: Description (default locale).
+      - name: keywords
+        type: string
+        description: Comma-separated keywords (default locale).
+      - name: author
+        type: string
+        description: Author.
+      - name: version
+        type: string
+        description: Version, e.g. "0.1".
+      - name: deprecated
+        type: bool
+        description: Whether the element is deprecated.
+      - name: categories
+        type: array
+        items: uuid
+        description: UUIDs of the component categories.
+    result: LibraryElementEditorSummary
+
+  - name: edit
+    description: >-
+      Add, update and remove items of the symbol, as one undo command (see
+      "Item editing" in the API conventions). Supported S-expression types:
+      `pin`, `polygon`, `circle` and `text` (exactly as within the
+      `symbol.lp` file, see `LibraryElementEditor.get`). Note that
+      updating an item keeps its UUID; pin UUIDs are referenced by
+      components, so prefer updating pins over replacing them.
+    params:
+      - name: obj
+      - name: add
+        type: array
+        items: SExpr
+        default: "[]"
+        description: Items to add.
+      - name: update
+        type: array
+        items: SExpr
+        default: "[]"
+        description: Items to replace in place, identified by their UUID.
+      - name: remove
+        type: array
+        items: uuid
+        default: "[]"
+        description: UUIDs of items to remove.
+    result: []

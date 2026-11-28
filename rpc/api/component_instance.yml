@@ -1,33 +1,53 @@
-# A draft of the planned ComponentInstance class, not implemented yet.
-# To activate it, uncomment the content and add this file to the
-# `includes` of api.yml.
+name: ComponentInstance
+description: >-
+  Modify and remove the component instances (parts) of a project's
+  circuit. The handle is a `ProjectEditor` handle. Component instances are
+  listed by `ProjectEditor.get_circuit` and created by `SymbolInstance.add`
+  (together with their first symbol).
+since: "2.2.0"
 
-# name: ComponentInstance
-# description: Read/modify the circuit (netlist) of a project.
-# since: "2.2.0"
-# methods:
-#   - name: list
-#     description: List all component instances in a project.
-#     params: []
-#     result:
-#       - name: components
-#         description: Component summaries.
-#         type: array
-#         items: ComponentInstanceSummary
-#
-#   - name: get
-#     description: Get details about a component instance.
-#     params: []
-#     result: ComponentInstanceDetails
-#
-#   - name: add
-#     description: Add a component to the circuit.
-#     params:
-#       - name: component
-#         description: Library component UUID.
-#         type: string
-#       - name: representation
-#         description: Library component representation UUID.
-#         type: string
-#       - name:
-#     result: ComponentInstanceDetails
+methods:
+  - name: set
+    description: >-
+      Set properties of a component instance. Only the passed properties
+      are modified.
+    params:
+      - name: obj
+      - name: uuid
+        type: uuid
+        description: The component instance UUID.
+      - name: name
+        type: string
+        description: The designator, e.g. "R1". Must be unique in the project.
+      - name: value
+        type: string
+        description: The value, e.g. "{{RESISTANCE}}" or "LM358".
+      - name: attributes
+        type: array
+        items: Attribute
+        description: The attributes (replaces all existing attributes).
+      - name: device
+        type: uuid?
+        description: >-
+          Library device UUID of the assembly option (replaces all existing
+          assembly options by a single one). Nil to remove all assembly
+          options (no device chosen). The board device is not changed by
+          this, see `DeviceInstance.set`.
+      - name: part
+        type: Part?
+        description: >-
+          The part of the assembly option (only relevant together with
+          `device`). Nil or omitted for none.
+    result: []
+
+  - name: remove
+    description: >-
+      Remove a component instance from the project, including all its
+      symbols (with the wires attached to their pins) in all schematics and
+      its devices (with the traces attached to their pads) in all boards.
+    params:
+      - name: obj
+      - name: uuid
+        type: uuid
+        description: The component instance UUID.
+    result: []

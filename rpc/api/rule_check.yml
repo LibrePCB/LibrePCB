@@ -1,12 +1,23 @@
 name: RuleCheck
 description: >-
-  Various kinds of rule checks - library checks, electrical rule check
-  (ERC), and design rule check (DRC).
+  Various kinds of rule checks - library element checks, electrical rule
+  check (ERC), and design rule check (DRC). The handle determines the
+  check: a `LibraryElementEditor` handle runs the library element checks,
+  a `ProjectEditor` handle the ERC, and a `BoardEditor` handle the DRC
+  (which rebuilds the planes first).
 since: "2.2.0"
+
+enums:
+  - name: RuleCheckSeverity
+    description: The severity of a rule check message.
+    values:
+      - name: hint
+      - name: warning
+      - name: error
 
 structs:
   - name: RuleCheckMessage
-    description: An electrical rule check (ERC) message.
+    description: A rule check message.
     fields:
       - name: obj
         type: handle
@@ -14,7 +25,7 @@ structs:
           The object handle of the message (a hash of its approval), to be
           passed in the "obj"-like parameters of the `set` method.
       - name: severity
-        type: ErcSeverity
+        type: RuleCheckSeverity
         description: The severity of the message.
       - name: message
         type: string
@@ -27,6 +38,13 @@ structs:
       - name: approved
         type: bool
         description: Whether the message is currently approved.
+      - name: locations
+        type: array
+        items: array
+        description: >-
+          The locations (areas) the message refers to, each as an array of
+          `Vertex` (closed paths) in the coordinates of the checked
+          schematic, board or library element. May be empty.
 
 methods:
   - name: run

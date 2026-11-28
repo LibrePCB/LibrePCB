@@ -49,7 +49,36 @@
 #   The representation may change from command to command and from app
 #   version to app version.
 # - Numeric conventions: Lengths are in nanometers (i64), angles in
-#   microdegrees (i64), if not stated otherwise.
+#   microdegrees (i64), if not stated otherwise. Exception: values inside
+#   `SExpr` trees, see below.
+# - `uuid` is a UUID as 36-character string, `uuid?` the same or nil.
+# - `SExpr` is an S-expression in the LibrePCB file format (e.g. a
+#   polygon, a symbol pin or a whole board), transferred as a tree of
+#   nested arrays instead of text:
+#   - A list node `(name child1 child2 ...)` is an array whose first item
+#     is the name (string), followed by its children.
+#   - Token and string leaf nodes are both strings. Numbers are therefore
+#     strings too and follow the file format units (lengths in
+#     millimeters, angles in degrees), e.g. "0.25".
+#   - Line breaks are dropped (they carry no meaning).
+#   Example: (circle 1a0c... (layer sym_outlines) (width 0.2) ...) is sent
+#   as ["circle", "1a0c...", ["layer", "sym_outlines"], ["width", "0.2"],
+#   ...]. The structure of each node is exactly the one of the file
+#   format of the running application version (unstable!).
+# - Object handles are only used for editors (open projects, schematics,
+#   boards and library element editor tabs). Everything within an editor
+#   is addressed by UUID.
+# - Item editing: Editors which contain lists of items provide an `edit`
+#   method with the arguments `add` (array of SExpr, new items with
+#   client-generated UUIDs), `update` (array of SExpr, replacing the
+#   existing items with the same UUID in place) and `remove` (array of
+#   uuid). They are applied in this order (add, update, remove), all
+#   together as a single undo command: Either the whole call succeeds, or
+#   nothing is modified. The item type is determined by the S-expression
+#   name (e.g. "polygon"). New UUIDs must be random (version 4) and must
+#   not exist yet, otherwise the call fails. To replace an item by a
+#   different one (e.g. a schematic net segment), add the new item and
+#   remove the old one in the same call.
 
 format: "0.1"
 protocol: 1
@@ -175,12 +204,23 @@ errors:
 includes:
   - common.yml
   - protocol.yml
+  - workspace.yml
+  - workspace_db.yml
+  - remote_library.yml
+  - library.yml
+  - library_element_editor.yml
+  - symbol_editor.yml
+  - package_editor.yml
+  - component_editor.yml
+  - device_editor.yml
   - project_editor.yml
+  - net.yml
+  - component_instance.yml
   - schematic_editor.yml
   - symbol_instance.yml
+  - board_editor.yml
+  - device_instance.yml
+  - undo_stack.yml
   - rule_check.yml
   - graphics_export.yml
-  - workspace.yml
-  - undo_stack.yml
-  - remote_library.yml
-  - workspace_db.yml
+  - output_jobs.yml

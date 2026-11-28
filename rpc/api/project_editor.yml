@@ -47,8 +47,11 @@ structs:
   - name: ProjectEditorDetails
     description: Details about an open project.
     fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the project.
       - name: uuid
-        type: string
+        type: uuid
         description: The project UUID.
       - name: name
         type: string
@@ -65,30 +68,48 @@ structs:
       - name: dirty
         type: bool
         description: Whether the project has unsaved changes (i.e. its undo stack is not clean).
+      - name: attributes
+        type: array
+        items: Attribute
+        description: Project attributes.
+      - name: locale_order
+        type: array
+        items: string
+        description: Locale order.
+      - name: norm_order
+        type: array
+        items: string
+        description: Norm order.
       - name: sheets
         type: array
-        items: SchematicSummary
+        items: SchematicEditorSummary
         description: All schematic sheets of the project.
       - name: boards
         type: array
-        items: BoardSummary
+        items: BoardEditorSummary
         description: All boards of the project.
 
-  - name: SchematicSummary
+  - name: SchematicEditorSummary
     description: A summary of a schematic sheet.
     fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the schematic (see `SchematicEditor`).
       - name: uuid
-        type: string
+        type: uuid
         description: The schematic UUID.
       - name: name
         type: string
         description: The schematic name.
 
-  - name: BoardSummary
+  - name: BoardEditorSummary
     description: A summary of a board.
     fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the board (see `BoardEditor`).
       - name: uuid
-        type: string
+        type: uuid
         description: The board UUID.
       - name: name
         type: string
@@ -105,7 +126,10 @@ methods:
         description: All open projects, in the order of their editor tabs.
 
   - name: create
-    description: Create a new project and open it.
+    description: >-
+      Create a new project and open it. The project contains no schematic
+      and no board yet, use `SchematicEditor.create` and
+      `BoardEditor.create` to add them.
     params:
       - name: path
         type: string
@@ -190,13 +214,17 @@ methods:
       - name: obj
     result: []
 
-  - name: get_netlist
+  - name: get_circuit
     description: >-
-      Get a high level netlist of the project, containing all nets and
-      their connected component signals.
+      Get the circuit of the project, i.e. all component instances (with
+      their designators, values, attributes, assembly options and the nets
+      of their signals) and all nets (with their names). This is the
+      netlist of the project, e.g. to look up designators, pins and nets.
     params:
       - name: obj
     result:
-      - name: netlist
-        type: array
-        items: NetListItem
+      - name: content
+        type: SExpr
+        description: >-
+          The complete circuit in its current state, as it would be written
+          to the `circuit/circuit.lp` file.

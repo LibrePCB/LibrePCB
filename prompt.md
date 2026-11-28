@@ -205,3 +205,59 @@ dedicated branch), then deliver the summary below.
    is complete.
 6. A short walkthrough of the "help me design this package in the open editor"
    scenario.
+
+
+--------------------------------------------------------------------------------
+
+Q1: Generally I like the s-expression approach. But would it make sense to
+    have a generic S-Expression <-> MsgPack Map converter, so we can transmit
+    any S-Expression lossless over the wire, without needing an S-Expression
+    library in the bridge? Or is that a bad idea?
+
+Q2: Clearly (a).
+
+Q3: (i) Yes, skip wizard mode.
+    (ii) Choose whichever is easier to implement.
+    (iii) Library path is enough.
+
+Q4: Agree.
+
+Q5: (i) (b)
+    (ii) leave it to the bridge
+
+Q6: Agree.
+
+Q7: Agree.
+
+Q8: Agree (C++ getter).
+
+Q9: I agree when the modifications on existing code is minimal. But where it's
+    really not much code to copy, compared to a refactoring, I'd prefer copy
+    for now - we can refactor it later. Anyway, relying on open tabs (scene)
+    is not an option.
+
+Q10: Hmm generally I don't like client side UUID generation. But if it
+     simplifies the C++ code a lot, I can accept it for now.
+
+Q11: OutputJobRunner: Yes, can be blocking.
+     Default jobs: Generate it in C++, copying code from OutputJobsDialog.
+     Planes: BoardEditor.rebuild_planes sounds reasonable.
+
+Q12: Agree, keep existing methods.
+
+Q13: Your suggestion sounds good. But we don't need manufacturer presets
+     for now. Default settings are usually good, but we still need a way
+     to tweak certain parameters (e.g. copper clearance).
+
+Out of scope: Agree for now.
+
+Does this make sense? Any other questions open? Summarize the decisions and
+the remaining open questions.
+
+
+--------------------------------------------------------------------------------
+
+R1: (a) - minimal refactor.
+R2: Agree - the whole tree.
+R3: Combined edit() is fine.
+Go ahead.

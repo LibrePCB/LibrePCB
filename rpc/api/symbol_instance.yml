@@ -1,88 +1,61 @@
 name: SymbolInstance
 description: >-
-  Read/modify the symbol instances of a schematic. The object handle
-  is a schematic handle, as returned by `ProjectEditor`.
+  Read, add and place the symbol instances of a schematic. The handle is a
+  `SchematicEditor` handle, the symbols are addressed by UUID. Symbols are
+  removed by `SchematicEditor.edit` (or together with their component by
+  `ComponentInstance.remove`). Component properties (designator, value,
+  attributes, device) are modified by `ComponentInstance.set`.
 since: "2.2.0"
 
 structs:
-  - name: Part
-    description: A part of a component instance.
+  - name: SymbolPinInstance
+    description: A pin of a symbol in a schematic.
     fields:
-      - name: mpn
-        type: string
-        description: Manufacturer part number.
-      - name: manufacturer
-        type: string
-        description: Manufacturer name.
-
-  - name: SymbolPinInstanceSummary
-    description: Information about a symbol pin in a schematic.
-    fields:
-      - name: obj
-        type: handle
       - name: uuid
-        type: string
+        type: uuid
+        description: The UUID of the library symbol pin.
       - name: name
         type: string
+        description: The pin name, e.g. "VCC".
+      - name: signal
+        type: uuid?
+        description: >-
+          The UUID of the component signal which the pin is mapped to (nil if
+          the pin is not mapped to any signal).
       - name: net
-        type: string
-      - name: position
-        type: Point
-      - name: rotation
-        type: Angle
-
-  - name: SymbolInstanceSummary
-    description: A summary of a symbol instance.
-    fields:
-      - name: obj
-        type: handle
-        description: The opaque handle of the symbol instance.
-      - name: uuid
-        type: string
-        description: The symbol instance UUID.
-      - name: component
-        type: string
-        description: The UUID of the parent component instance.
-      - name: name
-        type: string
-        description: The symbol name (e.g. "R1").
-      - name: value
-        type: string
-        description: The component instance value, in raw form.
-      - name: value_display
-        type: string
-        description: The component instance value, in substituted form.
-      - name: position
-        type: Point
-        description: The symbol position.
-      - name: rotation
-        type: Angle
-        description: The symbol rotation.
-      - name: mirror
+        type: uuid?
+        description: The UUID of the connected net, or nil if unconnected.
+      - name: wired
         type: bool
-        description: Whether the symbol is mirrored.
+        description: Whether any wire is attached to the pin.
+      - name: position
+        type: Point
+        description: >-
+          The position of the pin's connection point in schematic
+          coordinates.
+      - name: rotation
+        type: Angle
+        description: The rotation of the pin in schematic coordinates.
 
   - name: SymbolInstanceDetails
     description: Details about a symbol instance.
     fields:
-      - name: obj
-        type: handle
-        description: The opaque handle of the symbol instance.
       - name: uuid
-        type: string
+        type: uuid
         description: The symbol instance UUID.
       - name: component
-        type: string
-        description: The UUID of the parent component instance.
+        type: uuid
+        description: The UUID of the component instance.
+      - name: gate
+        type: uuid
+        description: The UUID of the component gate.
       - name: name
         type: string
-        description: The symbol name (e.g. "R1").
+        description: >-
+          The symbol name (designator plus gate suffix, e.g. "U1A").
       - name: value
         type: string
-        description: The component instance value, in raw form.
-      - name: value_display
-        type: string
-        description: The component instance value, in substituted form.
+        description: The component value, in substituted form.
       - name: position
         type: Point
         description: The symbol position.
@@ -92,38 +65,41 @@ structs:
       - name: mirror
         type: bool
         description: Whether the symbol is mirrored.
-      - name: attributes
-        type: array
-        items: Attribute
-        description: The attributes of the parent component instance.
       - name: pins
         type: array
-        items: SymbolPinInstanceSummary
+        items: SymbolPinInstance
+        description: All pins of the symbol.
 
 methods:
   - name: list
-    description: List all symbol instances in a schematic.
+    description: List all symbol instances of a schematic, with their pins.
     params:
       - name: obj
     result:
       - name: symbols
-        description: Symbol summaries.
+        description: All symbol instances.
         type: array
-        items: SymbolInstanceSummary
+        items: SymbolInstanceDetails
 
   - name: get
     description: Get details about a symbol instance.
     params:
       - name: obj
+      - name: uuid
+        type: uuid
+        description: The symbol instance UUID.
     result: SymbolInstanceDetails
 
   - name: set
-    description: Set details about a symbol instance.
+    description: >-
+      Move, rotate or mirror a symbol instance. Only the passed properties
+      are modified. Wires attached to the pins follow them (but are not
+      re-routed, update the net segments afterwards if needed).
     params:
       - name: obj
-      - name: value
-        type: string
-        description: The value of the parent component instance.
+      - name: uuid
+        type: uuid
+        description: The symbol instance UUID.
       - name: position
         type: Point
         description: The symbol position.
@@ -133,60 +109,85 @@ methods:
       - name: mirror
         type: bool
         description: Whether the symbol is mirrored.
-      - name: attributes
-        type: array
-        items: Attribute
-        description: The attributes of the parent component instance.
     result: SymbolInstanceDetails
 
   - name: add
-    description: Add a symbol to a schematic.
+    description: >-
+      Add a new component to the circuit, and its first gate as symbol to
+      the schematic (the library elements are copied into the project
+      library automatically). For components with several gates, add the
+      other gates with `add_gate`.
     params:
       - name: obj
       - name: component
         description: Library component UUID.
-        type: string
+        type: uuid
       - name: representation
-        description: Library component representation UUID.
-        type: string
+        description: Library component symbol variant UUID.
+        type: uuid
       - name: gate
-        description: Gate UUID.
-        type: string
+        description: Gate UUID (of the symbol variant).
+        type: uuid
       - name: device
         description: >-
           Library device UUID. If provided, the component becomes a
-          real (assembled) part. If omitted, the symbol is a
-          schematic-only component.
-        type: string?
+          real (assembled) part. If omitted, no device is chosen yet.
+        type: uuid?
       - name: part
         type: Part?
-        description: The part to add (only relevant together with
-          `device`).
-      - name: position
-        type: Point
-      - name: rotation
-        type: Angle
-      - name: mirror
-        type: bool
+        description: >-
+          The part to add (only relevant together with `device`).
+      - name: name
+        type: string
+        description: >-
+          The designator, e.g. "R1". If omitted, the next free designator
+          is assigned automatically.
+      - name: value
+        type: string
+        description: >-
+          The value. If omitted, the default value of the component is
+          used.
       - name: attributes
         type: array
         items: Attribute
+        default: "[]"
+        description: The attributes of the component instance.
+      - name: position
+        type: Point
+        description: The symbol position.
+      - name: rotation
+        type: Angle
+        default: "0"
+        description: The symbol rotation.
+      - name: mirror
+        type: bool
+        default: "false"
+        description: Whether the symbol is mirrored.
     result: SymbolInstanceDetails
 
   - name: add_gate
-    description: Add a symbol of an already existing component to a schematic.
+    description: >-
+      Add a symbol of an already existing component (i.e. another gate of
+      a multi-gate component) to the schematic.
     params:
       - name: obj
       - name: component
         description: Component instance UUID.
-        type: string
+        type: uuid
       - name: gate
-        description: Gate UUID.
-        type: string
+        description: >-
+          Gate UUID (of the component instance's symbol variant). Each gate
+          can be placed only once.
+        type: uuid
       - name: position
         type: Point
+        description: The symbol position.
       - name: rotation
         type: Angle
+        default: "0"
+        description: The symbol rotation.
       - name: mirror
         type: bool
+        default: "false"
+        description: Whether the symbol is mirrored.
     result: SymbolInstanceDetails
