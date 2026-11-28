@@ -1,0 +1,89 @@
+I am developing an RPC interface for LibrePCB. The current state of the
+API is in the `rpc/api/` folder. The general goal is to enable access to
+LibrePCB from AI agents (through an RPC<->MCP bridge), but later also to act as
+a generic, general-purpose interface for plugins, script interpreters etc. to
+control/automate the LibrePCB GUI application.
+
+Relevant files:
+- rpc/api/api.yml: single source of truth for the RPC API, together with more files in that dir
+- libs/librepcb/editor/rpc/api/: C++ implementations of the RPC methods
+- dev/doxygen/pages/rpc_server.md: RPC protocol specification (draft)
+- dev/doxygen/pages/rpc_guidelines.md: RPC protocol guidelines (draft)
+- dev/plans/rpc-server.md: architecture plan (draft)
+
+Now, to get the RPC API delivered as fast as possible, I want to focus on the
+MCP use-case first. For this, the API doesn't need to be stable yet - we can
+consider it as experimental for now, and stabilize it later when more use-cases
+(plugins etc.) arise. I am thinking therefore about prefixing all RPC methods
+with something like "experimental", e.g. "experimental:ProjectEditor/open",
+to make it clear for users which methods are stable yet. This way, we can
+fully focus on the MCP use-case for now, and build methods specifically for
+this - even if we will remove/replace/refactor them later for a stable API
+with a clean architecture which matches LibrePCB's internal architecture.
+
+The goal is now to build an RPC API which *minimizes the amount and complexity
+of their C++ implementation*. I.e., the surface of the API shall be as small
+and simple as possible. No overengineering, no unnecessary architectural
+constructs. No risky object handling (memory management, dangling pointers etc.).
+The C++ implementation is what takes time and is complicated to do it right,
+and it requires high quality standards to not make the RPC compromising the
+stability of the overall application. So the surface of risks needs to be kept
+minimal for now. Any logic / glue code in the RPC<->MCP bridge can be hacky
+for now, and is easier to implement - everything we can keep out of the
+C++ code base is a win.
+
+So what I want from you, is to evaluate, change and extend the YML files of the
+RPC API which keeps the C++ implementation as small and simple as possible, but
+still complete enough to allow creating libraries, parts, projects, schematics,
+boards output files etc. through MCP. I.e. it must be possible with the API to
+get tasks like "Build me a PCB which measures temperature and sends data over
+Wifi and generate all production data from it.". Unnecessary things like
+modifying workspace settings, or advanced topics like net classes shall not be
+part of the API yet, since they are not really necessary.
+
+There is already a set of MCP commands which has proven to be complete enough
+for completing prompts like the mentioned one. It is stored in
+rpc/librepcb-mcp-tools.json. It is extracted from
+https://github.com/LibrePCB/LibrePCB/pull/1912 which is a proposal for
+a CLI based MCP server. You can inspect that diff from the `mcp-server` Git
+branch in this local repo.
+
+Although this MCP API has proven to be complete, I have some requirements:
+
+- workspace_open is not needed (the GUI app already has a workspace open)
+- symbol_create and package_create are heavily simplified, i guess they
+  won't be powerful enough for many use cases (e.g. bodyFrom/bodyTo). maybe
+  good enough for a initial release, but for sure we need real polygon handling
+  very soon
+- schematic_add_part: not able to handle multi-gate components -> needs
+  to be more powerful.
+- schematic_connect/schematic_draw_wire/schematic_disconnect: I think this
+  needs to be refactored. I'm thinking about commands for drawing new wires
+  (all at once for a net segment), and a method for _replacing_ a net segment
+  (removing a wire would disconnect traces from pads, so an atomic replacement
+  is better).
+- schematic_set_part_text: maybe not needed for now.
+- schematic_move_part: maybe just a symbol property setter, and then use
+  the commands to replace nets, for cleanup after move/rotate? not sure though
+- net_class_set: no net class functionality needed yet
+- board_set_outline/board_add_cutout: combine to a generic polygon drawing
+  tool?
+- board_route/board_add_via: may need to be combined, and rework should be done
+  by generic replacements of whole net segments (remove/re-add)? not sure,
+  but generally trace/via tools are complicated
+- no tool yet for removing certain objects? looks missing to me
+- board_query: looks rather like a complicated operation which may need to
+  live in the MCP<->RPC bridge?
+
+I think the current api.yml is already good & complete in some areas
+(RemoteLibrary, maybe ProjectEditor, GraphicsExport, RuleCheck, UndoStack),
+so those methods don't need much change I guess. But in other areas the API
+is incomplete, badly designed, and/or not implemented yet. Those are free
+for a complete refactoring. Anyway, please figure out by yourself what API
+design leads to the simplest C++ implementation. Keep in mind that every
+modification made through the RPC has to be put on the undo stack (no bypass).
+
+Wherever there are several possible, viable ways to go, please ask me instead
+of just making an assumption. At the end, write your API suggestion right into
+the yml files (overwrite them) and give me a summary about the architecture
+and your design decisions.
