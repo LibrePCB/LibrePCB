@@ -895,6 +895,8 @@ add_library(
   rpc/api/rpctypes.h
   rpc/api/rulecheckrpc.cpp
   rpc/api/rulecheckrpc.h
+  rpc/api/schematiceditorrpc.cpp
+  rpc/api/schematiceditorrpc.h
   rpc/api/symbolinstancerpc.cpp
   rpc/api/symbolinstancerpc.h
   rpc/api/undostackrpc.cpp

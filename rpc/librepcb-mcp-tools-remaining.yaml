@@ -126,23 +126,6 @@ netlist_get:
   returns: "nets -> pins as '<designator>.<signal>'"
 
 # ───────────── Schematic ─────────────
-schematic_add_part:
-  ro: false
-  desc: Add a part (component from workspace libraries) to a schematic page. Choose a device to define footprint/part number now, or later via board_place_device.
-  args:
-    component*: "string  # name/UUID, e.g. 'Capacitor'"
-    position*: "xy  # on 2.54mm grid"
-    schematic: ref
-    designator: "string  # e.g. 'R1'"
-    device: "string  # name/UUID"
-    part: "part_spec  # MPN of device (required if device has several parts), or any part, or null for none"
-    value: string
-    attributes: "{NAME: 'value with unit suffix'}  # e.g. {RESISTANCE: '100k'}, {CAPACITANCE: '4.7u'}"
-    symbolVariant: "string  # as listed by library_get"
-    rotation: "number  # deg"
-    mirror: boolean
-  returns: designator and pin positions
-
 schematic_connect:
   ro: false
   desc: >
@@ -175,13 +158,6 @@ schematic_add_text:
     schematic: ref
     height: "number = 2.5  # mm"
     rotation: number
-  returns: unspecified
-
-schematic_add_page:
-  ro: false
-  desc: Add a schematic page. Nets with the same name connect across pages.
-  args:
-    name*: "string  # e.g. 'Power Supply'"
   returns: unspecified
 
 schematic_set_part_text:
@@ -248,23 +224,6 @@ net_rename:
   args:
     net*: "string  # current name"
     name*: "string  # new name, e.g. 'SPI_SCK'"
-  returns: unspecified
-
-net_class_set:
-  ro: false
-  desc: >
-    Create or change a net class and move nets into it. Nets start in 'default'. Trace width and via
-    drill are defaults for new traces/vias (board_route, board_add_via); clearance/width/drill minimums
-    are checked by DRC in addition to the board's DRC settings.
-  args:
-    name*: "string  # e.g. 'Power'"
-    newName: string
-    nets: "[string]  # nets to move here"
-    defaultTraceWidth: "number|null  # mm, null = board default"
-    defaultViaDrill: "number|null  # mm, null = board default"
-    minClearance: "number  # mm, copper to other nets"
-    minWidth: "number  # mm"
-    minViaDrill: "number  # mm"
   returns: unspecified
 
 # ───────────── Board ─────────────

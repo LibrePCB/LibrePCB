@@ -1,0 +1,63 @@
+name: RemoteLibrary
+description: Allows to list, install, update and uninstall remote libraries.
+since: "2.2.0"
+
+structs:
+  - name: RemoteLibrarySummary
+    description: A summary of a remote library.
+    fields:
+      - name: uuid
+        type: string
+        description: The remote library UUID.
+      - name: name
+        type: string
+        description: The remote library name.
+      - name: description
+        type: string
+        description: The remote library description.
+      - name: installed_version
+        type: string?
+        description: The installed version, if the library is installed.
+      - name: online_version
+        type: string?
+        description: The latest available version, if known.
+
+methods:
+  - name: list
+    description: >-
+      Fetch all remote libraries. If the application already has the list
+      ready, this method immediately returns all of them at once. If the
+      list needs to be fetched from the configured servers first, this
+      method streams the libraries in notifications.
+    params: []
+    result:
+      - name: libraries
+        type: array
+        items: RemoteLibrarySummary
+        description: >-
+          All remote libraries, in an unspecified (but stable) order.
+
+  - name: apply
+    description: >-
+      Install/update or uninstall remote libraries in one batch. Note that
+      dependent libraries will automatically be installed/updated or
+      uninstalled too. This behavior may change in future releases.
+
+      IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to
+      wait for the library changes to appear in the database!
+    params:
+      - name: install
+        type: array
+        items: uuid
+        description: UUID of libraries to install.
+      - name: uninstall
+        type: array
+        items: uuid
+        description: UUID of libraries to uninstall.
+    result: []
+
+  - name: get
+    description: Get details about a remote library.
+    params:
+      - name: obj
+    result: RemoteLibraryDetails

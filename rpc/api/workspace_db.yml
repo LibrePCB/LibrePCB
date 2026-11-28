@@ -1,0 +1,120 @@
+name: WorkspaceDb
+description: >-
+  The library database of the currently opened workspace.
+
+  IMPORTANT: After the app startup, and after each modification of the
+  local or remote libraries (install/remove/create/edit), call `wait()`
+  before accessing the database again. Otherwise, the database may not
+  reflect the changes yet, i.e. returns outdated information.
+since: "2.2.0"
+
+structs:
+  - name: WorkspaceDbDetails
+    description: Information about the workspace library database.
+    fields: []
+
+methods:
+  - name: wait
+    description: >-
+      Wait for the library rescan to complete. If the database is already
+      up-to-date, this method returns immediately. If a scan is currently
+      in progress or scheduled, the method blocks until the scan finished.
+      During the scan, progress notifications will be emitted.
+    params: []
+    result: WorkspaceDbDetails
+
+  # not ready yet
+  #- name: search
+  #  description: Search library elements.
+
+  #  params:
+  #    - name: type
+  #      type: LibraryElementType
+  #      description: Type of library elements to find.
+  #    - name: query
+  #      type: string
+  #      description: >-
+  #        Keyword to search for. If omitted or empty, all elements will
+  #        be returned.
+  #    - name: library
+  #      type: string
+  #      description: >-
+  #        If provided, only list elements contained in this library,
+  #        specified by its absolute file path.
+  #    - name: category
+  #      type: string?
+  #      description: >-
+  #        If provided, only list elements or categories within this
+  #        category. If `null`, it means the root category, or elements
+  #        without a valid category.
+  #    - name: package
+  #      type: string
+  #      description: >-
+  #        If provided, only list devices or parts for this package.
+  #    - name: component
+  #      type: string
+  #      description: >-
+  #        If provided, only list devices or parts for this component.
+  #    - name: device
+  #      type: string
+  #      description: >-
+  #        If provided, only list parts for this device.
+  #    - name: limit
+  #      type: int
+  #      description: Max. number of results to return.
+  #  result:
+  #    - name: matches
+  #      type: array
+  #      items: WorkspaceDbSearchResult
+  #      description: Search results.
+
+  - name: query_sql
+    description: >-
+      Query the SQLite database directly (read-only). To inspect the
+      database scheme, you may use this query:
+
+          SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL
+
+      ATTENTION: This is a low-level, unstable method! The SQLite database
+      scheme may change between LibrePCB releases without notice. This
+      method may be removed in future.
+    params:
+      - name: query
+        type: string
+        description: SQL query.
+    result:
+      - name: rows
+        type: array
+        items: map
+        description: Result rows.
+
+  - name: get
+    description: >-
+      Get details about a specific library element. This accesses not
+      only the database, but also loads the library element from disk.
+      So this is a more heavy operation and may take a few milliseconds
+      up to maybe a second. The data will be cached - any further call
+      on the same library element will be responded from memory, as long
+      as no library rescan was started in the mean time (rescan invalidates
+      the cache).
+    params:
+      - name: type
+        type: string
+        description: >-
+          Type of library element to open ("library", "component_category",
+          "package_category", "symbol", "package", "component", "device",
+          "organization").
+      - name: path
+        type: string
+        description: >-
+          File path to the library elements directory, relative to the
+          workspace libraries root folder. If omitted, the `uuid` argument
+          must be passed instead.
+      - name: uuid
+        type: string
+        description: >-
+          UUID of the library element. If there exist multiple library
+          elements with that UUID, the one with the highest version number
+          will be returned. If omitted, the `path` argument must be passed
+          instead.
+    result: [] # TODO - depends on requested library element type

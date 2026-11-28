@@ -34,12 +34,12 @@ DEFAULT_TIMEOUT = 120.0
 # client key is interactive, so this may take a while on first use.
 CONNECT_TIMEOUT = 60.0
 
-# The RPC error code for an invalid object handle (see rpc/api.yml).
+# The RPC error code for an invalid object handle (see rpc/api/).
 _ERROR_INVALID_HANDLE = 41
 
 
 class RpcToolError(ToolError):
-    """A tool failure caused by an RPC error (see rpc/api.yml).
+    """A tool failure caused by an RPC error (see rpc/api/).
 
     The RPC error code is attached, so callers can react to specific
     errors — e.g. re-resolve a stale handle on RpcInvalidHandle.

@@ -1,0 +1,33 @@
+# Data types which are shared by multiple classes. Types which are used
+# by only one class are specified in the file of that class instead.
+
+enums:
+  - name: AttributeType
+    values:
+      - name: string
+      - name: resistance
+      - name: capacitance
+      - name: inductance
+      - name: voltage
+      - name: current
+      - name: power
+      - name: frequency
+
+structs:
+  - name: Attribute
+    description: An attribute.
+    fields:
+      - name: name
+        type: string
+        description: Attribute name (key).
+      - name: type
+        type: AttributeType
+        description: Type of the attribute.
+      - name: value
+        type: string
+        description: >-
+          Value of the attribute. If type is not string, the value has to be
+          a valid number, otherwise it will be rejected.
+      - name: unit
+        type: AttributeUnit
+        description: TODO

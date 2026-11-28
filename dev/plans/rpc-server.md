@@ -50,7 +50,7 @@ Build directory: `build/agent` (per CLAUDE.md). No commits unless asked.
 | Params | String-keyed map with a reserved `"obj"` key carrying the receiver handle — an *opaque* value (see section 2.4) |
 | Domain types | Plain integers (`Length` in nm, `Angle` in µdeg, …) and f64 — **forever**, no msgpack `ext` types |
 | Enums | Strings (self-describing; clients don't need the spec to display them) |
-| Spec / discovery | YAML spec file (`rpc/api.yml`, dev tool, not shipped); **no `rpc.discover` method** — clients read the spec file and compare per-function `since` with the `version` from `initialize` |
+| Spec / discovery | YAML spec files (`rpc/api/`, dev tool, not shipped); **no `rpc.discover` method** — clients read the spec files and compare per-function `since` with the `version` from `initialize` |
 | Auth | `initialize` handshake: first-time clients are approved interactively by the user (notification); approval issues an access token which clients use for later connections (see 2.5) |
 | Concurrency | std threads only, reader/writer thread pair per connection (no tokio, no mio) |
 | Events | Reserved: msgid-0 requests as notifications, broadcast by the application (e.g. `project_opened`) — not yet used |
@@ -170,7 +170,7 @@ A request's `params` is a **string-keyed msgpack map**:
   assumptions about their type or value — the representation may change
   from command to command and from app version to app version. Neither
   the documentation nor client libraries know anything about the handle
-  contents. In the specification file, handles have the special type
+  contents. In the specification, handles have the special type
   `handle`.
 - **`"obj"` is a *documented convention only*** — there is no code for it
   on the Rust side. The whole params map crosses the FFI as one `QVariant`
@@ -585,12 +585,25 @@ anymore).
 
 ## 5. API spec (YAML) & documentation
 
-### 5.1 Spec file
+### 5.1 Spec files
 
-`rpc/api.yml` — the single source of truth for the API. It lives
+`rpc/api/` — the single source of truth for the API. It lives
 in the dev tools (not shipped with the app); local tools read the spec
 matching their installed server. Clients compare per-function
 `since` with the `version` from `initialize`.
+
+The specification is split into one file per class, plus a root file
+which holds the parts that belong to no class:
+
+- `rpc/api/api.yml` — metadata (`format`, `protocol`), the error types
+  and `includes`: the ordered list of files to merge (files which are
+  not listed are ignored, which allows keeping drafts around).
+- `rpc/api/common.yml` — the enums and structs used by *several*
+  classes.
+- `rpc/api/{class_name}.yml` — one class with its methods, plus the
+  enums and structs which only that class uses. The generator merges
+  all of them into one specification, in the order of the `includes`
+  (which is also the order of the generated documentation).
 
 Results are **map-or-nil**: A method's `result` is either a struct
 name or the list of the map's fields; an empty field list (or null)
@@ -599,8 +612,31 @@ declares that the command returns nil on the wire.
 Structure sketch:
 
 ```yaml
-format: "0.1"      # The format of this yml file itself ("MAJOR.MINOR").
-protocol: 1        # The wire protocol version described by this file.
+# api.yml
+format: "0.1"      # The format of the specification itself ("MAJOR.MINOR").
+protocol: 1        # The wire protocol version described by it.
+
+errors:
+  - name: InvalidHandle
+    code: 41
+    message: "Invalid object handle"
+
+events:                        # (reserved, not implemented yet)
+  - name: project_opened
+    description: A project was opened
+    params: {type: ProjectEditorSummary}
+    since: "2.2.0"
+
+includes:
+  - common.yml
+  - project_editor.yml
+```
+
+```yaml
+# project_editor.yml
+name: ProjectEditor
+description: An open project
+since: "2.2.0"
 
 enums:
   - name: GridStyle            # illustrative
@@ -609,38 +645,25 @@ enums:
       - name: dots             # wire value = the string itself
         description: ...
 
-errors:
-  - name: InvalidHandle
-    code: 41
-    message: "Invalid object handle"
+structs:                       # type definitions for params/results
+  - name: ProjectEditorSummary
+    description: A summary of an open project
+    fields: ...
 
-classes:
-  - name: ProjectEditor
-    description: An open project
-    methods:
-      - name: list             # no obj → static
-        description: List all open projects
-        params: []
-        result:
-          - name: projects
-            type: array
-            items: ProjectEditorSummary
-            description: All open projects
-        since: "2.2.0"
-      - name: get              # member → obj = the project handle
-        description: Get project details
-        params:
-          - name: obj
-        result: ProjectEditorDetails
-        since: "2.2.0"
-
-events:                        # (reserved, not implemented yet)
-  - name: project_opened
-    description: A project was opened
-    params: {type: ProjectEditorSummary}
-    since: "2.2.0"
-
-# + top-level type definitions (structs) for reuse in params/results
+methods:
+  - name: list                 # no obj → static
+    description: List all open projects
+    params: []
+    result:
+      - name: projects
+        type: array
+        items: ProjectEditorSummary
+        description: All open projects
+  - name: get                  # member → obj = the project handle
+    description: Get project details
+    params:
+      - name: obj
+    result: ProjectEditorDetails
 ```
 
 - Types: `string`, `int` (i64), `float` (f64), `bool`, `binary`, `null`,

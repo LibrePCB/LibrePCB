@@ -14,9 +14,11 @@ Adding a Command
 
 New commands are added in four steps:
 
-1. **Declare the method in the specification** (`rpc/api.yml`): add
-   it to its class, with description, params, result and `since`. Results
-   are always a map (declared as field list or struct name) or nil.
+1. **Declare the method in the specification** (`rpc/api/`): add it to
+   the file of its class (e.g. `rpc/api/project_editor.yml`), with
+   description, params, result and `since`. Results are always a map
+   (declared as field list or struct name) or nil. A new class needs its
+   own file, listed in the `includes` of `rpc/api/api.yml`.
 2. **Run the generator** (`uv run gen.py` in `rpc/`): it regenerates
    the C++ command headers (`rpc/api/{classname}rpc.h`), the dispatcher
    (`rpc/api/commands.cpp`), the error classes (`rpc/api/rpcerrors.h`) and

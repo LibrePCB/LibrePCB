@@ -3,9 +3,9 @@
 
 """Generate code and documentation for the LibrePCB RPC API.
 
-This script generates two files from the RPC API specification
-`rpc/api.yml` (the single source of truth), using the Jinja2
-templates from `rpc/templates/`:
+This script generates the following files from the RPC API specification
+in `rpc/api/` (the single source of truth), using the Jinja2 templates
+from `rpc/templates/`:
 
 - `dev/doxygen/pages/rpc_api.md` — the Doxygen API reference.
   The transport protocol is described by hand in
@@ -29,8 +29,13 @@ templates from `rpc/templates/`:
 - `dev/rpc-client/src/librepcb_rpc/errors.py` — the error classes for
   the Python client library.
 
+The specification consists of the root file `rpc/api/api.yml` (metadata,
+error types and the list of files to include) and one file per class,
+which are merged into one specification before the generation starts
+(see load_spec()).
+
 All files are committed to the repository, so building does not require
-Python. Later, this script will also validate the specification file.
+Python. Later, this script will also validate the specification files.
 
 Usage:
 
@@ -38,7 +43,7 @@ Usage:
     uv run --directory rpc gen.py
 
 Attention: Do not modify the generated files manually, modify the
-           specification file (or the templates) instead and re-run this
+           specification files (or the templates) instead and re-run this
            script!
 """
 
@@ -51,7 +56,8 @@ from jinja2 import Environment, FileSystemLoader
 
 DIR = Path(__file__).resolve().parent
 REPO_DIR = DIR.parent
-SPEC_FILE = DIR / "api.yml"
+SPEC_DIR = DIR / "api"
+SPEC_FILE = SPEC_DIR / "api.yml"
 TEMPLATES_DIR = DIR / "templates"
 DOCS_FILE = REPO_DIR / "dev" / "doxygen" / "pages" / "rpc_api.md"
 RUST_FILE = REPO_DIR / "libs" / "librepcb" / "rust-core" / "src" / "rpc_server" / "rpc_api.rs"
@@ -175,6 +181,33 @@ def make_environment():
     return env
 
 
+def load_spec():
+    """Load the specification from `api/api.yml` and its includes.
+
+    The root file contains the metadata, the error types and the list of
+    files to include. Each included file contributes enums and structs,
+    and — if it specifies a class — that class with its methods. The
+    returned specification is the merged result, in the order of the
+    includes.
+    """
+    spec = yaml.safe_load(SPEC_FILE.read_text(encoding="utf-8"))
+    includes = spec.pop("includes", [])
+    spec["enums"] = []
+    spec["structs"] = []
+    spec["classes"] = []
+    for filename in includes:
+        content = yaml.safe_load(
+            (SPEC_DIR / filename).read_text(encoding="utf-8")) or {}
+        spec["enums"] += content.pop("enums", None) or []
+        spec["structs"] += content.pop("structs", None) or []
+        if "methods" in content:
+            spec["classes"].append(content)
+        elif content:
+            raise RuntimeError(
+                f"{filename}: Unexpected content {sorted(content)}")
+    return spec
+
+
 def strip_trailing_separators(content):
     """Remove trailing section separators (and blank lines)."""
     lines = content.splitlines()
@@ -185,7 +218,7 @@ def strip_trailing_separators(content):
 
 
 def main():
-    spec = yaml.safe_load(SPEC_FILE.read_text(encoding="utf-8"))
+    spec = load_spec()
     env = make_environment()
 
     DOCS_FILE.write_text(strip_trailing_separators(

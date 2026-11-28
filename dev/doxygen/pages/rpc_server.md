@@ -11,8 +11,8 @@ describes the transport protocol of the server; the available commands
 interface (payload conventions, object handle handling, ...) are
 described in \subpage doc_rpc_guidelines.
 
-The reference is generated from `rpc/api.yml`, the single
-source of truth of the API.
+The reference is generated from the specification files in `rpc/api/`,
+the single source of truth of the API.
 
 > Note: This page is about controlling a *running* LibrePCB application.
 > For the *online* REST API used to fetch libraries, see @ref
@@ -119,7 +119,7 @@ default port then never receives a connection — and may verify the
 process which wrote it. The file is removed when the server stops.
 
 Clients use `version` together with the per-method `since`
-from the specification file to determine which methods the server
+from the specification to determine which methods the server
 supports: Methods added after the revision of the client's specification
 are unknown to the client (calling them results in
 [error code 31](@ref doc_rpc_api_errors)).
@@ -315,7 +315,7 @@ and must pass them back unchanged where a receiver handle is required.
 Clients must not make any assumptions about the type or value of handles
 — the server may use any MessagePack type to represent an object, and the
 representation may change from command to command and from app version to
-app version. In the specification file, handles have the special type
+app version. In the specification, handles have the special type
 `handle`.
 
 A handle is valid as long as the referenced object exists and the RPC

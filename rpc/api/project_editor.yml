@@ -1,0 +1,202 @@
+name: ProjectEditor
+description: A project opened in the application.
+since: "2.2.0"
+
+enums:
+  - name: BackupRestoreMode
+    values:
+      - name: abort
+        description: >-
+          Do not attempt to open a file which has an auto-save backup. Abort
+          with an error instead.
+      - name: discard
+        description: >-
+          Discard the backup, restore and load the last saved state.
+      - name: restore
+        description: >-
+          Restore the auto-save backup, if available.
+
+structs:
+  - name: ProjectEditorSummary
+    description: A summary of an open project.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the project (to be passed back in the "obj" key of requests targeting this project).
+      - name: name
+        type: string
+        description: The project name.
+      - name: author
+        type: string
+        description: The project author.
+      - name: version
+        type: string
+        description: The project version.
+      - name: path
+        type: string
+        description: >-
+          The file path of the project file. If the project is located within
+          the workspace projects folder, a relative path is returned, otherwise
+          an absolute path.
+      - name: dirty
+        type: bool
+        description: >-
+          Whether the project has unsaved changes (i.e. its undo stack is not
+          clean, or any manual, untracked changes have been made).
+
+  - name: ProjectEditorDetails
+    description: Details about an open project.
+    fields:
+      - name: uuid
+        type: string
+        description: The project UUID.
+      - name: name
+        type: string
+        description: The project name.
+      - name: author
+        type: string
+        description: The project author.
+      - name: version
+        type: string
+        description: The project version.
+      - name: path
+        type: string
+        description: The absolute path of the project file.
+      - name: dirty
+        type: bool
+        description: Whether the project has unsaved changes (i.e. its undo stack is not clean).
+      - name: sheets
+        type: array
+        items: SchematicSummary
+        description: All schematic sheets of the project.
+      - name: boards
+        type: array
+        items: BoardSummary
+        description: All boards of the project.
+
+  - name: SchematicSummary
+    description: A summary of a schematic sheet.
+    fields:
+      - name: uuid
+        type: string
+        description: The schematic UUID.
+      - name: name
+        type: string
+        description: The schematic name.
+
+  - name: BoardSummary
+    description: A summary of a board.
+    fields:
+      - name: uuid
+        type: string
+        description: The board UUID.
+      - name: name
+        type: string
+        description: The board name.
+
+methods:
+  - name: list
+    description: List all open projects.
+    params: []
+    result:
+      - name: projects
+        type: array
+        items: ProjectEditorSummary
+        description: All open projects, in the order of their editor tabs.
+
+  - name: create
+    description: Create a new project and open it.
+    params:
+      - name: path
+        type: string
+        description: >-
+          Absolute *.lpp file path. Its directory must not exist yet or
+          must be empty.
+      - name: name
+        type: string?
+        description: >-
+          If provided, the project's name will be set. Otherwise, the
+          file basename will be used as project name.
+      - name: license
+        type: string?
+        description: >-
+          SPDX license identifier of the license to set on the project.
+          Note that only a small set of licenses are supported. If
+          omitted, no `LICENSE.txt` will be added to the project.
+    result: ProjectEditorSummary
+
+  - name: open
+    description: >-
+      Open a project by file path. If the project is already open,
+      nothing is changed and the summary of the already open project
+      is returned.
+    params:
+      - name: path
+        type: string
+        description: The absolute path of the project file (*.lpp or *.lppz).
+      - name: backup
+        type: BackupRestoreMode
+        default: abort
+        description: >-
+          If the project directory contains an auto-save backup (i.e. the
+          application crashed while the project was open and had unsaved
+          modifications), this flag specifies how to proceed in that case.
+    result: ProjectEditorSummary
+
+  - name: get
+    description: Get details about an open project.
+    params:
+      - name: obj
+    result: ProjectEditorDetails
+
+  - name: set
+    description: Set project metadata and settings.
+    params:
+      - name: obj
+      - name: name
+        type: string
+        description: Project name.
+      - name: author
+        type: string
+        description: Project author.
+      - name: version
+        type: string
+        description: Project version.
+      - name: attributes
+        type: array
+        items: Attribute
+        description: Project attributes.
+      - name: locale_order
+        type: array
+        items: string
+        description: Locale order.
+      - name: norm_order
+        type: array
+        items: string
+        description: Norm order.
+    result: ProjectEditorDetails
+
+  - name: save
+    description: Save project to disk.
+    params:
+      - name: obj
+    result: []
+
+  - name: close
+    description: >-
+      Close project. Attention: If there were unsaved changes in the
+      project, they will be discarded. Call `save` first, if desired.
+    params:
+      - name: obj
+    result: []
+
+  - name: get_netlist
+    description: >-
+      Get a high level netlist of the project, containing all nets and
+      their connected component signals.
+    params:
+      - name: obj
+    result:
+      - name: netlist
+        type: array
+        items: NetListItem

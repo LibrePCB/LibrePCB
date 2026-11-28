@@ -3,7 +3,7 @@ RPC API Reference {#doc_rpc_api_reference}
 
 [TOC]
 
-This reference documents the commands (data types, error types, classes with their methods and events) which the RPC server offers. It is generated from `rpc/api.yml`, the single source of truth of the API. The transport protocol (framing, handshake, conventions) is described in @ref doc_rpc_api.
+This reference documents the commands (data types, error types, classes with their methods and events) which the RPC server offers. It is generated from the specification files in `rpc/api/`, the single source of truth of the API. The transport protocol (framing, handshake, conventions) is described in @ref doc_rpc_api.
 
 > Note: This reference is about controlling a *running* LibrePCB application. For the *online* REST API used to fetch libraries, see @ref doc_server_api.
 
@@ -61,7 +61,6 @@ A summary of an open project.
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque handle of the project (to be passed back in the "obj" key of requests targeting this project). |
-| `uuid` | `string` | The project UUID (null if the project file contains an invalid UUID). |
 | `name` | `string` | The project name. |
 | `author` | `string` | The project author. |
 | `version` | `string` | The project version. |
@@ -115,19 +114,90 @@ A summary of a board.
 
 ---
 
-## RemoteLibrarySummary {#doc_rpc_api_type_RemoteLibrarySummary}
+## SchematicEditorDetails {#doc_rpc_api_type_SchematicEditorDetails}
 
-A summary of a remote library.
+A summary of a schematic sheet.
 
 **Fields:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `uuid` | `string` | The remote library UUID. |
-| `name` | `string` | The remote library name. |
-| `description` | `string` | The remote library description. |
-| `installed_version` | `string?` | The installed version, if the library is installed. |
-| `online_version` | `string?` | The latest available version, if known. |
+| `uuid` | `string` | The schematic UUID. |
+| `directory` | `string` | Directory name. |
+| `name` | `string` | The schematic name. |
+| `grid_interval` | `Length` |  |
+
+---
+
+## Part {#doc_rpc_api_type_Part}
+
+A part of a component instance.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `mpn` | `string` | Manufacturer part number. |
+| `manufacturer` | `string` | Manufacturer name. |
+
+---
+
+## SymbolPinInstanceSummary {#doc_rpc_api_type_SymbolPinInstanceSummary}
+
+Information about a symbol pin in a schematic.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` |  |
+| `uuid` | `string` |  |
+| `name` | `string` |  |
+| `net` | `string` |  |
+| `position` | `Point` |  |
+| `rotation` | `Angle` |  |
+
+---
+
+## SymbolInstanceSummary {#doc_rpc_api_type_SymbolInstanceSummary}
+
+A summary of a symbol instance.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque handle of the symbol instance. |
+| `uuid` | `string` | The symbol instance UUID. |
+| `component` | `string` | The UUID of the parent component instance. |
+| `name` | `string` | The symbol name (e.g. "R1"). |
+| `value` | `string` | The component instance value, in raw form. |
+| `value_display` | `string` | The component instance value, in substituted form. |
+| `position` | `Point` | The symbol position. |
+| `rotation` | `Angle` | The symbol rotation. |
+| `mirror` | `bool` | Whether the symbol is mirrored. |
+
+---
+
+## SymbolInstanceDetails {#doc_rpc_api_type_SymbolInstanceDetails}
+
+Details about a symbol instance.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque handle of the symbol instance. |
+| `uuid` | `string` | The symbol instance UUID. |
+| `component` | `string` | The UUID of the parent component instance. |
+| `name` | `string` | The symbol name (e.g. "R1"). |
+| `value` | `string` | The component instance value, in raw form. |
+| `value_display` | `string` | The component instance value, in substituted form. |
+| `position` | `Point` | The symbol position. |
+| `rotation` | `Angle` | The symbol rotation. |
+| `mirror` | `bool` | Whether the symbol is mirrored. |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | The attributes of the parent component instance. |
+| `pins` | `array` of [`SymbolPinInstanceSummary`](@ref doc_rpc_api_type_SymbolPinInstanceSummary) |  |
 
 ---
 
@@ -147,6 +217,19 @@ An electrical rule check (ERC) message.
 
 ---
 
+## WorkspaceDetails {#doc_rpc_api_type_WorkspaceDetails}
+
+Information about a workspace.
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `path` | `string` | Absolute file path to the workspace. |
+| `projects_path` | `string` | Absolute file path to the projects root directory in the workspace. |
+
+---
+
 ## UndoStackDetails {#doc_rpc_api_type_UndoStackDetails}
 
 The state of a document's undo stack.
@@ -162,16 +245,19 @@ The state of a document's undo stack.
 
 ---
 
-## WorkspaceDetails {#doc_rpc_api_type_WorkspaceDetails}
+## RemoteLibrarySummary {#doc_rpc_api_type_RemoteLibrarySummary}
 
-Information about a workspace.
+A summary of a remote library.
 
 **Fields:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `path` | `string` | Absolute file path to the workspace. |
-| `projects_path` | `string` | Absolute file path to the projects root directory in the workspace. |
+| `uuid` | `string` | The remote library UUID. |
+| `name` | `string` | The remote library name. |
+| `description` | `string` | The remote library description. |
+| `installed_version` | `string?` | The installed version, if the library is installed. |
+| `online_version` | `string?` | The latest available version, if known. |
 
 ---
 
@@ -179,57 +265,6 @@ Information about a workspace.
 
 Information about the workspace library database.
 
-
----
-
-## Part {#doc_rpc_api_type_Part}
-
-A part of a component instance.
-
-**Fields:**
-
-| Name | Type | Description |
-|------|------|-------------|
-| `mpn` | `string` | Manufacturer part number. |
-| `manufacturer` | `string` | Manufacturer name. |
-
----
-
-## SymbolInstanceSummary {#doc_rpc_api_type_SymbolInstanceSummary}
-
-A summary of a symbol instance.
-
-**Fields:**
-
-| Name | Type | Description |
-|------|------|-------------|
-| `obj` | `handle` | The opaque handle of the symbol instance. |
-| `uuid` | `string` | The symbol instance UUID. |
-| `component` | `string` | The UUID of the parent component instance. |
-| `name` | `string` | The symbol name (e.g. "R1"). |
-| `position` | `Point` | The symbol position. |
-| `rotation` | `Angle` | The symbol rotation. |
-| `mirror` | `bool` | Whether the symbol is mirrored. |
-
----
-
-## SymbolInstanceDetails {#doc_rpc_api_type_SymbolInstanceDetails}
-
-Details about a symbol instance.
-
-**Fields:**
-
-| Name | Type | Description |
-|------|------|-------------|
-| `obj` | `handle` | The opaque handle of the symbol instance. |
-| `uuid` | `string` | The symbol instance UUID. |
-| `component` | `string` | The UUID of the parent component instance. |
-| `name` | `string` | The symbol name (e.g. "R1"). |
-| `value` | `string` | The value of the parent component instance. |
-| `position` | `Point` | The symbol position. |
-| `rotation` | `Angle` | The symbol rotation. |
-| `mirror` | `bool` | Whether the symbol is mirrored. |
-| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | The attributes of the parent component instance. |
 
 ---
 
@@ -455,6 +490,60 @@ Close project. Attention: If there were unsaved changes in the project, they wil
 
 ---
 
+## Class SchematicEditor {#doc_rpc_api_class_SchematicEditor}
+
+A schematic opened in the application.
+
+### SchematicEditor/create {#doc_rpc_api_method_SchematicEditor_create}
+
+Create a new schematic, adding it to the project.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `name` | `string?` |  |
+| `directory` | `string?` |  |
+
+**Result:** `SchematicEditorSummary`
+
+**Since:** 2.2.0
+
+---
+
+### SchematicEditor/get {#doc_rpc_api_method_SchematicEditor_get}
+
+Get details about a schematic.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+
+**Result:** [`SchematicEditorDetails`](@ref doc_rpc_api_type_SchematicEditorDetails)
+
+**Since:** 2.2.0
+
+---
+
+### SchematicEditor/remove {#doc_rpc_api_method_SchematicEditor_remove}
+
+Remove (delete) schematic.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
 ## Class SymbolInstance {#doc_rpc_api_class_SymbolInstance}
 
 Read/modify the symbol instances of a schematic. The object handle is a schematic handle, as returned by `ProjectEditor`.
@@ -477,6 +566,43 @@ List all symbol instances in a schematic.
 |------|------|-------------|
 | `symbols` | `array` of [`SymbolInstanceSummary`](@ref doc_rpc_api_type_SymbolInstanceSummary) | Symbol summaries. |
 
+
+**Since:** 2.2.0
+
+---
+
+### SymbolInstance/get {#doc_rpc_api_method_SymbolInstance_get}
+
+Get details about a symbol instance.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+
+**Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
+
+**Since:** 2.2.0
+
+---
+
+### SymbolInstance/set {#doc_rpc_api_method_SymbolInstance_set}
+
+Set details about a symbol instance.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `value` | `string` | The value of the parent component instance. |
+| `position` | `Point` | The symbol position. |
+| `rotation` | `Angle` | The symbol rotation. |
+| `mirror` | `bool` | Whether the symbol is mirrored. |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | The attributes of the parent component instance. |
+
+**Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
 **Since:** 2.2.0
 

@@ -1,0 +1,64 @@
+name: RuleCheck
+description: >-
+  Various kinds of rule checks - library checks, electrical rule check
+  (ERC), and design rule check (DRC).
+since: "2.2.0"
+
+structs:
+  - name: RuleCheckMessage
+    description: An electrical rule check (ERC) message.
+    fields:
+      - name: obj
+        type: handle
+        description: >-
+          The object handle of the message (a hash of its approval), to be
+          passed in the "obj"-like parameters of the `set` method.
+      - name: severity
+        type: ErcSeverity
+        description: The severity of the message.
+      - name: message
+        type: string
+        description: The human-readable message.
+      - name: description
+        type: string?
+        description: >-
+          An optional, more detailed description of the message, if
+          available.
+      - name: approved
+        type: bool
+        description: Whether the message is currently approved.
+
+methods:
+  - name: run
+    description: >-
+      Runs the check and return all emitted messages, together with
+      their approved state.
+    params:
+      - name: obj
+      - name: quick
+        type: bool
+        default: false
+        description: >-
+          Run only the most important checks, not the complete suite of
+          checks. This is much faster than the full check, but will
+          return only a partial result. This flag is only supported for
+          the DRC, not for the other checks.
+    result:
+      - name: messages
+        type: array
+        items: RuleCheckMessage
+
+  - name: set
+    description: >-
+      Set the approved state of multiple messages (bulk setter).
+      The handles of a previous `run()` call are only valid as long as
+      the ERC messages did not change.
+    params:
+      - name: obj
+      - name: messages
+        type: array
+        items: handle
+        description: The object handles of the messages to modify.
+      - name: approved
+        type: bool
+        description: The approved state to set on all given messages.

@@ -116,5 +116,5 @@ xvfb-run uv --directory tests/ui run pytest rpc/test_mcp_server.py \
 - The system tests pass `LIBREPCB_MCP_CONFIG` to redirect the client
   key to a temporary file, so they never touch the developer's
   `.config.json`.
-- Generated RPC metadata (methods, errors) comes from `rpc/api.yml`
+- Generated RPC metadata (methods, errors) comes from `rpc/api/`
   via `rpc/gen.py`.

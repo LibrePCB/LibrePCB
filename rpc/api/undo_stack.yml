@@ -1,0 +1,55 @@
+name: UndoStack
+description: >-
+  The undo stack of an open document. The handle may point to a project or
+  a library element.
+since: "2.2.0"
+
+structs:
+  - name: UndoStackDetails
+    description: The state of a document's undo stack.
+    fields:
+      - name: id
+        type: any
+        description: >-
+          An opaque identifier which uniquely identifies the current state.
+          This can be used for example to detect if there were any changes made
+          between two different points in time.
+      - name: clean
+        type: bool
+        description: >-
+          Whether the stack is in the clean state (the state of the last save).
+      - name: prev
+        type: string?
+        description: >-
+          The text of the previously executed command, i.e. the command which
+          will be reverted by `undo()`. If there is no command to undo, this is
+          `nil`.
+      - name: next
+        type: string?
+        description: >-
+          The text of the previously undone command, i.e. the command which
+          will be executed by `redo()`. If there is no command to redo, this is
+          `nil`.
+
+methods:
+  - name: get
+    description: Get the state of the undo stack.
+    params:
+      - name: obj
+    result: UndoStackDetails
+
+  - name: undo
+    description: >-
+      Undo the last command, then return the new state. If there is nothing
+      to undo, the command fails with an error.
+    params:
+      - name: obj
+    result: UndoStackDetails
+
+  - name: redo
+    description: >-
+      Redo the last undone the last command, then return the new state.
+      If there is nothing to redo, the command fails with an error.
+    params:
+      - name: obj
+    result: UndoStackDetails

@@ -1,0 +1,33 @@
+# A draft of the planned ComponentInstance class, not implemented yet.
+# To activate it, uncomment the content and add this file to the
+# `includes` of api.yml.
+
+# name: ComponentInstance
+# description: Read/modify the circuit (netlist) of a project.
+# since: "2.2.0"
+# methods:
+#   - name: list
+#     description: List all component instances in a project.
+#     params: []
+#     result:
+#       - name: components
+#         description: Component summaries.
+#         type: array
+#         items: ComponentInstanceSummary
+#
+#   - name: get
+#     description: Get details about a component instance.
+#     params: []
+#     result: ComponentInstanceDetails
+#
+#   - name: add
+#     description: Add a component to the circuit.
+#     params:
+#       - name: component
+#         description: Library component UUID.
+#         type: string
+#       - name: representation
+#         description: Library component representation UUID.
+#         type: string
+#       - name:
+#     result: ComponentInstanceDetails

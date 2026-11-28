@@ -1,0 +1,52 @@
+name: SchematicEditor
+description: A schematic opened in the application.
+since: "2.2.0"
+
+structs:
+  - name: SchematicEditorDetails
+    description: A summary of a schematic sheet.
+    fields:
+      - name: uuid
+        type: string
+        description: The schematic UUID.
+      - name: dirname
+        type: string
+        description: Directory name.
+      - name: name
+        type: string
+        description: The schematic name.
+      - name: grid_interval
+        type: Length
+
+methods:
+  - name: create
+    description: Create a new schematic, adding it to the project.
+    params:
+      - name: obj
+      - name: name
+        type: string?
+      - name: dirname
+        type: string?
+    result: SchematicEditorSummary
+
+  - name: get
+    description: Get details about a schematic.
+    params:
+      - name: obj
+    result: SchematicEditorDetails
+
+# Not needed yet.
+#  - name: set
+#    description: Set schematic metadata and settings.
+#    params:
+#      - name: obj
+#      - name: name
+#        type: string?
+#        description: The schematic name.
+#    result: SchematicEditorDetails
+
+  - name: remove
+    description: Remove (delete) schematic.
+    params:
+      - name: obj
+    result: []
