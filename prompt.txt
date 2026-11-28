@@ -1,89 +1,199 @@
-I am developing an RPC interface for LibrePCB. The current state of the
-API is in the `rpc/api/` folder. The general goal is to enable access to
-LibrePCB from AI agents (through an RPC<->MCP bridge), but later also to act as
-a generic, general-purpose interface for plugins, script interpreters etc. to
+# Task: Design a low-complexity RPC API for LibrePCB (MCP use-case)
+
+## Context
+
+I am developing an RPC interface for LibrePCB. The goal is to enable access to
+LibrePCB from AI agents (through an RPC<->MCP bridge), and later also to act as
+a general-purpose interface for plugins, script interpreters etc. to
 control/automate the LibrePCB GUI application.
 
+Important: the RPC **remote-controls the running GUI application**. It is not
+a headless library. Objects are created and modified the same way a user would
+do it: by opening editors (project editor, schematic/board editors, library
+element editors) and executing undo commands on their undo stacks.
+
 Relevant files:
-- rpc/api/api.yml: single source of truth for the RPC API, together with more files in that dir
-- libs/librepcb/editor/rpc/api/: C++ implementations of the RPC methods
-- dev/doxygen/pages/rpc_server.md: RPC protocol specification (draft)
-- dev/doxygen/pages/rpc_guidelines.md: RPC protocol guidelines (draft)
-- dev/plans/rpc-server.md: architecture plan (draft)
+- `rpc/api/api.yml` (and other files in that dir): single source of truth for
+  the RPC API
+- `libs/librepcb/editor/rpc/api/`: C++ implementations of the RPC methods
+- `dev/doxygen/pages/rpc_server.md`: RPC protocol specification (draft)
+- `dev/doxygen/pages/rpc_guidelines.md`: RPC protocol guidelines (draft)
+- `dev/plans/rpc-server.md`: architecture plan (draft)
+- `rpc/librepcb-mcp-tools.json`: reference set of MCP tools, known to be
+  complete enough for prompts like the example below (see "Reference" section)
 
-Now, to get the RPC API delivered as fast as possible, I want to focus on the
-MCP use-case first. For this, the API doesn't need to be stable yet - we can
-consider it as experimental for now, and stabilize it later when more use-cases
-(plugins etc.) arise. I am thinking therefore about prefixing all RPC methods
-with something like "experimental", e.g. "experimental:ProjectEditor/open",
-to make it clear for users which methods are stable yet. This way, we can
-fully focus on the MCP use-case for now, and build methods specifically for
-this - even if we will remove/replace/refactor them later for a stable API
-with a clean architecture which matches LibrePCB's internal architecture.
+To deliver the RPC API as fast as possible, we focus on the MCP use-case first.
+The API is experimental and does not need to be stable or architecturally clean
+yet. It may be refactored or replaced later, when more use-cases arise.
 
-The goal is now to build an RPC API which *minimizes the amount and complexity
-of their C++ implementation*. I.e., the surface of the API shall be as small
-and simple as possible. No overengineering, no unnecessary architectural
-constructs. No risky object handling (memory management, dangling pointers etc.).
-The C++ implementation is what takes time and is complicated to do it right,
-and it requires high quality standards to not make the RPC compromising the
-stability of the overall application. So the surface of risks needs to be kept
-minimal for now. Any logic / glue code in the RPC<->MCP bridge can be hacky
-for now, and is easier to implement - everything we can keep out of the
-C++ code base is a win.
+## Goal
 
-So what I want from you, is to evaluate, change and extend the YML files of the
-RPC API which keeps the C++ implementation as small and simple as possible, but
-still complete enough to allow creating libraries, parts, projects, schematics,
-boards output files etc. through MCP. I.e. it must be possible with the API to
-get tasks like "Build me a PCB which measures temperature and sends data over
-Wifi and generate all production data from it.". Unnecessary things like
-modifying workspace settings, or advanced topics like net classes shall not be
-part of the API yet, since they are not really necessary.
+Design an RPC API that **minimizes the complexity of the C++ implementation**
+while still being complete enough for an AI agent to create libraries, parts,
+projects, schematics, boards and production output files. Completeness
+yardstick: the agent must be able to handle a prompt like *"Build me a PCB
+which measures temperature and sends data over WiFi and generate all production
+data from it."* It must also be possible to ask the agent for help with a
+single library element, e.g. *"Help me design this symbol"* while the symbol is
+open in the editor.
 
-There is already a set of MCP commands which has proven to be complete enough
-for completing prompts like the mentioned one. It is stored in
-rpc/librepcb-mcp-tools.json. It is extracted from
-https://github.com/LibrePCB/LibrePCB/pull/1912 which is a proposal for
-a CLI based MCP server. You can inspect that diff from the `mcp-server` Git
-branch in this local repo.
+**What "minimal" means here:** it is about complexity, NOT about the number of
+methods. Many trivial methods (getters/setters, plain data access) are better
+than one clever method that contains a lot of logic. Judge each method by how
+much non-trivial C++ it needs and how much risk it carries. Everything that can
+live in the RPC<->MCP bridge instead of C++ is a win: searching, filtering,
+geometry computation, name/designator lookups, convenience wrappers, layout
+helpers, multi-step workflows. The bridge may be hacky for now. The C++ code
+must be high quality, since a bug there can compromise the whole application,
+so its risk surface must stay minimal.
 
-Although this MCP API has proven to be complete, I have some requirements:
+## Design constraints (hard requirements)
 
-- workspace_open is not needed (the GUI app already has a workspace open)
-- symbol_create and package_create are heavily simplified, i guess they
-  won't be powerful enough for many use cases (e.g. bodyFrom/bodyTo). maybe
-  good enough for a initial release, but for sure we need real polygon handling
-  very soon
-- schematic_add_part: not able to handle multi-gate components -> needs
-  to be more powerful.
-- schematic_connect/schematic_draw_wire/schematic_disconnect: I think this
-  needs to be refactored. I'm thinking about commands for drawing new wires
-  (all at once for a net segment), and a method for _replacing_ a net segment
-  (removing a wire would disconnect traces from pads, so an atomic replacement
-  is better).
-- schematic_set_part_text: maybe not needed for now.
-- schematic_move_part: maybe just a symbol property setter, and then use
-  the commands to replace nets, for cleanup after move/rotate? not sure though
-- net_class_set: no net class functionality needed yet
-- board_set_outline/board_add_cutout: combine to a generic polygon drawing
-  tool?
-- board_route/board_add_via: may need to be combined, and rework should be done
-  by generic replacements of whole net segments (remove/re-add)? not sure,
-  but generally trace/via tools are complicated
-- no tool yet for removing certain objects? looks missing to me
-- board_query: looks rather like a complicated operation which may need to
-  live in the MCP<->RPC bridge?
+- Reuse existing undo commands 100%. No new low-level logic, no bypassing the
+  undo stack. **Every** modification goes through an undo stack, including
+  library elements (symbols, packages, components, devices).
+- Library elements are created/edited through their **editors** in the GUI (the
+  RPC opens/creates the element in an editor, and modifications are executed on
+  that editor's undo stack). This also applies when an agent creates library
+  elements only for the purpose of building a project: the same API is used
+  for both cases. Do not add a second, headless path that writes files directly.
+- One RPC call = one undo entry. A call is applied fully or not at all.
+  Many small undo entries per agent task are acceptable for now. Do NOT design
+  a transaction/grouping mechanism (e.g. lock()/commit()). It may be added later,
+  so don't make design choices that would prevent adding it, but don't
+  build it or plan for it in the API.
+- Address objects by UUID wherever possible/reasonable. No server-side
+  handles, no object lifetime management, no risk of dangling pointers.
+  (For editors, check how the existing API, e.g. ProjectEditor, already
+  handles this and follow that pattern.)
+- No overengineering and no unnecessary architectural constructs.
+- Error reporting, GUI-thread execution and long-running operations are already
+  solved and implemented in the protocol (see `rpc_server.md`). Use what is
+  there; do not redesign it.
+- Out of scope: workspace settings, `workspace_open` (the GUI app already has a
+  workspace open), net classes, undo grouping/transactions, and other advanced
+  topics not needed for the yardstick scenario.
 
-I think the current api.yml is already good & complete in some areas
-(RemoteLibrary, maybe ProjectEditor, GraphicsExport, RuleCheck, UndoStack),
-so those methods don't need much change I guess. But in other areas the API
-is incomplete, badly designed, and/or not implemented yet. Those are free
-for a complete refactoring. Anyway, please figure out by yourself what API
-design leads to the simplest C++ implementation. Keep in mind that every
-modification made through the RPC has to be put on the undo stack (no bypass).
+## Reference: the existing MCP tools
 
-Wherever there are several possible, viable ways to go, please ask me instead
-of just making an assumption. At the end, write your API suggestion right into
-the yml files (overwrite them) and give me a summary about the architecture
-and your design decisions.
+`rpc/librepcb-mcp-tools.json` was extracted from a CLI-based MCP server
+proposal: https://github.com/LibrePCB/LibrePCB/pull/1912 (Git branch
+`mcp-server` in this repo). Treat the JSON as the primary reference for
+*what capabilities are needed*.
+
+The diff of that branch is large. Do **not** read it in full. The relevant code
+is in `libs/librepcb/automation/` on that branch (~6k lines of tool code):
+- `librarytools.cpp`, `schematictools.cpp`, `boardtools.cpp`, `projecttools.cpp`:
+  one `"tool_name"` string literal per tool; the lambda below it is the
+  implementation.
+- `toolhelpers.cpp`, `designsession.cpp`: shared helpers.
+- Ignore `tests/`, `mcpserver.*` and `mcpstdiotransport.*`.
+Use `git diff --stat` and `grep -n '"<tool_name>"'` to find a tool, and read
+only the tools you need, and only when the JSON is not enough to understand a
+tool's behavior.
+
+How that implementation differs from what we need:
+- It runs **headless** with its own `DesignSession` (Workspace + Project +
+  UndoStack). Ours runs inside the GUI app, so session handling does not carry
+  over.
+- Its schematic/board tools already use the existing `editor::Cmd*` undo
+  commands (e.g. `CmdSchematicNetSegmentAdd`, `CmdBoardNetSegmentAdd`,
+  `CmdRemoveBoardItems`). Use it as a catalog of which commands exist and how
+  they are combined.
+- Its library tools (`symbol_create`, `package_create`, `component_create`,
+  `device_create`) build the element in memory and write it straight to disk,
+  **without** undo stack. That is NOT acceptable for us (see constraints).
+  Find out how the existing library editors (e.g. symbol/package/component/
+  device editors) modify elements and which undo commands they use.
+- It addresses objects by name/designator (`'U1.8'`, `'net:VCC'`, boards by name
+  or index). We want UUIDs where reasonable. Flag where names are unavoidable
+  (e.g. objects that do not exist yet).
+- It bundles a lot of logic into single tools (e.g. `board_route` resolves pad
+  designators, splits traces and applies default widths; `board_query` does
+  geometric overlap computation). This is the kind of logic we want to move
+  to the bridge, with the RPC offering simple primitives instead.
+
+## Known problems with the existing MCP tools (requirements)
+
+- `symbol_create` / `package_create` are heavily simplified (e.g.
+  `bodyFrom`/`bodyTo`). Acceptable for an initial release, but real polygon
+  handling is needed soon. Design so it can grow in that direction.
+- `schematic_add_part` cannot handle multi-gate components. The replacement
+  must support them.
+- Schematic wiring (`schematic_connect` / `schematic_draw_wire` /
+  `schematic_disconnect`) needs a refactoring: the API needs a way to draw new
+  wires (all at once for a net segment) and a way to atomically *replace* a net
+  segment, because removing individual wires would disconnect traces from pads.
+- Removal of objects: boards have `board_remove_items`, but there is no removal
+  for schematics, and none for library element objects. Removal is required
+  everywhere.
+- Library element editing needs to be designed for the editor-based approach
+  (see constraints), for symbols, packages, components and devices.
+
+## Open questions (evaluate, discuss trade-offs, give a recommendation, ask me)
+
+These are ideas or unclear points, not decisions:
+
+- Library editors: how should the API open/create a library element in its
+  editor, how should modifications be addressed, and how are saving and closing
+  handled? (Consider the lifetime and dangling-pointer risks of editors.)
+- Can the same primitives (add/edit/remove polygon, circle, text, pin, pad, ...)
+  be shared between symbol, package and board editing, or do they need to be
+  separate?
+- `schematic_move_part`: maybe just a symbol-instance property setter, plus the
+  net-segment replacement for cleanup after move/rotate?
+- `schematic_set_part_text`: maybe not needed for now?
+- `board_set_outline` / `board_add_cutout`: combine into one generic polygon
+  drawing method?
+- `board_route` / `board_add_via`: combine? Rework via whole-net-segment
+  replacement (remove + re-add)? Trace and via handling is complex, so find the
+  simplest viable approach.
+
+## Read side
+
+If queries and computations live in the bridge, the RPC must provide the raw
+data they need. Design the read side explicitly: the agent must be able to
+inspect the current state (what's in this schematic, which symbols/pins exist,
+where are the pads, which nets exist, what does this library element contain,
+...). Prefer a few generic, trivial read methods that return plain data over
+specialized query methods. Filtering, searching and computation belong in the
+bridge, so make sure the returned data is rich enough for that (e.g.
+geometry of pads/traces/outlines for `board_query`-like logic).
+
+## Existing API
+
+I think `api.yml` is already good in some areas (RemoteLibrary, maybe
+ProjectEditor, GraphicsExport, RuleCheck, UndoStack), so those need little
+change. Other areas are incomplete, badly designed and/or not implemented yet;
+these are free for complete refactoring. Figure out by yourself which API
+design leads to the lowest C++ complexity.
+
+## Workflow
+
+**Phase 1 - Analysis and proposal (do not write any YAML yet):**
+1. Read the relevant files and the reference JSON/code (selectively, see above).
+2. Check which existing undo commands / editor code paths are available to
+   back each method, including those used by the library editors.
+3. Report back with: a proposed API architecture (short), the open questions
+   above plus any others you find, each with options, trade-offs and your
+   recommendation.
+Then stop and wait for my answers. Wherever several viable ways exist, ask
+instead of assuming. Batch all questions in a single message.
+
+**Phase 2 - Implementation (after my answers):**
+Write the API into the YAML files in `rpc/api/` (overwrite them; I'm on a
+dedicated branch), then deliver the summary below.
+
+## Deliverables (Phase 2)
+
+1. The updated YAML files.
+2. A mapping table: every old MCP tool -> new RPC method(s), "handled in
+   bridge" or "dropped" (with reason).
+3. A decision log: each design choice, the alternatives rejected and why.
+4. A rough implementation effort per RPC method: reuses existing command(s)
+   (name them) vs. needs new C++ glue (describe briefly).
+5. A short walkthrough of the temperature/WiFi scenario as a sequence of RPC
+   calls (including reads and library element creation), proving that the API
+   is complete.
+6. A short walkthrough of the "help me design this symbol in the open editor"
+   scenario.
