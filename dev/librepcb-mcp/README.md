@@ -8,9 +8,25 @@ EDA units (nanometers, microdegrees) are translated away, and the tools
 compose RPC calls into convenient workflows. See
 [dev/plans/mcp-server.md](../plans/mcp-server.md) for the design.
 
-**Status: PoC.** The tool surface is still small (workspace info,
-projects, symbols and remote libraries so far) and grows with the RPC
-API.
+**Status: PoC.** The tool surface is limited to what the RPC API
+currently provides and grows with it.
+
+## Tools
+
+| Group | Tools |
+|---|---|
+| Workspace | `get_workspace_info` |
+| Projects | `list_open_projects`, `open_project`, `create_project`, `get_project`, `set_project_metadata`, `save_project`, `close_project` (refuses to discard unsaved changes unless forced), `undo`, `redo` |
+| Schematics | `find_parts`, `list_symbols`, `add_symbol`, `add_gate` |
+| Rule checks | `run_rule_checks` (ERC of a project or DRC of a board), `approve_rule_checks` (by message index) |
+| Graphics | `export_graphics` (schematic or board; inline PNG/JPG image, or a file such as PDF/SVG/PNG) |
+| Libraries | `list_remote_libraries`, `install_libraries`, `uninstall_libraries` (by name or UUID), `query_library_database` (raw read-only SQL, an unstable interface) |
+
+Conventions: lengths are millimeters and angles degrees. Projects are
+referenced by name, UUID, file path or 1-based index; schematics and
+boards by name, UUID or index. Omitted references mean the only (or
+last used) project and its first schematic/board. Object handles of
+the RPC protocol are never exposed.
 
 ## Prerequisites
 
@@ -66,9 +82,32 @@ LIBREPCB_WORKSPACE=/home/ubuntu/tmp/LibrePCB-Workspace \
     ./build/agent/apps/librepcb/librepcb
 ```
 
-The automated system test (`tests/ui/rpc/test_mcp_server.py`) launches
-the application with its own isolated workspace instead, so it is not
-affected by this.
+Then run the smoke test, which spawns the MCP server over stdio
+(official MCP client SDK) and calls its tools — read-only by default,
+`--create DIR` additionally creates, modifies and discards a throwaway
+project in the given (new) directory:
+
+```bash
+uv --directory dev/librepcb-mcp run python smoke.py
+uv --directory dev/librepcb-mcp run python smoke.py --create /tmp/mcp-smoke
+```
+
+Approve the connection request in LibrePCB if it is the first
+connection with this key.
+
+## Automated tests
+
+The system tests in `tests/ui/rpc/test_mcp_server.py` launch the
+application with their own isolated workspace (so they are not affected
+by the above), drive the MCP server with a minimal stdio client, click
+the connection request notification and cover all tool groups, plus
+`smoke.py`. Build the application first, then run them like the
+other UI tests (see `.github/workflows/linux.yml`), e.g.:
+
+```bash
+xvfb-run uv --directory tests/ui run pytest rpc/test_mcp_server.py \
+    --librepcb-executable=/path/to/build/apps/librepcb/librepcb
+```
 
 ## Development notes
 

@@ -74,20 +74,23 @@ static QVariantMap summary(SI_Symbol& obj, RpcObjectRegistry& registry) {
       {"obj", registry.getHandle(obj)},
       {"uuid", toVariant(obj.getUuid())},
       {"component", toVariant(obj.getComponentInstance().getUuid())},
-      {"name", obj.getName()},
       {"position", toVariant(obj.getPosition())},
       {"rotation", toVariant(obj.getRotation())},
       {"mirror", obj.getMirrored()},
+      {"name", obj.getName()},
   };
 }
 
 static QVariantMap details(SI_Symbol& obj, RpcObjectRegistry& registry) {
   ComponentInstance& cmp = obj.getComponentInstance();
+  const auto attributes = toVariant(
+      cmp.getAttributes(), [](const Attribute& obj) { return toVariant(obj); });
+
   QVariantMap result = summary(obj, registry);
-  result.insert("value", cmp.getValue());
-  result.insert("attributes",
-                toVariant(cmp.getAttributes(),
-                          [](const Attribute& obj) { return toVariant(obj); }));
+  result.insert({
+      {"value", cmp.getValue()},
+      {"attributes", attributes},
+  });
   return result;
 }
 
@@ -124,11 +127,9 @@ void SymbolInstanceRpc::list(GuiApplication& app, RpcObjectRegistry& registry,
                              RpcRequest& request) {
   Q_UNUSED(app);
   SchematicEditor& editor = getObj(registry, request);
-
-  QVariantList symbols;
-  for (SI_Symbol* obj : editor.getSchematic().getSymbols()) {
-    symbols.append(summary(*obj, registry));
-  }
+  const auto symbols =
+      toVariant(editor.getSchematic().getSymbols(),
+                [&](SI_Symbol* obj) { return summary(*obj, registry); });
   request.send({{"symbols", symbols}});
 }
 

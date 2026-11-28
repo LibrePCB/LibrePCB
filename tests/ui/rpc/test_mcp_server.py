@@ -12,6 +12,7 @@ interactive confirmation of the client key, so the test clicks the
 notification — like test_rpc_server.py does for the raw RPC protocol.
 """
 
+import base64
 import json
 import os
 import subprocess
@@ -474,3 +475,211 @@ def test_mcp_project_tools(librepcb, helpers, tmp_path):
             assert "no open project matching 'Nope'" in tool_text(raw)
         finally:
             client.close()
+
+
+def wait_for_part(client, component, query, timeout=30):
+    """Wait until find_parts finds a library component (the library
+    scan runs in the background after the application startup)."""
+    deadline = time.time() + timeout
+    while True:
+        parts = [p for p in call_ok(client, "find_parts", {"query": query})
+                 if p["component"] == component]
+        if parts:
+            return parts[0]
+        assert time.time() < deadline, f"part {component} did not show up"
+        time.sleep(0.5)
+
+
+def test_mcp_rule_checks(librepcb, helpers, tmp_path):
+    """The rule check tools: Running the ERC & DRC, approving and
+    un-approving messages by index, and rejecting outdated indices."""
+    librepcb.add_local_library_to_workspace("libraries/Populated Library.lplib")
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    config = tmp_path / ".config.json"
+
+    with librepcb.open() as app:
+        client = McpClient(config)
+        try:
+            approve_connection(client, app, helpers)
+
+            # Approving before any run is rejected with a hint.
+            raw = client.call_tool("approve_rule_checks", {"indices": [1]})
+            assert raw["isError"] is True, raw
+            assert "run_rule_checks first" in tool_text(raw)
+
+            # A placed but unconnected resistor yields ERC messages.
+            wait_for_part(client, RESISTOR_UUID, "resistor")
+            call_ok(client, "add_symbol", {
+                "component": RESISTOR_UUID, "x_mm": 10, "y_mm": 5})
+            erc = call_ok(client, "run_rule_checks")
+            assert erc["check"] == "erc", erc
+            assert erc["project"] == "Empty Project", erc
+            messages = erc["messages"]
+            assert messages, erc
+            assert [m["index"] for m in messages] == \
+                list(range(1, len(messages) + 1)), messages
+            for message in messages:
+                assert message["severity"] in ("error", "warning", "hint")
+                assert message["message"], message
+                assert message["approved"] is False, message
+            assert erc["counts"]["approved"] == 0, erc
+            total = len(messages)
+
+            # Invalid indices are rejected.
+            raw = client.call_tool("approve_rule_checks",
+                                   {"indices": [total + 1]})
+            assert raw["isError"] is True, raw
+            assert "Invalid message indices" in tool_text(raw)
+
+            # Approve the first message: It disappears from the list
+            # (unless approved ones are requested).
+            result = call_ok(client, "approve_rule_checks", {"indices": [1]})
+            assert result["approved"] == [messages[0]["message"]], result
+            erc = call_ok(client, "run_rule_checks")
+            assert erc["counts"]["approved"] == 1, erc
+            assert len(erc["messages"]) == total - 1, erc
+            erc = call_ok(client, "run_rule_checks",
+                          {"include_approved": True})
+            approved = [m for m in erc["messages"] if m["approved"]]
+            assert [m["message"] for m in approved] == \
+                [messages[0]["message"]], erc
+
+            # Modifying the project invalidates the indices.
+            call_ok(client, "set_project_metadata", {"author": "MCP"})
+            raw = client.call_tool("approve_rule_checks",
+                                   {"indices": [1], "approved": False})
+            assert raw["isError"] is True, raw
+            assert "Run the check again" in tool_text(raw)
+
+            # Re-run, then un-approve the approved message again.
+            erc = call_ok(client, "run_rule_checks",
+                          {"include_approved": True})
+            index = next(m["index"] for m in erc["messages"]
+                         if m["approved"])
+            result = call_ok(client, "approve_rule_checks",
+                             {"indices": [index], "approved": False})
+            assert result["unapproved"] == [messages[0]["message"]], result
+            erc = call_ok(client, "run_rule_checks")
+            assert erc["counts"]["approved"] == 0, erc
+            assert len(erc["messages"]) == total, erc
+
+            # The DRC of the (only, empty) board complains about the
+            # missing board outline.
+            drc = call_ok(client, "run_rule_checks",
+                          {"check": "drc", "quick": True})
+            assert drc["check"] == "drc", drc
+            assert drc["board"] == "default", drc
+            assert drc["quick"] is True, drc
+            drc = call_ok(client, "run_rule_checks",
+                          {"check": "drc", "board": 1})
+            assert drc["quick"] is False, drc
+            assert drc["counts"]["error"] >= 1, drc
+            assert any(m["message"] == "Missing device: 'R1'"
+                       for m in drc["messages"]), drc
+            index = drc["messages"][0]["index"]
+            # Note: RuleCheck/set currently applies DRC approvals but
+            # answers with an InternalError (see rulecheckrpc.cpp), so
+            # only its effect is checked here. Once fixed, use call_ok().
+            client.call_tool("approve_rule_checks", {
+                "check": "drc", "indices": [index]})
+            drc = call_ok(client, "run_rule_checks", {"check": "drc"})
+            assert drc["counts"]["approved"] == 1, drc
+
+            # Invalid arguments are reported clearly.
+            raw = client.call_tool("run_rule_checks", {"check": "nope"})
+            assert raw["isError"] is True, raw
+            assert "Invalid check 'nope'" in tool_text(raw)
+            raw = client.call_tool("run_rule_checks",
+                                   {"check": "drc", "board": "Nope"})
+            assert raw["isError"] is True, raw
+            assert "no board matching 'Nope'" in tool_text(raw)
+        finally:
+            client.close()
+
+
+def test_mcp_export_graphics(librepcb, helpers, tmp_path):
+    """The graphics export: Inline images (MCP image content) and files
+    in various formats, for schematics and boards."""
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    config = tmp_path / ".config.json"
+
+    with librepcb.open() as app:
+        client = McpClient(config)
+        try:
+            approve_connection(client, app, helpers)
+
+            # Inline: A JSON info block plus the image itself.
+            raw = client.call_tool("export_graphics")
+            assert not raw.get("isError"), raw
+            text, image = raw["content"]
+            info = json.loads(text["text"])
+            assert info["schematic"] == "Main", info
+            assert info["format"] == "png", info
+            assert info["dpi"] == 100, info
+            assert image["type"] == "image", image
+            assert image["mimeType"] == "image/png", image
+            assert base64.b64decode(image["data"]).startswith(b"\x89PNG")
+
+            raw = client.call_tool("export_graphics", {
+                "board": "default", "format": "jpg", "realistic": True})
+            assert not raw.get("isError"), raw
+            image = raw["content"][1]
+            assert image["mimeType"] == "image/jpeg", image
+            assert base64.b64decode(image["data"]).startswith(b"\xff\xd8")
+
+            # Files: The format is determined by the extension.
+            pdf = tmp_path / "out" / "board.pdf"
+            info = call_ok(client, "export_graphics", {
+                "board": 1, "path": str(pdf), "bottom_side": True})
+            assert info["paths"] == [str(pdf)], info
+            assert pdf.read_bytes().startswith(b"%PDF")
+            svg = tmp_path / "out" / "schematic.svg"
+            info = call_ok(client, "export_graphics", {
+                "schematic": "Main", "path": str(svg), "dpi": 150})
+            assert info["paths"] == [str(svg)], info
+            assert info["dpi"] == 150, info
+            assert b"<svg" in svg.read_bytes()
+
+            # Invalid arguments are reported clearly.
+            for arguments, error in [
+                    ({"format": "pdf"}, "cannot be returned inline"),
+                    ({"path": "relative.png"}, "must be absolute"),
+                    ({"realistic": True}, "only supported for boards"),
+                    ({"board": 1, "schematic": 1}, "not both")]:
+                raw = client.call_tool("export_graphics", arguments)
+                assert raw["isError"] is True, (arguments, raw)
+                assert error in tool_text(raw), (arguments, raw)
+        finally:
+            client.close()
+
+
+def test_mcp_smoke_script(librepcb, helpers, tmp_path):
+    """The smoke test script (dev/librepcb-mcp/smoke.py) passes, incl.
+    its write workflow — keeps the script working as the tools evolve."""
+    librepcb.add_local_library_to_workspace("libraries/Populated Library.lplib")
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    env = dict(os.environ, LIBREPCB_MCP_CONFIG=str(tmp_path / ".config.json"))
+    with librepcb.open() as app:
+        proc = subprocess.Popen(
+            ["uv", "--directory", str(MCP_SERVER_DIR), "run", "python",
+             "smoke.py", "--create", str(tmp_path / "smoke")],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+            text=True)
+        try:
+            notification = helpers.wait_for_notification(
+                app, "RPC Connection Request", timeout=30)
+            notification.trigger()
+            output, _ = proc.communicate(timeout=120)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        assert proc.returncode == 0, output
+        assert "PASSED" in output, output
+        assert "ok    create_project" in output, output
+        assert "ok    export_graphics" in output, output

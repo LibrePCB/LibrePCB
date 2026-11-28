@@ -12,9 +12,9 @@ hand-rolled protocol implementation (next to `dev/rpc-gui/client.py` and
 `tests/ui/rpc/test_rpc_server.py`), the protocol client is extracted into
 a shared library which both the rpc-gui and the MCP server use.
 
-**Status:** In development — milestones 1-5 (shared client library, MCP
+**Status:** PoC complete — milestones 1-8 (shared client library, MCP
 server skeleton, project & undo tools, symbol tools, workspace
-libraries) are done.
+libraries, rule checks, graphics export, smoke test & docs) are done.
 
 ## 1. Architecture
 
@@ -192,8 +192,8 @@ dev/librepcb-mcp/
 | `ProjectEditor/set` requires all fields (per spec) | `set_project_metadata` only sends the provided fields (the implementation accepts partial updates) and refuses empty calls. |
 | `SymbolInstance/add` needs library UUIDs | `find_parts` (via `WorkspaceDb/query_sql`) returns ready-to-use identifier bundles; `add_symbol` accepts those or raw UUIDs. The LLM never writes SQL. |
 | Units are nm / µdeg integers | LLM-facing floats in mm / degrees, converted in `convert.py`. |
-| Rule-check message handles are transient | `run_rule_checks` stores them; `approve_rule_checks` approves by index, with a re-run hint when stale. |
-| MCP cannot return binaries | `export_graphics` without a path returns the blob as MCP image content; with a path it writes files and returns the paths. |
+| Rule-check message handles are opaque and only meaningful for one check result | `run_rule_checks` stores them (per checked document, together with the project's undo stack state); `approve_rule_checks` approves by index and refuses with a re-run hint when the project was modified since. |
+| MCP cannot return binaries | `export_graphics` without a path returns the blob as MCP image content (PNG/JPG, 100 DPI, opaque background); with a path, the MCP server writes the returned blobs itself (any format, 300 DPI) and returns the paths. The RPC `path` argument is not used (currently ignored by the implementation anyway). |
 | `WorkspaceDb` needs `wait()` after changes | `install_libraries`/`uninstall_libraries` wait implicitly. |
 | Remote libraries are identified by UUID | `install_libraries`/`uninstall_libraries` accept names or UUIDs. |
 | No high-level library search API yet | `query_library_database` exposes `WorkspaceDb/query_sql` raw (read-only, unstable schema) until a proper wrapper exists. |
@@ -219,7 +219,12 @@ future additions.
   mismatch, positional/kwargs mapping, streaming merge + `on_data`
   deltas, progress, timeouts, cancel, error mapping and connection
   loss. Run with `uv --directory dev/rpc-client run pytest`.
-- **Real application:** verified by hand with the MCP Inspector
+- **System tests** (`tests/ui/rpc/test_mcp_server.py`): launch the
+  real application with an isolated workspace, drive the MCP server
+  over stdio with a minimal hand-rolled client, click the connection
+  request notification and cover every tool group, plus `smoke.py`.
+- **Manual:** `smoke.py` (official MCP client SDK, read-only by default,
+  `--create DIR` for a write workflow) or the MCP Inspector
   (`npx @modelcontextprotocol/inspector uv --directory dev/librepcb-mcp
   run librepcb-mcp`) against a running LibrePCB instance.
 
@@ -265,8 +270,20 @@ default (production) workspace must never be read or written.
    application and the local test API server (install, query,
    uninstall).*
 6. **Rule checks** — run + approve-by-index with staleness handling.
-7. **Graphics export** — file mode + image content mode.
-8. **README + `smoke.py`** + polish.
+   *Status: done — `run_rule_checks` runs the ERC (project) or DRC
+   (board, optionally quick), hides approved messages by default and
+   reports counts; `approve_rule_checks` (un)approves by index and
+   detects modifications via the undo stack state. Verified by
+   `test_mcp_rule_checks`.*
+7. **Graphics export** — file mode + image content mode. *Status: done
+   — `export_graphics` for schematics and boards (bottom side,
+   realistic), verified by `test_mcp_export_graphics` (inline PNG/JPG,
+   PDF/SVG files, argument errors).*
+8. **README + `smoke.py`** + polish. *Status: done — README with tool
+   overview and test instructions, `smoke.py` (also run by
+   `test_mcp_smoke_script`), workflow hints in the server
+   instructions, background startup connect retries until the
+   application is reachable.*
 
 ## 6. Deferred
 
@@ -278,3 +295,7 @@ default (production) workspace must never be read or written.
   the per-app editable path dependencies.
 - Instance-file discovery (once the RPC server implements it).
 - Async variant of the client library, if ever needed.
+- A proper library search wrapper replacing the raw
+  `query_library_database` (once `WorkspaceDb/search` exists).
+- MCP progress notifications for long-running tools (DRC, export,
+  library installs), fed by the RPC progress notifications.

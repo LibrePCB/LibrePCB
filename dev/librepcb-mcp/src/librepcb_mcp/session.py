@@ -132,8 +132,9 @@ class Session:
 
     The connection is established lazily (on the first tool call) and
     re-established when LibrePCB was restarted in the meantime. Object
-    handles die with the application instance, so any session state
-    has to be rebuilt on reconnect (nothing is cached yet).
+    handles die with the application instance, so the session state
+    which refers to handles (the last used project, the rule check
+    results) is dropped on reconnect.
     """
 
     def __init__(self, keypair, connect_timeout=CONNECT_TIMEOUT):
@@ -143,6 +144,10 @@ class Session:
         self._connect_lock = threading.Lock()
         # The handle of the project used last (for implicit resolution).
         self._current_project = None
+        # The messages of the last rule check run per checked document,
+        # for approving them by index (see tools/checks.py). Keyed by
+        # handles, so dropped on reconnect.
+        self.rule_checks = {}
 
     def startup(self):
         """Try to connect in the background until it works.
@@ -293,33 +298,46 @@ class Session:
         ref may be None (the first sheet), a 1-based index, the sheet
         name or its UUID.
         """
+        return self._resolve_document(project, "sheets", "schematic",
+                                      schematic)
+
+    def resolve_board(self, project=None, board=None):
+        """Resolve a board to its (handle, board, summary).
+
+        Like resolve_schematic(), but for the boards of a project (None
+        means the first board).
+        """
+        return self._resolve_document(project, "boards", "board", board)
+
+    def _resolve_document(self, project, key, kind, ref):
+        """Resolve a schematic or board (the project details' list
+        `key`) by None (the first one), 1-based index, name or UUID."""
         project_handle, summary = self.resolve_project(project)
         details = self.call("ProjectEditor/get", project_handle)
-        sheets = details.get("sheets", [])
-        if not sheets:
+        documents = details.get(key, [])
+        if not documents:
             raise ToolError(
-                f"The project '{summary['name']}' has no schematic sheets.")
-        if schematic is None:
-            sheet = sheets[0]
-        elif isinstance(schematic, int):
-            if not 1 <= schematic <= len(sheets):
+                f"The project '{summary['name']}' has no {kind}s.")
+        if ref is None:
+            document = documents[0]
+        elif isinstance(ref, int):
+            if not 1 <= ref <= len(documents):
                 raise ToolError(
-                    f"There is no schematic with index {schematic} "
-                    f"(valid: 1-{len(sheets)}): " + _sheet_overview(sheets))
-            sheet = sheets[schematic - 1]
+                    f"There is no {kind} with index {ref} (valid: 1-"
+                    f"{len(documents)}): " + _document_overview(documents))
+            document = documents[ref - 1]
         else:
             matches = [
-                sheet for sheet in sheets
-                if sheet.get("uuid") == schematic
-                or sheet.get("name") == schematic
-                or (sheet.get("name") or "").lower() == schematic.lower()
+                document for document in documents
+                if document.get("uuid") == ref
+                or (document.get("name") or "").lower() == ref.lower()
             ]
             if len(matches) != 1:
                 raise ToolError(
-                    f"There is no schematic matching {schematic!r}: "
-                    + _sheet_overview(sheets))
-            sheet = matches[0]
-        return sheet["obj"], sheet, summary
+                    f"There is no {kind} matching {ref!r}: "
+                    + _document_overview(documents))
+            document = matches[0]
+        return document["obj"], document, summary
 
     def _connection(self):
         """The authenticated connection, connecting if needed.
@@ -334,12 +352,16 @@ class Session:
             conn = librepcb_rpc.connect(
                 name="librepcb-mcp", keypair=self._keypair,
                 timeout=self._connect_timeout)
+            if self._conn is not None:
+                # Handles die with the previous application instance.
+                self._current_project = None
+                self.rule_checks.clear()
             self._conn = conn
             return conn
 
 
-def _sheet_overview(sheets):
-    """Format the schematic sheets of a project for an error message."""
+def _document_overview(documents):
+    """Format the schematics or boards of a project for an error message."""
     return ", ".join(
-        f"{index + 1}: {sheet.get('name')}"
-        for index, sheet in enumerate(sheets))
+        f"{index + 1}: {document.get('name')}"
+        for index, document in enumerate(documents))
