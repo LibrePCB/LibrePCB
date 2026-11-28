@@ -476,6 +476,14 @@ void MainWindow::addTab(std::shared_ptr<WindowTab> tab, int section, int index,
   }
 }
 
+std::shared_ptr<WindowTab> MainWindow::getCurrentTab() noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  if (auto s = mSections->value(d.get_current_section_index())) {
+    return s->getCurrentTab();
+  }
+  return nullptr;
+}
+
 std::shared_ptr<WindowTab> MainWindow::removeTab(
     int section, int tab, bool* wasCurrentTab,
     bool* wasCurrentSection) noexcept {

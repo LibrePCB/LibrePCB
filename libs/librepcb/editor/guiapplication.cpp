@@ -459,20 +459,6 @@ std::shared_ptr<LibraryEditor> GuiApplication::getLibrary(
 
 std::shared_ptr<LibraryEditor> GuiApplication::openLibrary(
     const FilePath& libDir) noexcept {
-  auto switchToLibrary = [this](int index) {
-    for (auto win : mWindows->values()) {
-      win->setCurrentLibrary(index);
-      win->showPanelPage(ui::PanelPage::Documents);
-    }
-  };
-
-  if (auto lib = getLibrary(libDir)) {
-    if (auto index = mLibraries->indexOf(lib.get())) {
-      switchToLibrary(*index);
-    }
-    return lib;
-  }
-
   auto askForRestoringBackup = [](const FilePath&) {
     QMessageBox::StandardButton btn = QMessageBox::question(
         qApp->activeWindow(), tr("Restore autosave backup?"),
@@ -491,27 +477,7 @@ std::shared_ptr<LibraryEditor> GuiApplication::openLibrary(
   };
 
   try {
-    // Open file system.
-    const bool readOnly =
-        libDir.isLocatedInDir(mWorkspace.getRemoteLibrariesPath());
-    auto fs = TransactionalFileSystem::open(
-        libDir, !readOnly, askForRestoringBackup,
-        DirectoryLockHandlerDialog::createDirectoryLockCallback());  // can
-                                                                     // throw
-
-    // Open library.
-    auto lib = Library::open(
-        std::make_unique<TransactionalDirectory>(fs));  // can throw
-
-    // Keep handle.
-    const int index = mLibraries->count();
-    auto editor = std::make_shared<LibraryEditor>(*this, std::move(lib), index);
-    connect(
-        editor.get(), &LibraryEditor::closeRequested, this,
-        [this, libDir]() { closeLibrary(libDir); }, Qt::QueuedConnection);
-    mLibraries->insert(index, editor);
-    switchToLibrary(index);
-    return editor;
+    return openLibraryNonInteractive(libDir, askForRestoringBackup);
   } catch (const UserCanceled& e) {
   } catch (const Exception& e) {
     QMessageBox::critical(qApp->activeWindow(), tr("Failed to open library"),
@@ -519,6 +485,45 @@ std::shared_ptr<LibraryEditor> GuiApplication::openLibrary(
   }
 
   return nullptr;
+}
+
+std::shared_ptr<LibraryEditor> GuiApplication::openLibraryNonInteractive(
+    const FilePath& libDir,
+    TransactionalFileSystem::RestoreCallback restoreCallback) {
+  auto switchToLibrary = [this](int index) {
+    for (auto win : mWindows->values()) {
+      win->setCurrentLibrary(index);
+      win->showPanelPage(ui::PanelPage::Documents);
+    }
+  };
+
+  if (auto lib = getLibrary(libDir)) {
+    if (auto index = mLibraries->indexOf(lib.get())) {
+      switchToLibrary(*index);
+    }
+    return lib;
+  }
+
+  // Open file system.
+  const bool readOnly =
+      libDir.isLocatedInDir(mWorkspace.getRemoteLibrariesPath());
+  auto fs = TransactionalFileSystem::open(
+      libDir, !readOnly, restoreCallback,
+      DirectoryLockHandlerDialog::createDirectoryLockCallback());  // can throw
+
+  // Open library.
+  auto lib =
+      Library::open(std::make_unique<TransactionalDirectory>(fs));  // can throw
+
+  // Keep handle.
+  const int index = mLibraries->count();
+  auto editor = std::make_shared<LibraryEditor>(*this, std::move(lib), index);
+  connect(
+      editor.get(), &LibraryEditor::closeRequested, this,
+      [this, libDir]() { closeLibrary(libDir); }, Qt::QueuedConnection);
+  mLibraries->insert(index, editor);
+  switchToLibrary(index);
+  return editor;
 }
 
 void GuiApplication::closeLibrary(const FilePath& libDir) noexcept {

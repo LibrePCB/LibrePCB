@@ -123,6 +123,7 @@ public:
    */
   bool save() noexcept;
 
+  QVector<LibraryEditorTab*> getTabs() const noexcept;
   void registerTab(LibraryEditorTab& tab) noexcept;
   void unregisterTab(LibraryEditorTab& tab) noexcept;
   void forceClosingTabs(const QSet<FilePath>& fp) noexcept;

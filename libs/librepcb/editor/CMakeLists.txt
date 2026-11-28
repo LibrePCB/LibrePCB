@@ -910,8 +910,11 @@ add_library(
   rpc/api/protocolrpc.h
   rpc/api/remotelibraryrpc.cpp
   rpc/api/remotelibraryrpc.h
+  rpc/api/rpcedithelpers.h
   rpc/api/rpcerrors.h
   rpc/api/rpchelpers.h
+  rpc/api/rpclibraryhelpers.h
+  rpc/api/rpcprojecthelpers.h
   rpc/api/rpctypes.h
   rpc/api/rulecheckrpc.cpp
   rpc/api/rulecheckrpc.h

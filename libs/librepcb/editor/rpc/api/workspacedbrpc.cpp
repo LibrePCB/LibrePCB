@@ -75,228 +75,6 @@ std::shared_ptr<const T> get(const LibraryElementCache& cache, const U& id) {
 //   throw RpcInternalError();
 // }
 
-static QVariantMap details(GuiApplication& app, const LibraryBaseElement& obj) {
-  return {
-      {"uuid", toVariant(obj.getUuid())},
-      {"version", obj.getVersion().toStr()},
-      {"author", obj.getAuthor()},
-      {"created", obj.getCreated().toString(Qt::ISODate)},
-      {"deprecated", obj.isDeprecated()},
-      {"name", *obj.getNames().getDefaultValue()},
-      {"description", obj.getDescriptions().getDefaultValue()},
-      {"keywords", obj.getKeywords().getDefaultValue()},
-      {"path",
-       toPrivacyPath(obj.getDirectory().getAbsPath(),
-                     app.getWorkspace().getLibrariesPath())},
-  };
-}
-
-static QVariantMap details(GuiApplication& app, const LibraryCategory& obj) {
-  QVariantMap result =
-      details(app, static_cast<const LibraryBaseElement&>(obj));
-  result.insert({
-      {"parent", toVariant(obj.getParentUuid())},
-  });
-  return result;
-}
-
-static QVariantMap details(GuiApplication& app, const LibraryElement& obj) {
-  const auto categories = toVariant(
-      obj.getCategories(), [](const Uuid& obj) { return toVariant(obj); });
-  const auto resources = toVariant(
-      obj.getResources(), [](const Resource& obj) { return toVariant(obj); });
-
-  QVariantMap result =
-      details(app, static_cast<const LibraryBaseElement&>(obj));
-  result.insert({
-      {"generated_by", obj.getGeneratedBy()},
-      {"categories", categories},
-      {"resources", resources},
-  });
-  return result;
-}
-
-static QVariantMap details(GuiApplication& app, const Symbol& obj) {
-  const auto pins = toVariant(
-      obj.getPins(), [](const SymbolPin& obj) { return toVariant(obj); });
-  const auto polygons = toVariant(
-      obj.getPolygons(), [](const Polygon& obj) { return toVariant(obj); });
-  const auto circles = toVariant(
-      obj.getCircles(), [](const Circle& obj) { return toVariant(obj); });
-  const auto texts =
-      toVariant(obj.getTexts(), [](const Text& obj) { return toVariant(obj); });
-
-  QVariantMap result = details(app, static_cast<const LibraryElement&>(obj));
-  result.insert({
-      {"grid_interval", obj.getGridInterval()->toMm()},
-      {"pins", pins},
-      {"polygons", polygons},
-      {"circles", circles},
-      {"texts", texts},
-  });
-  return result;
-}
-
-static QVariantMap details(GuiApplication& app, const Package& obj) {
-  const auto alternativeNames = toVariant(
-      obj.getAlternativeNames(), [](const Package::AlternativeName& obj) {
-        return QVariantMap{
-            {"name", *obj.name},
-            {"reference", *obj.reference},
-        };
-      });
-  const auto pads = toVariant(obj.getPads(), [](const PackagePad& obj) {
-    return QVariantMap{
-        {"uuid", toVariant(obj.getUuid())},
-        {"name", *obj.getName()},
-    };
-  });
-  const auto footprints =
-      toVariant(obj.getFootprints(), [](const Footprint& obj) {
-        const auto tags =
-            toVariant(obj.getTags(), [](const Tag& obj) { return *obj; });
-        const auto pads = toVariant(obj.getPads(), [](const FootprintPad& obj) {
-          return toVariant(obj);
-        });
-        const auto polygons =
-            toVariant(obj.getPolygons(),
-                      [](const Polygon& obj) { return toVariant(obj); });
-        const auto circles = toVariant(
-            obj.getCircles(), [](const Circle& obj) { return toVariant(obj); });
-        const auto strokeTexts =
-            toVariant(obj.getStrokeTexts(),
-                      [](const StrokeText& obj) { return toVariant(obj); });
-        const auto zones = toVariant(
-            obj.getZones(), [](const Zone& obj) { return toVariant(obj); });
-        const auto holes = toVariant(
-            obj.getHoles(), [](const Hole& obj) { return toVariant(obj); });
-
-        return QVariantMap{
-            {"uuid", toVariant(obj.getUuid())},
-            {"name", *obj.getNames().getDefaultValue()},
-            {"description", obj.getDescriptions().getDefaultValue()},
-            {"tags", tags},
-            {"pads", pads},
-            {"polygons", polygons},
-            {"circles", circles},
-            {"stroke_texts", strokeTexts},
-            {"zones", zones},
-            {"holes", holes},
-        };
-      });
-
-  QVariantMap result = details(app, static_cast<const LibraryElement&>(obj));
-  result.insert({
-      {"alternative_names", alternativeNames},
-      {"assembly_type", serialize(obj.getAssemblyType(false))->getValue()},
-      {"grid_interval", obj.getGridInterval()->toMm()},
-      {"min_copper_clearance", toVariant(*obj.getMinCopperClearance())},
-      {"pads", pads},
-      {"footprints", footprints},
-  });
-  return result;
-}
-
-static QVariantMap details(GuiApplication& app, const Component& obj) {
-  const auto prefixes = [](const auto& map) {
-    QVariantMap result;
-    for (auto it = map.begin(); it != map.end(); it++) {
-      result.insert(it.key(), *it.value());
-    }
-    return result;
-  }(obj.getPrefixes().values());
-  const auto attributes =
-      toVariant(obj.getAttributes(),
-                [&](const Attribute& obj) { return toVariant(obj); });
-  const auto cmpSignals =
-      toVariant(obj.getSignals(), [](const ComponentSignal& obj) {
-        return QVariantMap{
-            {"uuid", toVariant(obj.getUuid())},
-            {"name", *obj.getName()},
-            {"role", serialize(obj.getRole())->getValue()},
-            {"forced_net_name", obj.getForcedNetName()},
-            {"required", obj.isRequired()},
-        };
-      });
-  const auto representations =
-      toVariant(obj.getSymbolVariants(), [](const ComponentSymbolVariant& obj) {
-        const auto gates = toVariant(
-            obj.getSymbolItems(), [&](const ComponentSymbolVariantItem& obj) {
-              const auto pinout =
-                  toVariant(obj.getPinSignalMap(),
-                            [&](const ComponentPinSignalMapItem& obj) {
-                              return QVariantMap{
-                                  {"pin", toVariant(obj.getPinUuid())},
-                                  {"signal", toVariant(obj.getSignalUuid())},
-                                  {"display",
-                                   serialize(obj.getDisplayType())->getValue()},
-                              };
-                            });
-              return QVariantMap{
-                  {"uuid", toVariant(obj.getUuid())},
-                  {"symbol", toVariant(obj.getSymbolUuid())},
-                  {"position", toVariant(obj.getSymbolPosition())},
-                  {"rotation", toVariant(obj.getSymbolRotation())},
-                  {"required", obj.isRequired()},
-                  {"suffix", *obj.getSuffix()},
-                  {"pinout", pinout},
-              };
-            });
-        return QVariantMap{
-            {"uuid", toVariant(obj.getUuid())},
-            {"norm", obj.getNorm()},
-            {"name", *obj.getNames().getDefaultValue()},
-            {"description", obj.getDescriptions().getDefaultValue()},
-            {"gates", gates},
-        };
-      });
-
-  QVariantMap result = details(app, static_cast<const LibraryElement&>(obj));
-  result.insert({
-      {"schematic_only", obj.isSchematicOnly()},
-      {"default_value", obj.getDefaultValue()},
-      {"prefixes", prefixes},
-      {"attributes", attributes},
-      {"signals", cmpSignals},
-      {"representations", representations},
-  });
-  return result;
-}
-
-static QVariantMap details(GuiApplication& app, const Device& obj) {
-  const auto pinout =
-      toVariant(obj.getPadSignalMap(), [&](const DevicePadSignalMapItem& obj) {
-        return QVariantMap{
-            {"pad", toVariant(obj.getPadUuid())},
-            {"signal", toVariant(obj.getSignalUuid())},
-            {"optional", obj.isOptional()},
-        };
-      });
-  const auto attributes =
-      toVariant(obj.getAttributes(),
-                [&](const Attribute& obj) { return toVariant(obj); });
-  const auto parts = toVariant(obj.getParts(), [&](const Part& obj) {
-    const auto attributes =
-        toVariant(obj.getAttributes(),
-                  [&](const Attribute& obj) { return toVariant(obj); });
-    return QVariantMap{
-        {"mpn", *obj.getMpn()},
-        {"manufacturer", *obj.getManufacturer()},
-        {"attributes", attributes},
-    };
-  });
-
-  QVariantMap result = details(app, static_cast<const LibraryElement&>(obj));
-  result.insert({
-      {"component", toVariant(obj.getComponentUuid())},
-      {"package", toVariant(obj.getPackageUuid())},
-      {"pinout", pinout},
-      {"attributes", attributes},
-      {"parts", parts},
-  });
-  return result;
-}
-
 template <typename T>
 static QVariantMap details(GuiApplication& app, const std::optional<Uuid>& uuid,
                            const std::optional<QString>& path) {
@@ -310,7 +88,16 @@ static QVariantMap details(GuiApplication& app, const std::optional<Uuid>& uuid,
   } else {
     throw RpcInvalidArgs("Either 'path' or 'uuid' must be provided.");
   }
-  return details(app, *element);
+  return {
+      {"uuid", toVariant(element->getUuid())},
+      {"version", element->getVersion().toStr()},
+      {"name", *element->getNames().getDefaultValue()},
+      {"path",
+       toPrivacyPath(element->getDirectory().getAbsPath(),
+                     app.getWorkspace().getLibrariesPath())},
+      {"content",
+       toVariant(static_cast<const LibraryBaseElement&>(*element).serialize())},
+  };
 }
 
 /*******************************************************************************
@@ -368,29 +155,32 @@ void WorkspaceDbRpc::get(GuiApplication& app, RpcObjectRegistry& registry,
                          RpcRequest& request) {
   Q_UNUSED(registry);
 
-  const QString type = getArg<QString>(request, "type");
   const auto path = getOptionalArg<QString>(request, "path");
   const auto uuid = getOptionalArg<Uuid>(request, "uuid");
-
-  if (type == "component_category") {
-    request.send(details<ComponentCategory>(app, uuid, path));
-  } else if (type == "package_category") {
-    request.send(details<PackageCategory>(app, uuid, path));
-  } else if (type == "symbol") {
-    request.send(details<Symbol>(app, uuid, path));
-  } else if (type == "package") {
-    request.send(details<Package>(app, uuid, path));
-  } else if (type == "component") {
-    request.send(details<Component>(app, uuid, path));
-  } else if (type == "device") {
-    request.send(details<Device>(app, uuid, path));
-  } else if (type == "organization") {
-    request.send(details<Organization>(app, uuid, path));
-    //} else if (type == "library") {
-    //  request.send(details<Library>(app, uuid, fp));
-  } else {
-    throw RpcInvalidArgs(
-        QString("Unknown library element type '%1'.").arg(type));
+  switch (getArg<LibraryElementType>(request, "type")) {
+    case LibraryElementType::ComponentCategory:
+      request.send(details<ComponentCategory>(app, uuid, path));
+      break;
+    case LibraryElementType::PackageCategory:
+      request.send(details<PackageCategory>(app, uuid, path));
+      break;
+    case LibraryElementType::Symbol:
+      request.send(details<Symbol>(app, uuid, path));
+      break;
+    case LibraryElementType::Package:
+      request.send(details<Package>(app, uuid, path));
+      break;
+    case LibraryElementType::Component:
+      request.send(details<Component>(app, uuid, path));
+      break;
+    case LibraryElementType::Device:
+      request.send(details<Device>(app, uuid, path));
+      break;
+    case LibraryElementType::Organization:
+      request.send(details<Organization>(app, uuid, path));
+      break;
+    default:
+      throw RpcInvalidArgs("This library element type is not supported yet.");
   }
 }
 

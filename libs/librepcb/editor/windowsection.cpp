@@ -200,6 +200,10 @@ void WindowSection::triggerTab(int index, ui::TabAction a) noexcept {
   }
 }
 
+std::shared_ptr<WindowTab> WindowSection::getCurrentTab() noexcept {
+  return mTabs->value(mUiData.current_tab_index);
+}
+
 slint::Image WindowSection::renderScene(float width, float height,
                                         int scene) noexcept {
   if (std::shared_ptr<WindowTab> t = getCurrentTab()) {
@@ -273,10 +277,6 @@ void WindowSection::setCurrentTab(int index, bool forceUpdate) noexcept {
   mPreviousTabs.append(tab.get());
   onUiDataChanged.notify();
   emit currentTabChanged();
-}
-
-std::shared_ptr<WindowTab> WindowSection::getCurrentTab() noexcept {
-  return mTabs->value(mUiData.current_tab_index);
 }
 
 void WindowSection::highlight() noexcept {

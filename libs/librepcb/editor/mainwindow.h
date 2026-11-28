@@ -91,6 +91,7 @@ public:
   void addSection(int newIndex, bool makeCurrent) noexcept;
   void addTab(std::shared_ptr<WindowTab> tab, int section = -1, int index = -1,
               bool switchToTab = true, bool switchToSection = true) noexcept;
+  std::shared_ptr<WindowTab> getCurrentTab() noexcept;
   std::shared_ptr<WindowTab> removeTab(
       int section, int tab, bool* wasCurrentTab = nullptr,
       bool* wasCurrentSection = nullptr) noexcept;

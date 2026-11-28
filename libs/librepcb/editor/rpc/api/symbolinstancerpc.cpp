@@ -23,7 +23,6 @@
 #include "symbolinstancerpc.h"
 
 #include "../../guiapplication.h"
-#include "../../library/libraryelementcache.h"
 #include "../../project/cmd/cmdaddcomponenttocircuit.h"
 #include "../../project/cmd/cmdaddsymboltoschematic.h"
 #include "../../project/cmd/cmdcomponentinstanceedit.h"
@@ -35,16 +34,14 @@
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
 #include "rpchelpers.h"
+#include "rpcprojecthelpers.h"
 
 #include <librepcb/core/attribute/attributesubstitutor.h>
-#include <librepcb/core/library/cmp/component.h>
-#include <librepcb/core/library/dev/device.h>
-#include <librepcb/core/library/dev/part.h>
-#include <librepcb/core/library/pkg/package.h>
+#include <librepcb/core/library/cmp/componentsignal.h>
+#include <librepcb/core/library/cmp/componentsymbolvariantitem.h>
 #include <librepcb/core/project/board/items/bi_device.h>
-#include <librepcb/core/project/circuit/circuit.h>
-#include <librepcb/core/project/circuit/componentassemblyoption.h>
 #include <librepcb/core/project/circuit/componentinstance.h>
+#include <librepcb/core/project/circuit/componentsignalinstance.h>
 #include <librepcb/core/project/circuit/netsignal.h>
 #include <librepcb/core/project/project.h>
 #include <librepcb/core/project/projectattributelookup.h>
@@ -62,26 +59,27 @@
  ******************************************************************************/
 namespace librepcb {
 namespace editor {
-
-using namespace rpc;
+namespace rpc {
 
 /*******************************************************************************
  *  Helper Functions
  ******************************************************************************/
 
-static QVariantMap summary(SI_SymbolPin& obj, RpcObjectRegistry& registry) {
+static QVariantMap details(SI_SymbolPin& obj) {
   const NetSignal* ns = obj.getCompSigInstNetSignal();
   return {
-      {"obj", registry.getHandle(obj)},
       {"uuid", toVariant(obj.getLibPin().getUuid())},
       {"name", obj.getName()},
+      {"signal",
+       toVariant(obj.getComponentSignalInstance().getCompSignal().getUuid())},
       {"net", ns ? toVariant(ns->getUuid()) : QVariant()},
+      {"wired", obj.isUsed()},
       {"position", toVariant(obj.getPosition())},
       {"rotation", toVariant(obj.getRotation())},
   };
 }
 
-static QVariantMap summary(SI_Symbol& obj, RpcObjectRegistry& registry) {
+static QVariantMap details(SI_Symbol& obj) {
   ComponentInstance& cmp = obj.getComponentInstance();
   QPointer<const BI_Device> device = cmp.getPrimaryDevice();
   std::shared_ptr<const Part> part = device
@@ -89,59 +87,42 @@ static QVariantMap summary(SI_Symbol& obj, RpcObjectRegistry& registry) {
       : cmp.getParts(std::nullopt).value(0);
   const QString valueDisplay = AttributeSubstitutor::substitute(
       cmp.getValue(), ProjectAttributeLookup(cmp, device, part));
-
+  QVariantList pins;
+  for (SI_SymbolPin* pin : obj.getPins()) {
+    pins.append(details(*pin));
+  }
   return {
-      {"obj", registry.getHandle(obj)},
       {"uuid", toVariant(obj.getUuid())},
-      {"component", toVariant(obj.getComponentInstance().getUuid())},
+      {"component", toVariant(cmp.getUuid())},
+      {"gate", toVariant(obj.getCompSymbVarItem().getUuid())},
+      {"name", obj.getName()},
+      {"value", valueDisplay},
       {"position", toVariant(obj.getPosition())},
       {"rotation", toVariant(obj.getRotation())},
       {"mirror", obj.getMirrored()},
-      {"name", obj.getName()},
-      {"value", cmp.getValue()},
-      {"value_display", valueDisplay},
+      {"pins", pins},
   };
 }
 
-static QVariantMap details(SI_Symbol& obj, RpcObjectRegistry& registry) {
-  ComponentInstance& cmp = obj.getComponentInstance();
-  const auto attributes = toVariant(
-      cmp.getAttributes(), [](const Attribute& obj) { return toVariant(obj); });
-  const auto pins = toVariant(obj.getPins(), [&](SI_SymbolPin* obj) {
-    return summary(*obj, registry);
-  });
-
-  QVariantMap result = summary(obj, registry);
-  result.insert({
-      {"attributes", attributes},
-      {"pins", pins},
-  });
-  return result;
+static SI_Symbol& getSymbol(Schematic& schematic, const RpcRequest& request) {
+  const Uuid uuid = getArg<Uuid>(request, "uuid");
+  if (SI_Symbol* symbol = schematic.getSymbols().value(uuid)) {
+    return *symbol;
+  }
+  throw RpcInvalidArgs(QString("Symbol '%1' does not exist in the schematic.")
+                           .arg(uuid.toStr()));
 }
 
-/// Parse a `Point` argument, i.e. an array `[<int>, <int>]` in nanometers.
-static Point getPointArg(const RpcRequest& request, const QString& name) {
-  const QVariant value = request.getArg(name);
-  const QVariantList list = value.toList();
-  if ((value.userType() != QMetaType::QVariantList) || (list.count() != 2)) {
-    throw RpcInvalidArgs(
-        QString("Invalid value for argument '%1' (expected array with "
-                "two integers).")
-            .arg(name));
-  }
-  return Point(Length(list.at(0).toLongLong()),
-               Length(list.at(1).toLongLong()));
-}
-
-/// Parse an `Angle` argument, i.e. an `int` in microdegrees.
-static Angle getAngleArg(const RpcRequest& request, const QString& name) {
-  const QVariant value = request.getArg(name);
-  if (value.userType() != QMetaType::LongLong) {
-    throw RpcInvalidArgs(
-        QString("Invalid value for argument '%1' (expected an integer).")
-            .arg(name));
-  }
-  return Angle(static_cast<qint32>(value.toLongLong()));
+/// Add the placement commands (rotation & mirror) of a new symbol.
+static void placeSymbol(UndoStackTransaction& transaction, SI_Symbol& symbol,
+                        const RpcRequest& request) {
+  const Angle rotation =
+      getOptionalArg<Angle>(request, "rotation").value_or(Angle(0));
+  const bool mirror = getOptionalArg<bool>(request, "mirror").value_or(false);
+  auto cmd = std::make_unique<CmdSymbolInstanceEditAll>(symbol);
+  cmd->setRotation(rotation, true);
+  cmd->setMirrored(mirror, true);
+  transaction.append(cmd.release());  // can throw
 }
 
 /*******************************************************************************
@@ -151,162 +132,130 @@ static Angle getAngleArg(const RpcRequest& request, const QString& name) {
 void SymbolInstanceRpc::list(GuiApplication& app, RpcObjectRegistry& registry,
                              RpcRequest& request) {
   Q_UNUSED(app);
-  SchematicEditor& obj = registry.getAs<SchematicEditor>(request.getArg("obj"));
-  const auto symbols =
-      toVariant(obj.getSchematic().getSymbols(),
-                [&](SI_Symbol* obj) { return summary(*obj, registry); });
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  QVariantList symbols;
+  for (SI_Symbol* symbol : editor.getSchematic().getSymbols()) {
+    symbols.append(details(*symbol));
+  }
   request.send({{"symbols", symbols}});
 }
 
 void SymbolInstanceRpc::get(GuiApplication& app, RpcObjectRegistry& registry,
                             RpcRequest& request) {
   Q_UNUSED(app);
-  SI_Symbol& obj = registry.getAs<SI_Symbol>(request.getArg("obj"));
-  if (!obj.isAddedToSchematic()) {
-    throw RpcInvalidHandle();
-  }
-  request.send(details(obj, registry));
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  request.send(details(getSymbol(editor.getSchematic(), request)));
 }
 
 void SymbolInstanceRpc::set(GuiApplication& app, RpcObjectRegistry& registry,
                             RpcRequest& request) {
   Q_UNUSED(app);
-  SI_Symbol& obj = registry.getAs<SI_Symbol>(request.getArg("obj"));
-  if (!obj.isAddedToSchematic()) {
-    throw RpcInvalidHandle();
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  SI_Symbol& symbol = getSymbol(editor.getSchematic(), request);
+  auto cmd = std::make_unique<CmdSymbolInstanceEditAll>(symbol);
+  if (auto v = getOptionalArg<Point>(request, "position")) {
+    cmd->setPosition(*v, false);
   }
-  // TODO: Apply all the (optional) propeperties passed to the method.
-  request.send(details(obj, registry));
+  if (auto v = getOptionalArg<Angle>(request, "rotation")) {
+    cmd->setRotation(*v, false);
+  }
+  if (auto v = getOptionalArg<bool>(request, "mirror")) {
+    cmd->setMirrored(*v, false);
+  }
+  editor.getProjectEditor().getUndoStack().execCmd(cmd.release());  // can throw
+  request.send(details(symbol));
 }
 
 void SymbolInstanceRpc::add(GuiApplication& app, RpcObjectRegistry& registry,
                             RpcRequest& request) {
-  SchematicEditor& obj = registry.getAs<SchematicEditor>(request.getArg("obj"));
-  Schematic& schematic = obj.getSchematic();
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  Schematic& schematic = editor.getSchematic();
   Project& project = schematic.getProject();
-  Workspace& workspace = obj.getProjectEditor().getWorkspace();
-  UndoStack& undoStack = obj.getProjectEditor().getUndoStack();
-  const auto& cache = app.getLibraryElementCache();
+  Workspace& workspace = editor.getProjectEditor().getWorkspace();
 
   const Uuid componentUuid = getArg<Uuid>(request, "component");
   const Uuid symbVarUuid = getArg<Uuid>(request, "representation");
   const Uuid gateUuid = getArg<Uuid>(request, "gate");
   const auto deviceUuid = getOptionalArg<Uuid>(request, "device");
   const auto part = getOptionalArg<QVariantMap>(request, "part");
-  const Point position = getPointArg(request, "position");
-  const Angle rotation = getAngleArg(request, "rotation");
-  const bool mirror = getArg<bool>(request, "mirror");
-  const AttributeList attributes = getArg<AttributeList>(request, "attributes");
+  const auto name = getOptionalArg<QString>(request, "name");
+  const auto value = getOptionalArg<QString>(request, "value");
+  const AttributeList attributes =
+      getOptionalArg<AttributeList>(request, "attributes")
+          .value_or(AttributeList());
+  const Point position = getArg<Point>(request, "position");
 
-  // Resolve the device and build the assembly options from it (if a device
-  // was provided, otherwise a schematic-only component is added).
+  // Build the assembly options from the device (if a device was provided,
+  // otherwise no device is chosen yet).
   std::optional<ComponentAssemblyOptionList> assemblyOptions;
   if (deviceUuid) {
-    auto libDev = cache.get<Device>(*deviceUuid, true);  // can throw
-    PartList parts;
-    if (part) {
-      parts.append(std::make_shared<Part>(
-          SimpleString(part->value("mpn").toString()),
-          SimpleString(part->value("manufacturer").toString()),
-          AttributeList()));
-    }
-    QSet<Uuid> assemblyVariants;
-    if (auto libPkg = cache.get<Package>(libDev->getPackageUuid(), false)) {
-      if (libPkg->getAssemblyType(true) != Package::AssemblyType::None) {
-        assemblyVariants =
-            project.getCircuit().getAssemblyVariants().getUuidSet();
-      }
-    }
-    ComponentAssemblyOptionList options;
-    options.append(std::make_shared<ComponentAssemblyOption>(
-        libDev->getUuid(), libDev->getAttributes(), assemblyVariants, parts));
-    assemblyOptions = options;
+    assemblyOptions =
+        buildAssemblyOptions(app, project, *deviceUuid, part);  // can throw
   }
 
   // Add the component to the circuit and the symbol to the schematic.
-  SI_Symbol* symbol = nullptr;
-  undoStack.beginCmdGroup(tr("Add symbol to schematic"));  // can throw
-  try {
-    auto cmdAddCmp = new CmdAddComponentToCircuit(
-        workspace, project, componentUuid, symbVarUuid, assemblyOptions);
-    undoStack.appendToCmdGroup(cmdAddCmp);  // executes immediately
-    auto cmdAddSym = new CmdAddSymbolToSchematic(
-        workspace, schematic, *cmdAddCmp->getComponentInstance(), gateUuid,
-        position);
-    undoStack.appendToCmdGroup(cmdAddSym);  // executes immediately
-    symbol = cmdAddSym->getSymbolInstance();
+  UndoStackTransaction transaction(editor.getProjectEditor().getUndoStack(),
+                                   tr("Add symbol to schematic"));
+  auto cmdAddCmp = new CmdAddComponentToCircuit(
+      workspace, project, componentUuid, symbVarUuid, assemblyOptions);
+  transaction.append(cmdAddCmp);  // can throw
+  ComponentInstance* cmp = cmdAddCmp->getComponentInstance();
+  if (!cmp) throw RpcInternalError();
+  auto cmdAddSym = new CmdAddSymbolToSchematic(workspace, schematic, *cmp,
+                                               gateUuid, position);
+  transaction.append(cmdAddSym);  // can throw
+  SI_Symbol* symbol = cmdAddSym->getSymbolInstance();
+  if (!symbol) throw RpcInternalError();
+  placeSymbol(transaction, *symbol, request);  // can throw
 
-    auto cmdEditSym = new CmdSymbolInstanceEditAll(*symbol);
-    cmdEditSym->setRotation(rotation, true);
-    cmdEditSym->setMirrored(mirror, true);
-    undoStack.appendToCmdGroup(cmdEditSym);
-
-    auto cmdEditCmp = new CmdComponentInstanceEdit(
-        project.getCircuit(), *cmdAddCmp->getComponentInstance());
-    cmdEditCmp->setAttributes(attributes);
-    undoStack.appendToCmdGroup(cmdEditCmp);
-
-    undoStack.commitCmdGroup();
-  } catch (...) {
-    try {
-      undoStack.abortCmdGroup();
-    } catch (...) {
+  auto cmdEditCmp =
+      std::make_unique<CmdComponentInstanceEdit>(project.getCircuit(), *cmp);
+  if (name) {
+    const auto identifier = parseCircuitIdentifier(*name);
+    if (!identifier) {
+      throw RpcInvalidArgs(QString("Invalid designator: '%1'").arg(*name));
     }
-    throw;
+    cmdEditCmp->setName(*identifier);
   }
+  if (value) {
+    cmdEditCmp->setValue(*value);
+  }
+  cmdEditCmp->setAttributes(attributes);
+  transaction.append(cmdEditCmp.release());  // can throw
+  transaction.commit();  // can throw
 
-  request.send(details(*symbol, registry));
+  request.send(details(*symbol));
 }
 
-void SymbolInstanceRpc::add_gate(GuiApplication&, RpcObjectRegistry& registry,
+void SymbolInstanceRpc::add_gate(GuiApplication& app,
+                                 RpcObjectRegistry& registry,
                                  RpcRequest& request) {
-  SchematicEditor& obj = registry.getAs<SchematicEditor>(request.getArg("obj"));
-  Schematic& schematic = obj.getSchematic();
-  UndoStack& undoStack = obj.getProjectEditor().getUndoStack();
-
-  const Uuid cmpInstanceUuid = getArg<Uuid>(request, "component");
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  Schematic& schematic = editor.getSchematic();
+  ComponentInstance& cmp =
+      getComponentInstanceArg(schematic.getProject(), request, "component");
   const Uuid gateUuid = getArg<Uuid>(request, "gate");
-  const Point position = getPointArg(request, "position");
-  const Angle rotation = getAngleArg(request, "rotation");
-  const bool mirror = getArg<bool>(request, "mirror");
+  const Point position = getArg<Point>(request, "position");
 
-  ComponentInstance* cmpInstance =
-      schematic.getProject().getCircuit().getComponentInstanceByUuid(
-          cmpInstanceUuid);
-  if (!cmpInstance) {
-    throw RpcInvalidArgs(QString("Unknown component instance '%1'.")
-                             .arg(cmpInstanceUuid.toStr()));
-  }
+  UndoStackTransaction transaction(editor.getProjectEditor().getUndoStack(),
+                                   tr("Add symbol to schematic"));
+  auto cmdAddSym =
+      new CmdAddSymbolToSchematic(editor.getProjectEditor().getWorkspace(),
+                                  schematic, cmp, gateUuid, position);
+  transaction.append(cmdAddSym);  // can throw
+  SI_Symbol* symbol = cmdAddSym->getSymbolInstance();
+  if (!symbol) throw RpcInternalError();
+  placeSymbol(transaction, *symbol, request);  // can throw
+  transaction.commit();  // can throw
 
-  SI_Symbol* symbol = nullptr;
-  undoStack.beginCmdGroup(tr("Add symbol to schematic"));  // can throw
-  try {
-    auto cmdAddSym = new CmdAddSymbolToSchematic(
-        obj.getProjectEditor().getWorkspace(), schematic, *cmpInstance,
-        gateUuid, position);
-    undoStack.appendToCmdGroup(cmdAddSym);  // executes immediately
-    symbol = cmdAddSym->getSymbolInstance();
-
-    auto cmdEditSym = new CmdSymbolInstanceEditAll(*symbol);
-    cmdEditSym->setRotation(rotation, true);
-    cmdEditSym->setMirrored(mirror, true);
-    undoStack.appendToCmdGroup(cmdEditSym);
-
-    undoStack.commitCmdGroup();
-  } catch (...) {
-    try {
-      undoStack.abortCmdGroup();
-    } catch (...) {
-    }
-    throw;
-  }
-
-  request.send(details(*symbol, registry));
+  request.send(details(*symbol));
 }
 
 /*******************************************************************************
  *  End of File
  ******************************************************************************/
 
+}  // namespace rpc
 }  // namespace editor
 }  // namespace librepcb

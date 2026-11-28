@@ -103,6 +103,9 @@ public:
   }
   std::shared_ptr<LibraryEditor> getLibrary(const FilePath& libDir) noexcept;
   std::shared_ptr<LibraryEditor> openLibrary(const FilePath& libDir) noexcept;
+  std::shared_ptr<LibraryEditor> openLibraryNonInteractive(
+      const FilePath& libDir,
+      TransactionalFileSystem::RestoreCallback restoreCallback);
   void closeLibrary(const FilePath& libDir) noexcept;
   bool requestClosingAllLibraries() noexcept;
 

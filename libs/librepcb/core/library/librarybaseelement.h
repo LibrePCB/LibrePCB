@@ -106,6 +106,7 @@ public:
   // General Methods
   void duplicateFrom(const LibraryBaseElement& other);
   virtual RuleCheckMessageList runChecks() const;
+  std::unique_ptr<SExpression> serialize() const;
   virtual void save();
   virtual void saveTo(TransactionalDirectory& dest);
   virtual void moveTo(TransactionalDirectory& dest);

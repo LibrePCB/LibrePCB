@@ -17,5 +17,124 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-// TODO: Implement the RPC commands declared in the corresponding
-// generated header.
+/*******************************************************************************
+ *  Includes
+ ******************************************************************************/
+#include "componentinstancerpc.h"
+
+#include "../../guiapplication.h"
+#include "../../project/cmd/cmdcomponentinstanceedit.h"
+#include "../../project/cmd/cmdcomponentinstanceremove.h"
+#include "../../project/cmd/cmdremoveboarditems.h"
+#include "../../project/cmd/cmdremoveselectedschematicitems.h"
+#include "../../project/projecteditor.h"
+#include "../../undostack.h"
+#include "../rpcobjectregistry.h"
+#include "../rpcrequest.h"
+#include "rpcerrors.h"
+#include "rpchelpers.h"
+#include "rpcprojecthelpers.h"
+
+#include <librepcb/core/project/board/board.h>
+#include <librepcb/core/project/board/items/bi_device.h>
+#include <librepcb/core/project/circuit/circuit.h>
+#include <librepcb/core/project/circuit/componentinstance.h>
+#include <librepcb/core/project/project.h>
+#include <librepcb/core/project/schematic/items/si_symbol.h>
+#include <librepcb/core/project/schematic/schematic.h>
+
+#include <QtCore>
+
+/*******************************************************************************
+ *  Namespace
+ ******************************************************************************/
+namespace librepcb {
+namespace editor {
+namespace rpc {
+
+/*******************************************************************************
+ *  Command Handlers
+ ******************************************************************************/
+
+void ComponentInstanceRpc::set(GuiApplication& app, RpcObjectRegistry& registry,
+                               RpcRequest& request) {
+  auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
+  Project& project = editor.getProject();
+  ComponentInstance& cmp = getComponentInstanceArg(project, request, "uuid");
+
+  auto cmd =
+      std::make_unique<CmdComponentInstanceEdit>(project.getCircuit(), cmp);
+  if (auto v = getOptionalArg<QString>(request, "name")) {
+    const auto name = parseCircuitIdentifier(*v);
+    if (!name) {
+      throw RpcInvalidArgs(QString("Invalid designator: '%1'").arg(*v));
+    }
+    cmd->setName(*name);
+  }
+  if (auto v = getOptionalArg<QString>(request, "value")) {
+    cmd->setValue(*v);
+  }
+  if (auto v = getOptionalArg<AttributeList>(request, "attributes")) {
+    cmd->setAttributes(*v);
+  }
+  if (request.getArgs().contains("device")) {
+    if (request.getArg("device").isValid()) {
+      cmd->setAssemblyOptions(buildAssemblyOptions(
+          app, project, getArg<Uuid>(request, "device"),
+          getOptionalArg<QVariantMap>(request, "part")));  // can throw
+    } else {
+      cmd->setAssemblyOptions(ComponentAssemblyOptionList());
+    }
+  }
+  editor.getUndoStack().execCmd(cmd.release());  // can throw
+  request.send();
+}
+
+void ComponentInstanceRpc::remove(GuiApplication& app,
+                                  RpcObjectRegistry& registry,
+                                  RpcRequest& request) {
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
+  Project& project = editor.getProject();
+  ComponentInstance& cmp = getComponentInstanceArg(project, request, "uuid");
+  const Uuid uuid = cmp.getUuid();
+
+  // Collect the symbols per schematic.
+  QHash<Schematic*, CmdRemoveSelectedSchematicItems::Items> items;
+  for (SI_Symbol* symbol : cmp.getSymbols()) {
+    items[&symbol->getSchematic()].symbols.insert(symbol);
+  }
+
+  // Remove the symbols (including attached wires). When removing the last
+  // symbol, the component (including its devices) is removed as well.
+  UndoStackTransaction transaction(editor.getUndoStack(),
+                                   tr("Remove Component"));
+  for (auto it = items.begin(); it != items.end(); ++it) {
+    transaction.append(
+        new CmdRemoveSelectedSchematicItems(*it.key(), it.value()));
+  }
+
+  // If the component had no symbols, remove its devices and itself.
+  if (ComponentInstance* remaining =
+          project.getCircuit().getComponentInstanceByUuid(uuid)) {
+    for (Board* board : project.getBoards()) {
+      if (BI_Device* device = board->getDeviceInstanceByComponentUuid(uuid)) {
+        auto cmd = std::make_unique<CmdRemoveBoardItems>(*board);
+        cmd->removeDeviceInstances({device});
+        transaction.append(cmd.release());  // can throw
+      }
+    }
+    transaction.append(
+        new CmdComponentInstanceRemove(project.getCircuit(), *remaining));
+  }
+  transaction.commit();  // can throw
+  request.send();
+}
+
+/*******************************************************************************
+ *  End of File
+ ******************************************************************************/
+
+}  // namespace rpc
+}  // namespace editor
+}  // namespace librepcb

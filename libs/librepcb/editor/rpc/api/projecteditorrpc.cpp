@@ -40,6 +40,7 @@
 #include <librepcb/core/attribute/attributeunit.h>
 #include <librepcb/core/fileio/filepath.h>
 #include <librepcb/core/project/board/board.h>
+#include <librepcb/core/project/circuit/circuit.h>
 #include <librepcb/core/project/project.h>
 #include <librepcb/core/project/schematic/schematic.h>
 #include <librepcb/core/workspace/workspace.h>
@@ -98,6 +99,7 @@ static QVariantMap details(ProjectEditor& obj, RpcObjectRegistry& registry) {
         return summary(*obj, registry);
       });
   return {
+      {"obj", registry.getHandle(obj)},
       {"uuid", toVariant(project.getUuid())},
       {"name", *project.getName()},
       {"path", toVariant(project.getFilepath())},
@@ -223,6 +225,17 @@ void ProjectEditorRpc::close(GuiApplication& app, RpcObjectRegistry& registry,
     }
   }
   throw RpcInternalError();
+}
+
+void ProjectEditorRpc::get_circuit(GuiApplication& app,
+                                   RpcObjectRegistry& registry,
+                                   RpcRequest& request) {
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
+  std::unique_ptr<SExpression> root =
+      SExpression::createList("librepcb_circuit");
+  editor.getProject().getCircuit().serialize(*root);
+  request.send({{"content", toVariant(*root)}});
 }
 
 /*******************************************************************************

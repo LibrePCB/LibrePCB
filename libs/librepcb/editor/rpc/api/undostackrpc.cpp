@@ -28,6 +28,7 @@
 #include "../rpcobjectregistry.h"
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
+#include "rpclibraryhelpers.h"
 
 /*******************************************************************************
  *  Namespace
@@ -41,8 +42,11 @@ namespace rpc {
  ******************************************************************************/
 
 static UndoStack& getObj(RpcObjectRegistry& registry, RpcRequest& request) {
-  ProjectEditor& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
-  return editor.getUndoStack();
+  const QVariant handle = request.getArg("obj");
+  if (auto editor = registry.tryGetAs<ProjectEditor>(handle)) {
+    return editor->getUndoStack();
+  }
+  return getLibraryElementTab(registry, handle).getUndoStack();
 }
 
 static QVariantMap details(UndoStack& obj) {

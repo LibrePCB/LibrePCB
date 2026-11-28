@@ -425,6 +425,10 @@ bool ComponentTab::requestClose() noexcept {
   }
 }
 
+Component& ComponentTab::getComponent() noexcept {
+  return *mComponent;
+}
+
 /*******************************************************************************
  *  Protected Methods
  ******************************************************************************/
@@ -720,43 +724,47 @@ void ComponentTab::commitUiData() noexcept {
 
 bool ComponentTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mComponent->setMessageApprovals(mComponent->getMessageApprovals() -
-                                    mDisappearedApprovals);
-
-    mComponent->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Component>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mComponent->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mComponent->saveTo(dir);
-    }
-    mComponent->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    mOriginalIsSchematicOnly = mComponent->isSchematicOnly();
-    mOriginalSignalUuids = mComponent->getSignals().getUuidSet();
-    mOriginalSymbolVariants = mComponent->getSymbolVariants();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-
-    if (mWizardMode && (mCurrentPageIndex == 0)) {
-      ++mCurrentPageIndex;
-    }
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
     refreshUiData();
     return false;
   }
+}
+
+void ComponentTab::saveNonInteractive() {
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronosuly.
+  runChecks();
+  mComponent->setMessageApprovals(mComponent->getMessageApprovals() -
+                                  mDisappearedApprovals);
+
+  mComponent->save();
+  if (isPathOutsideLibDir()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Component>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mComponent->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mComponent->saveTo(dir);
+  }
+  mComponent->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  mOriginalIsSchematicOnly = mComponent->isSchematicOnly();
+  mOriginalSignalUuids = mComponent->getSignals().getUuidSet();
+  mOriginalSymbolVariants = mComponent->getSymbolVariants();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
+
+  if (mWizardMode && (mCurrentPageIndex == 0)) {
+    ++mCurrentPageIndex;
+  }
+  refreshUiData();
 }
 
 /*******************************************************************************

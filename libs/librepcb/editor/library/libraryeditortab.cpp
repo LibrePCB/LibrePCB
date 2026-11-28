@@ -95,6 +95,31 @@ LibraryEditorTab::~LibraryEditorTab() noexcept {
 }
 
 /*******************************************************************************
+ *  General Methods
+ ******************************************************************************/
+
+UndoStack& LibraryEditorTab::getUndoStack() noexcept {
+  return *mUndoStack;
+}
+
+std::pair<RuleCheckMessageList, QSet<SExpression>>
+    LibraryEditorTab::runChecksNonInteractive() {
+  auto result = runChecksImpl();  // can throw
+  if (!result) {
+    throw LogicError(__FILE__, __LINE__, "Checks are not available.");
+  }
+  const auto approvals = RuleCheckMessage::getAllApprovals(result->first);
+  mSupportedApprovals |= approvals;
+  mDisappearedApprovals = mSupportedApprovals - approvals;
+  mCheckMessages->setMessages(result->first, result->second);
+  if (!mCheckError.empty()) {
+    mCheckError = slint::SharedString();
+    notifyDerivedUiDataChanged();
+  }
+  return *result;
+}
+
+/*******************************************************************************
  *  Protected Methods
  ******************************************************************************/
 

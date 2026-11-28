@@ -29,6 +29,7 @@
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
 #include "rpchelpers.h"
+#include "rpclibraryhelpers.h"
 
 #include <librepcb/core/project/board/board.h>
 #include <librepcb/core/project/board/drc/boarddesignrulecheck.h>
@@ -77,6 +78,9 @@ static QVariantMap summary(const RuleCheckMessage& msg,
       {"message", msg.getMessage()},
       {"description", msg.getDescription()},
       {"approved", approved.contains(msg.getApproval())},
+      {"locations",
+       toVariant(msg.getLocations(),
+                 [](const Path& p) { return toVariant(p); })},
   };
 }
 
@@ -129,6 +133,11 @@ void RuleCheckRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
             request.send(RpcCommandFailed(result.errors.join("; ")));
           }
         });
+  } else if (auto tab =
+                 tryGetLibraryElementTab(registry, request.getArg("obj"))) {
+    // Library element checks: Synchronous.
+    const auto result = tab->runChecksNonInteractive();  // can throw
+    sendResponse(result.first, result.second);
   } else {
     throw RpcInvalidHandle();
   }
@@ -167,6 +176,16 @@ void RuleCheckRpc::set(GuiApplication& app, RpcObjectRegistry& registry,
     }
     editor->getProjectEditor().setManualModificationsMade();
     request.send(RpcInternalError());
+  } else if (auto tab =
+                 tryGetLibraryElementTab(registry, request.getArg("obj"))) {
+    // Library element checks
+    checkWritable(*tab);
+    for (const auto& handle : handles) {
+      const auto approval = SExpression::parse(handle, FilePath());
+      tab->setMessageApproved(*approval, approved);
+    }
+    tab->runChecksNonInteractive();  // Update the UI (can throw).
+    request.send();
   } else {
     throw RpcInvalidHandle();
   }

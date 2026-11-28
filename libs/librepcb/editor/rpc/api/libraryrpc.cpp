@@ -17,5 +17,129 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-// TODO: Implement the RPC commands declared in the corresponding
-// generated header.
+/*******************************************************************************
+ *  Includes
+ ******************************************************************************/
+#include "libraryrpc.h"
+
+#include "../../guiapplication.h"
+#include "../rpcobjectregistry.h"
+#include "../rpcrequest.h"
+#include "rpcerrors.h"
+#include "rpchelpers.h"
+
+#include <librepcb/core/application.h>
+#include <librepcb/core/fileio/fileutils.h>
+#include <librepcb/core/fileio/transactionaldirectory.h>
+#include <librepcb/core/fileio/transactionalfilesystem.h>
+#include <librepcb/core/library/library.h>
+#include <librepcb/core/workspace/workspace.h>
+#include <librepcb/core/workspace/workspacelibrarydb.h>
+#include <librepcb/core/workspace/workspacesettings.h>
+
+#include <QtCore>
+
+/*******************************************************************************
+ *  Namespace
+ ******************************************************************************/
+namespace librepcb {
+namespace editor {
+namespace rpc {
+
+/*******************************************************************************
+ *  Command Handlers
+ ******************************************************************************/
+
+void LibraryRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
+                        RpcRequest& request) {
+  Q_UNUSED(registry);
+  Workspace& ws = app.getWorkspace();
+  const QString suffix = ".lplib";
+
+  // Parse arguments.
+  const ElementName name = getArg<ElementName>(request, "name");
+  const QString description =
+      getOptionalArg<QString>(request, "description").value_or(QString());
+  const QString author = getOptionalArg<QString>(request, "author")
+                             .value_or(ws.getSettings().userName.get());
+  const Version version = getOptionalArg<Version>(request, "version")
+                              .value_or(Version::fromString("0.1"));
+  const QSet<Uuid> dependencies =
+      getOptionalArg<QSet<Uuid>>(request, "dependencies")
+          .value_or(QSet<Uuid>());
+  QString dirName =
+      getOptionalArg<QString>(request, "directory").value_or(QString());
+  if (dirName.isEmpty()) {
+    dirName =
+        FilePath::cleanFileName(*name,
+                                FilePath::CleanFileNameOption::ReplaceSpaces |
+                                    FilePath::CleanFileNameOption::KeepCase,
+                                50 - suffix.length());
+  }
+  if (!dirName.endsWith(suffix)) {
+    dirName.append(suffix);
+  }
+  const FilePath fp = ws.getLibrariesPath().getPathTo("local/" % dirName);
+  if ((dirName == suffix) || (!fp.isValid()) ||
+      (fp.getParentDir() != ws.getLibrariesPath().getPathTo("local"))) {
+    throw RpcInvalidArgs(
+        QString("Invalid library directory name: '%1'").arg(dirName));
+  }
+  if (fp.isExistingDir() || fp.isExistingFile()) {
+    throw RpcInvalidArgs(
+        QString("The library directory exists already: '%1'").arg(dirName));
+  }
+
+  // Create the library (same as CreateLibraryTab does).
+  std::shared_ptr<TransactionalFileSystem> fs =
+      TransactionalFileSystem::openRW(fp);
+  TransactionalDirectory dir(fs);
+  Library lib(Uuid::createRandom(), version, author.trimmed(),
+              QDateTime::currentDateTime(), name, description.trimmed(),
+              QString(""));  // can throw
+  lib.setDependencies(dependencies);
+  try {
+    lib.setIcon(FileUtils::readFile(
+        Application::getResourcesDir().getPathTo("library/default_image.png")));
+  } catch (const Exception& e) {
+    qCritical() << "Could not open the library image:" << e.getMsg();
+  }
+  lib.moveTo(dir);  // can throw
+  auto copyFile =
+      [fs](const QString& src, const QString& dst,
+           const QList<std::pair<QByteArray, QByteArray>>& substitutions = {}) {
+        const FilePath srcFp = Application::getResourcesDir().getPathTo(src);
+        try {
+          QByteArray content = FileUtils::readFile(srcFp);  // can throw
+          for (const auto& pair : substitutions) {
+            content.replace(pair.first, pair.second);
+          }
+          fs->write(dst, content);  // can throw
+        } catch (const Exception& e) {
+          qCritical().nospace().noquote()
+              << "Failed to copy file '" << srcFp.toNative()
+              << "': " << e.getMsg();
+        }
+      };
+  copyFile("library/readme_template", "README.md",
+           {
+               {"{LIBRARY_NAME}", name->toUtf8()},
+               {"{LICENSE_TEXT}", "No license set."},
+           });
+  copyFile("library/gitignore_template", ".gitignore");
+  copyFile("library/gitattributes_template", ".gitattributes");
+  fs->save();  // can throw
+
+  // Force rescan to index the new library.
+  ws.getLibraryDb().startLibraryRescan();
+
+  request.send({{"path", fp.toRelative(ws.getLibrariesPath())}});
+}
+
+/*******************************************************************************
+ *  End of File
+ ******************************************************************************/
+
+}  // namespace rpc
+}  // namespace editor
+}  // namespace librepcb

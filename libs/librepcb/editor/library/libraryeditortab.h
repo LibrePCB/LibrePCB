@@ -66,6 +66,16 @@ public:
   // General Methods
   virtual FilePath getDirectoryPath() const noexcept = 0;
 
+  // Non-Interactive Access (e.g. for the RPC interface)
+  LibraryEditor& getEditor() noexcept { return mEditor; }
+  UndoStack& getUndoStack() noexcept;
+  bool isNewElement() const noexcept { return isPathOutsideLibDir(); }
+  bool isDirty() const noexcept { return hasUnsavedChanges(); }
+  std::pair<RuleCheckMessageList, QSet<SExpression>> runChecksNonInteractive();
+  void setMessageApproved(const SExpression& approval, bool approved) noexcept {
+    messageApprovalChanged(approval, approved);
+  }
+
   // Operator Overloadings
   LibraryEditorTab& operator=(const LibraryEditorTab& rhs) = delete;
 

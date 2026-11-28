@@ -83,6 +83,10 @@ public:
                            int scene) noexcept override;
   bool requestClose() noexcept override;
 
+  // Non-Interactive Access (e.g. for the RPC interface)
+  Component& getComponent() noexcept;
+  void saveNonInteractive();
+
   // Operator Overloadings
   ComponentTab& operator=(const ComponentTab& rhs) = delete;
 

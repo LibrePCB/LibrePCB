@@ -153,6 +153,7 @@ public:
   // General Methods
   void addToProject();
   void removeFromProject();
+  std::unique_ptr<SExpression> serialize() const;
   void save();
   void updateAllLabelAnchors() noexcept;
 

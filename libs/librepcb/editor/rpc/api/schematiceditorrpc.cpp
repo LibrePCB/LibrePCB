@@ -22,28 +22,40 @@
  ******************************************************************************/
 #include "schematiceditorrpc.h"
 
-#include "../../guiapplication.h"
-#include "../../project/board/boardeditor.h"
-#include "../../project/cmd/cmdprojectedit.h"
-#include "../../project/newprojectwizard/newprojectwizard.h"
+#include "../../project/cmd/cmdcompsiginstsetnetsignal.h"
+#include "../../project/cmd/cmdremoveselectedschematicitems.h"
+#include "../../project/cmd/cmdschematicadd.h"
+#include "../../project/cmd/cmdschematicnetsegmentadd.h"
+#include "../../project/cmd/cmdschematicpolygonadd.h"
+#include "../../project/cmd/cmdschematicpolygonremove.h"
+#include "../../project/cmd/cmdschematicremove.h"
+#include "../../project/cmd/cmdschematictextadd.h"
+#include "../../project/cmd/cmdschematictextremove.h"
 #include "../../project/projecteditor.h"
 #include "../../project/schematic/schematiceditor.h"
 #include "../../undostack.h"
 #include "../rpcobjectregistry.h"
 #include "../rpcrequest.h"
+#include "rpcedithelpers.h"
 #include "rpcerrors.h"
 #include "rpchelpers.h"
-#include "rpctypes.h"
 
-#include <librepcb/core/attribute/attribute.h>
-#include <librepcb/core/attribute/attributetype.h>
-#include <librepcb/core/attribute/attributeunit.h>
-#include <librepcb/core/fileio/filepath.h>
-#include <librepcb/core/project/board/board.h>
+#include <librepcb/core/geometry/polygon.h>
+#include <librepcb/core/geometry/text.h>
+#include <librepcb/core/project/circuit/componentsignalinstance.h>
 #include <librepcb/core/project/project.h>
+#include <librepcb/core/project/projectloader.h>
+#include <librepcb/core/project/schematic/items/si_netlabel.h>
+#include <librepcb/core/project/schematic/items/si_netline.h>
+#include <librepcb/core/project/schematic/items/si_netpoint.h>
+#include <librepcb/core/project/schematic/items/si_netsegment.h>
+#include <librepcb/core/project/schematic/items/si_polygon.h>
+#include <librepcb/core/project/schematic/items/si_symbol.h>
+#include <librepcb/core/project/schematic/items/si_symbolpin.h>
+#include <librepcb/core/project/schematic/items/si_text.h>
 #include <librepcb/core/project/schematic/schematic.h>
-#include <librepcb/core/workspace/workspace.h>
-#include <librepcb/core/workspace/workspacesettings.h>
+
+#include <QtCore>
 
 /*******************************************************************************
  *  Namespace
@@ -56,7 +68,107 @@ namespace rpc {
  *  Helper Functions
  ******************************************************************************/
 
-// TODO
+static QVariantMap summary(SchematicEditor& obj, RpcObjectRegistry& registry) {
+  Schematic& schematic = obj.getSchematic();
+  return {
+      {"obj", registry.getHandle(obj)},
+      {"uuid", toVariant(schematic.getUuid())},
+      {"name", *schematic.getName()},
+  };
+}
+
+/// Add a net segment, connecting all unconnected pins to its net.
+static void addNetSegment(UndoStackTransaction& transaction,
+                          Schematic& schematic, const SExpression& node) {
+  if (schematic.getNetSegments().contains(getSExprUuid(node))) {
+    throw RpcInvalidArgs(QString("The net segment '%1' exists already.")
+                             .arg(getSExprUuid(node).toStr()));
+  }
+  SI_NetSegment* segment =
+      ProjectLoader::createSchematicNetSegment(schematic, node);  // can throw
+  QSet<ComponentSignalInstance*> signalsToConnect;
+  for (SI_NetLine* netline : segment->getNetLines()) {
+    for (SI_NetLineAnchor* anchor : {&netline->getP1(), &netline->getP2()}) {
+      if (SI_SymbolPin* pin = dynamic_cast<SI_SymbolPin*>(anchor)) {
+        if (!pin->getCompSigInstNetSignal()) {
+          signalsToConnect.insert(&pin->getComponentSignalInstance());
+        }
+      }
+    }
+  }
+  for (ComponentSignalInstance* sig : signalsToConnect) {
+    transaction.append(new CmdCompSigInstSetNetSignal(
+        *sig, &segment->getNetSignal()));  // can throw
+  }
+  // Note: Pins connected to another net are rejected by the core.
+  transaction.append(new CmdSchematicNetSegmentAdd(*segment));  // can throw
+}
+
+static void addPolygon(UndoStackTransaction& transaction, Schematic& schematic,
+                       const SExpression& node) {
+  const Polygon polygon(node);  // can throw
+  if (schematic.getPolygons().contains(polygon.getUuid())) {
+    throw RpcInvalidArgs(QString("The polygon '%1' exists already.")
+                             .arg(polygon.getUuid().toStr()));
+  }
+  transaction.append(new CmdSchematicPolygonAdd(
+      *new SI_Polygon(schematic, polygon)));  // can throw
+}
+
+static void addText(UndoStackTransaction& transaction, Schematic& schematic,
+                    const SExpression& node) {
+  const Text text(node);  // can throw
+  if (schematic.getTexts().contains(text.getUuid())) {
+    throw RpcInvalidArgs(
+        QString("The text '%1' exists already.").arg(text.getUuid().toStr()));
+  }
+  transaction.append(
+      new CmdSchematicTextAdd(*new SI_Text(schematic, text)));  // can throw
+}
+
+/// Find an item to remove and add it to the items.
+static bool addItemToRemove(Schematic& schematic, const Uuid& uuid,
+                            CmdRemoveSelectedSchematicItems::Items& items) {
+  if (SI_Symbol* symbol = schematic.getSymbols().value(uuid)) {
+    items.symbols.insert(symbol);
+    return true;
+  }
+  if (SI_Polygon* polygon = schematic.getPolygons().value(uuid)) {
+    items.polygons.insert(polygon);
+    return true;
+  }
+  if (SI_Text* text = schematic.getTexts().value(uuid)) {
+    items.texts.insert(text);
+    return true;
+  }
+  if (SI_NetSegment* segment = schematic.getNetSegments().value(uuid)) {
+    for (SI_NetPoint* obj : segment->getNetPoints()) {
+      items.netpoints.insert(obj);
+    }
+    for (SI_NetLine* obj : segment->getNetLines()) {
+      items.netlines.insert(obj);
+    }
+    for (SI_NetLabel* obj : segment->getNetLabels()) {
+      items.netlabels.insert(obj);
+    }
+    return true;
+  }
+  for (SI_NetSegment* segment : schematic.getNetSegments()) {
+    if (SI_NetPoint* obj = segment->getNetPoints().value(uuid)) {
+      items.netpoints.insert(obj);
+      return true;
+    }
+    if (SI_NetLine* obj = segment->getNetLines().value(uuid)) {
+      items.netlines.insert(obj);
+      return true;
+    }
+    if (SI_NetLabel* obj = segment->getNetLabels().value(uuid)) {
+      items.netlabels.insert(obj);
+      return true;
+    }
+  }
+  return false;
+}
 
 /*******************************************************************************
  *  Command Handlers
@@ -65,52 +177,105 @@ namespace rpc {
 void SchematicEditorRpc::create(GuiApplication& app,
                                 RpcObjectRegistry& registry,
                                 RpcRequest& request) {
-  auto& obj = registry.getAs<ProjectEditor>(request.getArg("obj"));
-  // TODO: Add new schematic to project. If called without args, use default
-  // dirname and name.
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
+  Project& project = editor.getProject();
+  const ElementName name = getArg<ElementName>(request, "name");
+
+  // Same as ProjectEditor::execNewSheetDialog().
+  const QString dirName = FilePath::cleanFileName(
+      *name, FilePath::ReplaceSpaces | FilePath::ToLowerCase);
+  if (dirName.isEmpty()) {
+    throw RpcInvalidArgs(QString("Invalid name: '%1'").arg(*name));
+  }
+  const int index = project.getSchematics().count();
+  editor.getUndoStack().execCmd(
+      new CmdSchematicAdd(project, dirName, name));  // can throw
+  auto schematicEditor = editor.getSchematics().value(index);
+  if (!schematicEditor) throw RpcInternalError();
+  request.send(summary(*schematicEditor, registry));
 }
 
 void SchematicEditorRpc::get(GuiApplication& app, RpcObjectRegistry& registry,
                              RpcRequest& request) {
   Q_UNUSED(app);
-  auto& obj = registry.getAs<SchematicEditor>(request.getArg("obj"));
-  // TODO
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  QVariantMap result = summary(editor, registry);
+  result.insert("content", toVariant(editor.getSchematic().serialize()));
+  request.send(result);
 }
-
-/*void SchematicEditorRpc::set(GuiApplication& app, RpcObjectRegistry& registry,
-                           RpcRequest& request) {
-  Q_UNUSED(app);
-  auto& obj = registry.getAs<SchematicEditor>(request.getArg("obj"));
-  // TODO: Apply properties using the scheme below.
-  auto cmd = std::make_unique<CmdProjectEdit>(editor.getProject());
-  if (auto v = getOptionalArg<ElementName>(request, "name")) {
-    cmd->setName(*v);
-  }
-  if (auto v = getOptionalArg<QString>(request, "author")) {
-    cmd->setAuthor(*v);
-  }
-  if (auto v = getOptionalArg<FileProofName>(request, "version")) {
-    cmd->setVersion(*v);
-  }
-  if (auto v = getOptionalArg<AttributeList>(request, "attributes")) {
-    cmd->setAttributes(*v);
-  }
-  if (auto v = getOptionalArg<QStringList>(request, "locale_order")) {
-    cmd->setLocaleOrder(*v);  // TODO: Some more validation?
-  }
-  if (auto v = getOptionalArg<QStringList>(request, "norm_order")) {
-    cmd->setNormOrder(*v);  // TODO: Some more validation?
-  }
-  editor.getUndoStack().execCmd(cmd.release());
-  request.send(details(editor, registry));
-}*/
 
 void SchematicEditorRpc::remove(GuiApplication& app,
                                 RpcObjectRegistry& registry,
                                 RpcRequest& request) {
-  auto& obj = registry.getAs<SchematicEditor>(request.getArg("obj"));
-  // TODO: remove schematic from project.
-  throw RpcInternalError();
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  ProjectEditor& prjEditor = editor.getProjectEditor();
+  prjEditor.getUndoStack().execCmd(new CmdSchematicRemove(
+      prjEditor.getProject(), editor.getSchematic()));  // can throw
+  request.send();
+}
+
+void SchematicEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
+                              RpcRequest& request) {
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  Schematic& schematic = editor.getSchematic();
+  const EditArgs args = getEditArgs(request);
+  if (args.isEmpty()) {
+    request.send();
+    return;
+  }
+
+  UndoStackTransaction transaction(editor.getProjectEditor().getUndoStack(),
+                                   tr("Edit Schematic"));
+  CmdRemoveSelectedSchematicItems::Items itemsToRemove;
+  applyEditArgs(
+      args,
+      [&](const SExpression& node) {
+        const QString& type = node.getName();
+        if (type == "netsegment") {
+          addNetSegment(transaction, schematic, node);
+        } else if (type == "polygon") {
+          addPolygon(transaction, schematic, node);
+        } else if (type == "text") {
+          addText(transaction, schematic, node);
+        } else {
+          throwUnsupportedItem(node);
+        }
+      },
+      [&](const SExpression& node) {
+        const QString& type = node.getName();
+        const Uuid uuid = getSExprUuid(node);
+        if (type == "polygon") {
+          if (SI_Polygon* obj = schematic.getPolygons().value(uuid)) {
+            transaction.append(new CmdSchematicPolygonRemove(*obj));
+            addPolygon(transaction, schematic, node);
+            return true;
+          }
+          return false;
+        } else if (type == "text") {
+          if (SI_Text* obj = schematic.getTexts().value(uuid)) {
+            transaction.append(new CmdSchematicTextRemove(*obj));
+            addText(transaction, schematic, node);
+            return true;
+          }
+          return false;
+        } else {
+          throwUnsupportedItem(node);
+        }
+      },
+      [&](const Uuid& uuid) {
+        return addItemToRemove(schematic, uuid, itemsToRemove);
+      });
+  // Removing is done at the end in a single command, after all additions
+  // (so pins connected by new net segments are not disconnected).
+  if (!args.remove.isEmpty()) {
+    transaction.append(
+        new CmdRemoveSelectedSchematicItems(schematic, itemsToRemove));
+  }
+  transaction.commit();  // can throw
+  request.send();
 }
 
 /*******************************************************************************

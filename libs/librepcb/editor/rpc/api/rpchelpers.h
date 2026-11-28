@@ -40,15 +40,22 @@
 #include <librepcb/core/library/pkg/footprintpad.h>
 #include <librepcb/core/library/resource.h>
 #include <librepcb/core/library/sym/symbolpin.h>
+#include <librepcb/core/serialization/sexpression.h>
+#include <librepcb/core/types/angle.h>
 #include <librepcb/core/types/elementname.h>
 #include <librepcb/core/types/fileproofname.h>
+#include <librepcb/core/types/length.h>
+#include <librepcb/core/types/point.h>
 #include <librepcb/core/types/uuid.h>
+#include <librepcb/core/types/version.h>
 #include <type_traits>
 
 #include <QtCore>
 
+#include <limits>
 #include <optional>
 #include <slint.h>
+#include <vector>
 
 /*******************************************************************************
  *  Namespace / Forward Declarations
@@ -318,6 +325,34 @@ inline QVariant toVariant(const Zone& obj) noexcept {
   });
 }
 
+/// Convert an S-expression into the protocol's `SExpr` representation: A
+/// list node becomes an array with the name as first item, followed by its
+/// children. Tokens and strings both become strings, line breaks are dropped.
+inline QVariant toVariant(const SExpression& node) {
+  if (node.isList()) {
+    QVariantList list{node.getName()};
+    for (const SExpression* child :
+         node.getChildren(SExpression::Type::List | SExpression::Type::Token |
+                          SExpression::Type::String)) {
+      list.append(toVariant(*child));
+    }
+    return list;
+  } else {
+    return node.getValue();
+  }
+}
+
+inline QVariant toVariant(const std::unique_ptr<SExpression>& node) {
+  return node ? toVariant(*node) : QVariant();
+}
+
+/// Convert any enum of the specification into its wire string.
+template <typename T>
+  requires std::is_enum_v<T>
+inline QVariant toVariant(T value) noexcept {
+  return RpcEnumTraits<T>::mapToString().value(value);
+}
+
 template <typename T, typename F>
 inline QVariantList modelToVariant(const slint::Model<T>& model,
                                    F convertItem) {
@@ -424,6 +459,61 @@ struct RpcArgTraits<Uuid> {
   static std::optional<Uuid> tryFromVariant(const QVariant& v) noexcept {
     if (v.userType() == QMetaType::QString) {
       return Uuid::tryFromString(v.toString());
+    }
+    return std::nullopt;
+  }
+};
+
+template <>
+struct RpcArgTraits<Version> {
+  static constexpr const char* NAME = "version";
+  static std::optional<Version> tryFromVariant(const QVariant& v) noexcept {
+    if (v.userType() == QMetaType::QString) {
+      return Version::tryFromString(v.toString());
+    }
+    return std::nullopt;
+  }
+};
+
+/// A length in nanometers.
+template <>
+struct RpcArgTraits<Length> {
+  static constexpr const char* NAME = "Length";
+  static std::optional<Length> tryFromVariant(const QVariant& v) noexcept {
+    if (v.userType() == QMetaType::LongLong) return Length(v.toLongLong());
+    return std::nullopt;
+  }
+};
+
+/// An angle in microdegrees.
+template <>
+struct RpcArgTraits<Angle> {
+  static constexpr const char* NAME = "Angle";
+  static std::optional<Angle> tryFromVariant(const QVariant& v) noexcept {
+    if (v.userType() == QMetaType::LongLong) {
+      const qint64 value = v.toLongLong();
+      if ((value >= std::numeric_limits<qint32>::min()) &&
+          (value <= std::numeric_limits<qint32>::max())) {
+        return Angle(static_cast<qint32>(value));
+      }
+    }
+    return std::nullopt;
+  }
+};
+
+/// A point as array `[<x>, <y>]` in nanometers.
+template <>
+struct RpcArgTraits<Point> {
+  static constexpr const char* NAME = "Point";
+  static std::optional<Point> tryFromVariant(const QVariant& v) noexcept {
+    if (v.userType() == QMetaType::QVariantList) {
+      const QVariantList list = v.toList();
+      if ((list.count() == 2) &&
+          (list.at(0).userType() == QMetaType::LongLong) &&
+          (list.at(1).userType() == QMetaType::LongLong)) {
+        return Point(Length(list.at(0).toLongLong()),
+                     Length(list.at(1).toLongLong()));
+      }
     }
     return std::nullopt;
   }
@@ -569,6 +659,76 @@ T getArg(const RpcRequest& request, const QString& argName) {
   }
   throw RpcInvalidArgs(QString("Missing value for argument '%1' (expected %2).")
                            .arg(argName, RpcArgTraits<T>::NAME));
+}
+
+/// Maximum nesting depth of `SExpr` arguments (to avoid stack exhaustion).
+static constexpr int MAX_SEXPR_DEPTH = 64;
+
+/// Convert the protocol's `SExpr` representation into an S-expression (see
+/// toVariant(const SExpression&)). Throws InvalidArgs on invalid values.
+inline std::unique_ptr<SExpression> parseSExpr(const QVariant& value,
+                                               const QString& argName,
+                                               int depth = 0) {
+  if (depth > MAX_SEXPR_DEPTH) {
+    throw RpcInvalidArgs(
+        QString("S-expression of argument '%1' is nested too deep.")
+            .arg(argName));
+  }
+  if (value.userType() == QMetaType::QString) {
+    return SExpression::createString(value.toString());
+  }
+  if (value.userType() == QMetaType::QVariantList) {
+    const QVariantList list = value.toList();
+    if ((!list.isEmpty()) && (list.first().userType() == QMetaType::QString) &&
+        (!list.first().toString().isEmpty())) {
+      std::unique_ptr<SExpression> node =
+          SExpression::createList(list.first().toString());
+      for (int i = 1; i < list.count(); ++i) {
+        node->appendChild(parseSExpr(list.at(i), argName, depth + 1));
+      }
+      return node;
+    }
+  }
+  throw RpcInvalidArgs(
+      QString("Invalid S-expression in argument '%1' (expected an array with "
+              "a name as first item, followed by arrays or strings).")
+          .arg(argName));
+}
+
+/// Read an optional `SExpr` argument.
+inline std::unique_ptr<SExpression> getOptionalSExprArg(
+    const RpcRequest& request, const QString& argName) {
+  const auto& args = request.getArgs();
+  const auto it = args.constFind(argName);
+  if (it == args.constEnd()) {
+    return nullptr;
+  }
+  return parseSExpr(*it, argName);
+}
+
+/// Read an optional array of `SExpr` (empty if not provided).
+inline std::vector<std::unique_ptr<SExpression>> getSExprListArg(
+    const RpcRequest& request, const QString& argName) {
+  std::vector<std::unique_ptr<SExpression>> result;
+  const auto& args = request.getArgs();
+  const auto it = args.constFind(argName);
+  if (it == args.constEnd()) {
+    return result;
+  }
+  if (it->userType() != QMetaType::QVariantList) {
+    throw RpcInvalidArgs(
+        QString("Invalid value for argument '%1' (expected array).")
+            .arg(argName));
+  }
+  for (const QVariant& item : it->toList()) {
+    result.push_back(parseSExpr(item, argName));
+  }
+  return result;
+}
+
+/// Get the UUID of an S-expression item (its first child).
+inline Uuid getSExprUuid(const SExpression& node) {
+  return deserialize<Uuid>(node.getChild("@0"));  // can throw
 }
 
 inline FilePath parseFilePath(const QString& path, const FilePath& base) {

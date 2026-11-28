@@ -662,6 +662,10 @@ bool DeviceTab::requestClose() noexcept {
   }
 }
 
+Device& DeviceTab::getDevice() noexcept {
+  return *mDevice;
+}
+
 /*******************************************************************************
  *  IF_GraphicsViewEventHandler Methods
  ******************************************************************************/
@@ -977,39 +981,43 @@ void DeviceTab::commitUiData() noexcept {
 
 bool DeviceTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mDevice->setMessageApprovals(mDevice->getMessageApprovals() -
-                                 mDisappearedApprovals);
-
-    mDevice->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Device>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mDevice->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mDevice->saveTo(dir);
-    }
-    mDevice->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    mOriginalComponentUuid = mDevice->getComponentUuid();
-    mOriginalPackageUuid = mDevice->getPackageUuid();
-    mOriginalPadSignalMap = mDevice->getPadSignalMap();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
     refreshUiData();
     return false;
   }
+}
+
+void DeviceTab::saveNonInteractive() {
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronosuly.
+  runChecks();
+  mDevice->setMessageApprovals(mDevice->getMessageApprovals() -
+                               mDisappearedApprovals);
+
+  mDevice->save();
+  if (isPathOutsideLibDir()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Device>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mDevice->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mDevice->saveTo(dir);
+  }
+  mDevice->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  mOriginalComponentUuid = mDevice->getComponentUuid();
+  mOriginalPackageUuid = mDevice->getPackageUuid();
+  mOriginalPadSignalMap = mDevice->getPadSignalMap();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
+  refreshUiData();
 }
 
 void DeviceTab::selectComponent() noexcept {
