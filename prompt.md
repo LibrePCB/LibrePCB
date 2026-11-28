@@ -34,8 +34,8 @@ projects, schematics, boards and production output files. Completeness
 yardstick: the agent must be able to handle a prompt like *"Build me a PCB
 which measures temperature and sends data over WiFi and generate all production
 data from it."* It must also be possible to ask the agent for help with a
-single library element, e.g. *"Help me design this symbol"* while the symbol is
-open in the editor.
+single library element, e.g. *"Help me design this package"* while the package
+is open in the editor.
 
 **What "minimal" means here:** it is about complexity, NOT about the number of
 methods. Many trivial methods (getters/setters, plain data access) are better
@@ -124,6 +124,10 @@ How that implementation differs from what we need:
   `schematic_disconnect`) needs a refactoring: the API needs a way to draw new
   wires (all at once for a net segment) and a way to atomically *replace* a net
   segment, because removing individual wires would disconnect traces from pads.
+- The schematic tools mostly add just stub wires ans a net label to each symbol
+  pin, instead of routing proper wires from one part to another. The new
+  API should not enforce/promote these stubs, but allow drawing any kind of
+  many-to-many-pins wire like humans usually do.
 - Removal of objects: boards have `board_remove_items`, but there is no removal
   for schematics, and none for library element objects. Removal is required
   everywhere.
@@ -158,7 +162,11 @@ where are the pads, which nets exist, what does this library element contain,
 ...). Prefer a few generic, trivial read methods that return plain data over
 specialized query methods. Filtering, searching and computation belong in the
 bridge, so make sure the returned data is rich enough for that (e.g.
-geometry of pads/traces/outlines for `board_query`-like logic).
+geometry of pads/traces/outlines for `board_query`-like logic). The existing
+`WorkspaceDb/query_sql` method is a good example for a simple RPC API to
+provide generic, multi-purpose access to the workspace library database.
+For now, it is good enough to have the raw SQL statements in the RPC<->MCP
+bridge.
 
 ## Existing API
 
@@ -195,5 +203,5 @@ dedicated branch), then deliver the summary below.
 5. A short walkthrough of the temperature/WiFi scenario as a sequence of RPC
    calls (including reads and library element creation), proving that the API
    is complete.
-6. A short walkthrough of the "help me design this symbol in the open editor"
+6. A short walkthrough of the "help me design this package in the open editor"
    scenario.
