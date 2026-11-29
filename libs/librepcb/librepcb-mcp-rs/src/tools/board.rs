@@ -164,6 +164,27 @@ pub fn register(tools: &mut Vec<Tool>) {
     read_only: true,
     handler: status,
   });
+  tools.push(Tool {
+    name: "board_order",
+    description: "Order the PCB: checks the design (saved project, ERC and full DRC \
+      without unapproved errors/warnings), then uploads the project (this board only) to \
+      the order service configured in LibrePCB and opens the web browser, where the user \
+      continues the order (manufacturer, options, payment; nothing is ordered or paid \
+      before). Only call it when the user asks to order. When a design is finished \
+      (DRC clean, output generated), ask the user whether to order the PCB now. \
+      Uploads the design to an external server.",
+    schema: obj(
+      vec![
+        ("project", project_sel()),
+        ("board", board_sel()),
+        ("ignore_warnings", b("Order despite unapproved ERC/DRC warnings (errors always block), default false. Only if the user agrees")),
+        ("open_browser", b("Open the order page in the web browser, default true")),
+      ],
+      &[],
+    ),
+    read_only: false,
+    handler: order,
+  });
 }
 
 /// Map a user-facing copper layer name to the file format name.
@@ -1868,4 +1889,73 @@ fn status(ctx: &Ctx, args: &J) -> R<Out> {
     );
   }
   Ok(Out::Json(result))
+}
+
+/// The unapproved errors (and warnings) of a rule check, as messages.
+fn blocking_messages(r: &J, what: &str, warnings: bool) -> Vec<String> {
+  r["messages"]
+    .as_array()
+    .into_iter()
+    .flatten()
+    .filter(|m| m["approved"] != json!(true))
+    .filter(|m| {
+      m["severity"] == json!("error")
+        || (warnings && m["severity"] == json!("warning"))
+    })
+    .map(|m| {
+      format!(
+        "{what} {}: {}",
+        m["severity"].as_str().unwrap_or(""),
+        m["message"].as_str().unwrap_or("")
+      )
+    })
+    .collect()
+}
+
+/// The `board_order` tool.
+fn order(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  if prj.boards().len() > 1 && args.get("board").is_none() {
+    bail!(
+      "The project has several boards: pass 'board' (ask the user which one)."
+    );
+  }
+  let board = prj.board(args)?;
+  if prj.details["dirty"] == json!(true) {
+    bail!(
+      "The project has unsaved changes, but the saved state is uploaded: \
+       project_save first."
+    );
+  }
+  let warnings = !opt_bool(args, "ignore_warnings")?.unwrap_or(false);
+  let erc = ctx.rpc("RuleCheck/run", json!({"obj": prj.obj}))?;
+  let drc = ctx.rpc("RuleCheck/run", json!({"obj": board["obj"]}))?;
+  let mut issues = blocking_messages(&erc, "ERC", warnings);
+  issues.extend(blocking_messages(&drc, "DRC", warnings));
+  if !issues.is_empty() {
+    let n = issues.len();
+    issues.truncate(10);
+    bail!(
+      "Not ordered, the design has {n} unapproved issue(s): {}{} Fix them \
+       (run_checks 'erc'/'drc' for details). Warnings which are acceptable \
+       can be ignored with 'ignore_warnings' if the user agrees.",
+      issues.join("; "),
+      if n > 10 { "; ..." } else { "." }
+    );
+  }
+  let open_browser = opt_bool(args, "open_browser")?.unwrap_or(true);
+  let r = ctx.rpc(
+    "BoardEditor/order",
+    json!({"obj": board["obj"], "open_browser": open_browser}),
+  )?;
+  let note = if open_browser {
+    "Uploaded. The order page was opened in the web browser: the user \
+     continues there (manufacturer, options, payment). Nothing is ordered yet."
+  } else {
+    "Uploaded. Give the user the URL to continue the order in the web \
+     browser (manufacturer, options, payment). Nothing is ordered yet."
+  };
+  Ok(Out::Json(json!({
+    "board": board["name"], "url": r["redirect_url"], "note": note,
+  })))
 }

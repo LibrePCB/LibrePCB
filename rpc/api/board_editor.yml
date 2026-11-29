@@ -119,6 +119,12 @@ methods:
       - name: name
         type: string
         description: The board name, e.g. "default".
+      - name: show
+        type: bool
+        default: true
+        description: >-
+          Open the new board in a tab of the current window and switch to it
+          (like the "New Board" action does), so the user can watch it.
     result: BoardEditorSummary
 
   - name: get
@@ -262,3 +268,43 @@ methods:
     params:
       - name: obj
     result: []
+
+  - name: show
+    description: >-
+      Show the board to the user: open it in a tab of the current window (if
+      not open yet) and switch to that tab. Useful to let the user watch the
+      modifications done through the API live.
+    params:
+      - name: obj
+      - name: view_3d
+        type: bool
+        default: false
+        description: Show the 3D view instead of the 2D view.
+    result: []
+
+  - name: order
+    description: >-
+      Order the PCB, like the "Order" panel of the application does: The
+      project is saved (only with a stable file format), exported as a
+      `*.lppz` file (without the output directory, logs, user settings and
+      other boards) and uploaded to the API server configured in the
+      workspace settings. The order process is then continued in the web
+      browser, at the returned URL. No rule checks are run, the client is
+      responsible to check the project before ordering. The request is
+      pending until the upload succeeded or failed (with progress
+      notifications), the error message of a failure is returned in the
+      error detail.
+    params:
+      - name: obj
+      - name: open_browser
+        type: bool
+        default: true
+        description: >-
+          Open the returned URL in the web browser after a successful
+          upload.
+    result:
+      - name: redirect_url
+        type: string
+        description: >-
+          The URL where the order process is continued in the web browser
+          (e.g. to choose the manufacturer and the options).

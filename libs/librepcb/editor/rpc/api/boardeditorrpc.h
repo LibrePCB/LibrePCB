@@ -143,6 +143,29 @@ public:
    */
   static void rebuild_planes(GuiApplication& app, RpcObjectRegistry& registry,
                              RpcRequest& request);
+
+  /**
+   * @brief Show the board to the user: open it in a tab of the current window
+   *        (if not open yet) and switch to that tab. Useful to let the user
+   *        watch the modifications done through the API live.
+   */
+  static void show(GuiApplication& app, RpcObjectRegistry& registry,
+                   RpcRequest& request);
+
+  /**
+   * @brief Order the PCB, like the "Order" panel of the application does: The
+   *        project is saved (only with a stable file format), exported as a
+   *        `*.lppz` file (without the output directory, logs, user settings
+   *        and other boards) and uploaded to the API server configured in the
+   *        workspace settings. The order process is then continued in the web
+   *        browser, at the returned URL. No rule checks are run, the client
+   *        is responsible to check the project before ordering. The request
+   *        is pending until the upload succeeded or failed (with progress
+   *        notifications), the error message of a failure is returned in the
+   *        error detail.
+   */
+  static void order(GuiApplication& app, RpcObjectRegistry& registry,
+                    RpcRequest& request);
 };
 
 /*******************************************************************************

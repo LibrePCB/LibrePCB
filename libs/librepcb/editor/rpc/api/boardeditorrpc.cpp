@@ -22,6 +22,8 @@
  ******************************************************************************/
 #include "boardeditorrpc.h"
 
+#include "../../guiapplication.h"
+#include "../../mainwindow.h"
 #include "../../project/board/boardeditor.h"
 #include "../../project/cmd/cmdboardadd.h"
 #include "../../project/cmd/cmdboardedit.h"
@@ -39,6 +41,7 @@
 #include "../../project/cmd/cmdsimplifyboardnetsegments.h"
 #include "../../project/projecteditor.h"
 #include "../../undostack.h"
+#include "../rpcnotification.h"
 #include "../rpcobjectregistry.h"
 #include "../rpcrequest.h"
 #include "rpcedithelpers.h"
@@ -342,10 +345,10 @@ static void editDeviceTexts(UndoStackTransaction& transaction, Board& board,
 
 void BoardEditorRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
                             RpcRequest& request) {
-  Q_UNUSED(app);
   auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
   Project& project = editor.getProject();
   const ElementName name = getArg<ElementName>(request, "name");
+  const bool show = getOptionalArg<bool>(request, "show").value_or(true);
 
   // Same as ProjectEditor::execNewBoardDialog().
   const QString dirName = FilePath::cleanFileName(
@@ -358,6 +361,11 @@ void BoardEditorRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
       new CmdBoardAdd(project, dirName, name, nullptr));  // can throw
   auto boardEditor = editor.getBoards().value(index);
   if (!boardEditor) throw RpcInternalError();
+  if (show) {
+    if (auto window = app.getCurrentWindow()) {
+      window->openBoard2dTab(editor.getUiIndex(), boardEditor->getUiIndex());
+    }
+  }
   request.send(summary(*boardEditor, registry));
 }
 
@@ -545,6 +553,68 @@ void BoardEditorRpc::rebuild_planes(GuiApplication& app,
                        request.send();
                      }
                    });
+}
+
+void BoardEditorRpc::show(GuiApplication& app, RpcObjectRegistry& registry,
+                          RpcRequest& request) {
+  auto& editor = registry.getAs<BoardEditor>(request.getArg("obj"));
+  const bool view3d = getOptionalArg<bool>(request, "view_3d").value_or(false);
+  auto window = app.getCurrentWindow();
+  if (!window) {
+    throw RpcUnexpectedState("There is no window open.");
+  }
+  const int projectIndex = editor.getProjectEditor().getUiIndex();
+  if (view3d) {
+    window->openBoard3dTab(projectIndex, editor.getUiIndex());
+  } else {
+    window->openBoard2dTab(projectIndex, editor.getUiIndex());
+  }
+  request.send();
+}
+
+void BoardEditorRpc::order(GuiApplication& app, RpcObjectRegistry& registry,
+                           RpcRequest& request) {
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<BoardEditor>(request.getArg("obj"));
+  const bool openBrowser =
+      getOptionalArg<bool>(request, "open_browser").value_or(true);
+  if (editor.isOrderPcbUploadInProgress()) {
+    throw RpcUnexpectedState("An upload is already in progress.");
+  }
+
+  // Same as the order panel: Request the server information (if not done
+  // yet), then upload the project.
+  request.makeAsync(editor);
+  request.send(RpcNotification().message("Preparing upload..."));
+  QPointer<BoardEditor> editorPtr(&editor);
+  auto startUpload = [editorPtr, &request, openBrowser]() {
+    if (editorPtr) {
+      request.send(RpcNotification().message("Uploading project..."));
+      editorPtr->startOrderPcbUpload(openBrowser);
+    }
+  };
+  QObject::connect(&editor, &BoardEditor::orderPcbPrepared, &request,
+                   [&request, startUpload](const QString& errorMsg) {
+                     if (errorMsg.isEmpty()) {
+                       startUpload();
+                     } else {
+                       request.send(RpcCommandFailed(errorMsg));
+                     }
+                   });
+  QObject::connect(
+      &editor, &BoardEditor::orderPcbUploadFinished, &request,
+      [&request](const QUrl& redirectUrl, const QString& errorMsg) {
+        if (errorMsg.isEmpty()) {
+          request.send({{"redirect_url", redirectUrl.toString()}});
+        } else {
+          request.send(RpcCommandFailed(errorMsg));
+        }
+      });
+  if (editor.isOrderPcbReadyForUpload()) {
+    startUpload();
+  } else {
+    editor.prepareOrderPcb();
+  }
 }
 
 /*******************************************************************************

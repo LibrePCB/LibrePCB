@@ -102,8 +102,8 @@ BoardEditor::BoardEditor(ProjectEditor& prjEditor, Board& board, int uiIndex,
           mDrcNotification.get(), &Notification::setProgress);
   connect(mDrc.get(), &BoardDesignRuleCheck::progressStatus,
           mDrcNotification.get(), &Notification::setDescription);
-  connect(mDrc.get(), &BoardDesignRuleCheck::finished,
-          mDrcNotification.get(), &Notification::dismiss);
+  connect(mDrc.get(), &BoardDesignRuleCheck::finished, mDrcNotification.get(),
+          &Notification::dismiss);
   connect(mDrc.get(), &BoardDesignRuleCheck::finished, this,
           &BoardEditor::setDrcResult);
 
@@ -416,9 +416,14 @@ void BoardEditor::execStepExportDialog() noexcept {
   }
 }
 
+bool BoardEditor::isOrderPcbReadyForUpload() const noexcept {
+  return mOrderRequest && mOrderRequest->isReadyForUpload();
+}
+
 void BoardEditor::prepareOrderPcb() noexcept {
-  if (mOrderRequest) {
-    return;  // Already prepared.
+  if (mOrderRequest &&
+      (mOrderRequest->isReadyForUpload() || mOrderStatus.isEmpty())) {
+    return;  // Already prepared or in progress.
   }
 
   // Determine API endpoint.
@@ -429,17 +434,22 @@ void BoardEditor::prepareOrderPcb() noexcept {
         tr("This feature is not available because there is no API server "
            "configured in your workspace settings.");
     onUiDataChanged.notify();
+    emit orderPcbPrepared(mOrderStatus);
     return;
   }
 
   // Prepare network request.
   mOrderRequest = std::make_unique<OrderPcbApiRequest>(ep->url.toQUrl());
   connect(mOrderRequest.get(), &OrderPcbApiRequest::infoRequestSucceeded, this,
-          [this]() { onUiDataChanged.notify(); });
+          [this]() {
+            onUiDataChanged.notify();
+            emit orderPcbPrepared(QString());
+          });
   connect(mOrderRequest.get(), &OrderPcbApiRequest::infoRequestFailed, this,
           [this](QString errorMsg) {
             mOrderStatus = errorMsg;
             onUiDataChanged.notify();
+            emit orderPcbPrepared(errorMsg);
           });
   connect(mOrderRequest.get(), &OrderPcbApiRequest::uploadProgressState, this,
           [this](QString state) {
@@ -460,12 +470,14 @@ void BoardEditor::prepareOrderPcb() noexcept {
               DesktopServices ds(mProjectEditor.getWorkspace().getSettings());
               ds.openUrl(redirectUrl);
             }
+            emit orderPcbUploadFinished(redirectUrl, QString());
           });
   connect(mOrderRequest.get(), &OrderPcbApiRequest::uploadFailed, this,
           [this](QString errorMsg) {
             mOrderStatus = errorMsg;
             mOrderUploadProgressPercent = -1;
             onUiDataChanged.notify();
+            emit orderPcbUploadFinished(QUrl(), errorMsg);
           });
 
   // Request status from API server.
@@ -546,6 +558,9 @@ void BoardEditor::startOrderPcbUpload(bool openBrowser) noexcept {
     mOrderRequest->startUpload(lppz, QString());
   } catch (const Exception& e) {
     mOrderStatus = e.getMsg();
+    onUiDataChanged.notify();
+    emit orderPcbUploadFinished(QUrl(), e.getMsg());
+    return;
   }
 
   onUiDataChanged.notify();

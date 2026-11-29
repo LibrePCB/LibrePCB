@@ -65,6 +65,8 @@ the desktop targets.
 | board_status | board_status | 1:1 | BoardEditor.get/get_airwires, ProjectEditor.get_circuit/get_library_element |
 | output_jobs_run | output_jobs_run | 1:1 | OutputJobs.list/add_defaults/run, BoardEditor.rebuild_planes |
 | — | status, help, get_content, edit, rpc_call | new | (various), any |
+| — | show | new | SchematicEditor.show, BoardEditor.show |
+| — | board_order | new | RuleCheck.run, BoardEditor.order |
 
 The manufacturer DRC presets of the old `board_set_settings` are dropped.
 
@@ -74,7 +76,7 @@ The `instructions` text of the `initialize` response
 (`libs/librepcb/librepcb-mcp-rs/docs/instructions.md`):
 
 ```text
-Control the running LibrePCB application (EDA software for schematics and PCBs) to create libraries, schematics and boards, check them and generate production data. Every change is shown live in LibrePCB and can be undone by the user (or with the 'undo' tool).
+Control the running LibrePCB application (EDA software for schematics and PCBs) to create libraries, schematics and boards, check them and generate production data. Every change is shown live in LibrePCB and can be undone by the user (or with the 'undo' tool). LibrePCB switches to the schematic or board you modify, so the user can watch; if the user does not want that, disable it with show 'follow': false.
 
 Connection: The first tool call may wait for the user to accept the connection request shown in LibrePCB (only once per computer). If a tool reports that LibrePCB is not reachable or the request is not accepted yet, tell the user what to do (start LibrePCB, enable 'Enable RPC Server' in the workspace settings, click 'Accept Connection') and retry. Start with 'status' to see what is open.
 
@@ -89,6 +91,7 @@ Workflow for a PCB project (details: help('workflow-project'), design guidelines
 2. project_create (adds an A4 frame), then parts_add (with devices) inside the frame, schematic_connect (supply symbols for supply nets, wires between neighbouring parts, labels otherwise; it returns the ERC messages), render to review.
 3. board_setup (outline, layers, DRC settings of the PCB manufacturer), board_place all parts by signal flow, add planes (e.g. GND) with 'edit', board_route the remaining traces and vias (board_status shows remaining air wires). Use run_checks 'drc' with 'quick' after a group of routes.
 4. Full run_checks 'drc' (slow on big boards, rebuilds planes) once the board is done, render the board to review it visually, output_jobs_run, project_save.
+5. Ordering: when the design is finished, ask the user whether to order the PCB now. Call board_order only when the user asks for it (it uploads the project to the order service and opens the web browser).
 
 The guidelines (help('strategy'), library and layout conventions) are defaults: if the user's instructions (prompt, AGENTS.md, skills) say otherwise, follow them.
 
@@ -103,7 +106,7 @@ Help topics (tool `help`, also MCP resources `librepcb://help/<topic>`), in `lib
 
 ## 3. Tools
 
-Generated from `tools/list` (36 tools, 51427 bytes of JSON).
+Generated from `tools/list` (38 tools, 53673 bytes of JSON).
 
 ### `status` *(read-only)*
 
@@ -448,6 +451,15 @@ Get the routing status of a board: unplaced parts and the unrouted connections (
 - `board` (string|integer): Board name or index; default: the current or first one
 - `project` (string|integer): Project name, path or index; default: the current or only open project
 
+### `board_order`
+
+Order the PCB: checks the design (saved project, ERC and full DRC without unapproved errors/warnings), then uploads the project (this board only) to the order service configured in LibrePCB and opens the web browser, where the user continues the order (manufacturer, options, payment; nothing is ordered or paid before). Only call it when the user asks to order. When a design is finished (DRC clean, output generated), ask the user whether to order the PCB now. Uploads the design to an external server.
+
+- `board` (string|integer): Board name or index; default: the current or first one
+- `ignore_warnings` (boolean): Order despite unapproved ERC/DRC warnings (errors always block), default false. Only if the user agrees
+- `open_browser` (boolean): Open the order page in the web browser, default true
+- `project` (string|integer): Project name, path or index; default: the current or only open project
+
 ### `get_content` *(read-only)*
 
 Get the raw content of a document as S-expression text (LibrePCB file format, mm and degrees, with all UUIDs), e.g. to inspect items before 'edit'. 'what': 'schematic', 'board', 'circuit' (component instances and nets), 'library_element' (an open editor, including unsaved changes; opens the element if 'type' is given and it is not open yet) or 'project_library_element' (the project's copy of a library element, needs 'type' and 'element' as UUID). Filter with 'types' (e.g. ['netsegment']) or 'uuids' to keep the output small.
@@ -520,6 +532,16 @@ Render a schematic sheet, a board (top or bottom side, optionally realistic) or 
 - `sheet` (string|integer): Schematic sheet name or index; default: the current or first one
 - `target` (`schematic` \| `board` \| `library_element`, **required**): What to render
 - `type` (`symbol` \| `package` \| `component` \| `device`): Type of the library element, to open it if it is not open yet
+
+### `show`
+
+Show a schematic sheet or board (2D or 3D) to the user in LibrePCB (opens or switches to its tab), and/or set the follow mode. Follow mode (enabled by default): before a tool modifies a schematic or board, LibrePCB switches to it if it is another one than the last modified one, so the user can watch live. Disable it ('follow': false) if the user does not want LibrePCB to switch tabs.
+
+- `board` (string|integer): Board name or index; default: the current or first one
+- `follow` (boolean): Enable or disable the follow mode
+- `project` (string|integer): Project name, path or index; default: the current or only open project
+- `sheet` (string|integer): Schematic sheet name or index; default: the current or first one
+- `target` (`schematic` \| `board` \| `board_3d`): What to show now
 
 ### `output_jobs_run`
 
@@ -620,6 +642,28 @@ project; the C++ clean-up was not verified there):
 - Help topic `strategy` (layout guidelines and when to run which check);
   the instructions state that user instructions (prompt, AGENTS.md,
   skills) override these defaults.
+
+Third round (live watching and ordering; C++ built, not yet tested in the
+GUI):
+
+- New RPC methods `SchematicEditor.show` and `BoardEditor.show` (2D or
+  3D) open/switch to the tab; `SchematicEditor.create` /
+  `BoardEditor.create` open a tab by default (new `show` argument).
+- Follow mode in the bridge (`Ctx::rpc_mp`): before a method modifying a
+  sheet/board (`*.edit`, `BoardEditor.set`, `SymbolInstance.add/
+  add_gate/set`, `DeviceInstance.add/set`), the bridge shows it if it is
+  another one than the last modified one, so the user can look elsewhere
+  until the agent moves on. New tool `show` (show a sheet/board/3D view
+  explicitly, `follow` on/off; the agent disables it on the user's
+  request, no application setting). `status` reports `follow`.
+- New RPC method `BoardEditor.order` (prepare + upload like the order
+  panel, waits for the upload, returns `redirect_url`; `BoardEditor` got
+  `orderPcbPrepared`/`orderPcbUploadFinished` signals and retries a
+  failed preparation). New tool `board_order`: requires a saved project,
+  runs the ERC and full DRC (unapproved errors block, warnings too unless
+  `ignore_warnings`), then uploads. No user confirmation in LibrePCB yet
+  (planned with the permission system); the docs tell the agent to offer
+  ordering after a finished design and to order only on request.
 
 Gaps / simplifications:
 

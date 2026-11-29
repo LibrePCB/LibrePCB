@@ -112,6 +112,14 @@ public:
    */
   static void edit(GuiApplication& app, RpcObjectRegistry& registry,
                    RpcRequest& request);
+
+  /**
+   * @brief Show the schematic to the user: open it in a tab of the current
+   *        window (if not open yet) and switch to that tab. Useful to let the
+   *        user watch the modifications done through the API live.
+   */
+  static void show(GuiApplication& app, RpcObjectRegistry& registry,
+                   RpcRequest& request);
 };
 
 /*******************************************************************************

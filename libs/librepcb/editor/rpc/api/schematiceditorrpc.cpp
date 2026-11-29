@@ -22,6 +22,8 @@
  ******************************************************************************/
 #include "schematiceditorrpc.h"
 
+#include "../../guiapplication.h"
+#include "../../mainwindow.h"
 #include "../../project/cmd/cmdcompsiginstsetnetsignal.h"
 #include "../../project/cmd/cmdremoveselectedschematicitems.h"
 #include "../../project/cmd/cmdschematicadd.h"
@@ -180,10 +182,10 @@ static bool addItemToRemove(Schematic& schematic, const Uuid& uuid,
 void SchematicEditorRpc::create(GuiApplication& app,
                                 RpcObjectRegistry& registry,
                                 RpcRequest& request) {
-  Q_UNUSED(app);
   auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
   Project& project = editor.getProject();
   const ElementName name = getArg<ElementName>(request, "name");
+  const bool show = getOptionalArg<bool>(request, "show").value_or(true);
 
   // Same as ProjectEditor::execNewSheetDialog().
   const QString dirName = FilePath::cleanFileName(
@@ -196,6 +198,12 @@ void SchematicEditorRpc::create(GuiApplication& app,
       new CmdSchematicAdd(project, dirName, name));  // can throw
   auto schematicEditor = editor.getSchematics().value(index);
   if (!schematicEditor) throw RpcInternalError();
+  if (show) {
+    if (auto window = app.getCurrentWindow()) {
+      window->openSchematicTab(editor.getUiIndex(),
+                               schematicEditor->getUiIndex());
+    }
+  }
   request.send(summary(*schematicEditor, registry));
 }
 
@@ -299,6 +307,20 @@ void SchematicEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
     }
   }
   transaction.commit();  // can throw
+  request.send();
+}
+
+void SchematicEditorRpc::show(GuiApplication& app, RpcObjectRegistry& registry,
+                              RpcRequest& request) {
+  auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
+  auto window = app.getCurrentWindow();
+  if (!window) {
+    throw RpcUnexpectedState("There is no window open.");
+  }
+  if (!window->openSchematicTab(editor.getProjectEditor().getUiIndex(),
+                                editor.getUiIndex())) {
+    throw RpcInternalError();
+  }
   request.send();
 }
 

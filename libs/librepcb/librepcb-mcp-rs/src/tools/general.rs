@@ -183,6 +183,26 @@ pub fn register_last(tools: &mut Vec<Tool>) {
     handler: render,
   });
   tools.push(Tool {
+    name: "show",
+    description: "Show a schematic sheet or board (2D or 3D) to the user in LibrePCB \
+      (opens or switches to its tab), and/or set the follow mode. Follow mode (enabled by \
+      default): before a tool modifies a schematic or board, LibrePCB switches to it if \
+      it is another one than the last modified one, so the user can watch live. Disable \
+      it ('follow': false) if the user does not want LibrePCB to switch tabs.",
+    schema: obj(
+      vec![
+        ("target", e(&["schematic", "board", "board_3d"], "What to show now")),
+        ("project", project_sel()),
+        ("sheet", sheet_sel()),
+        ("board", board_sel()),
+        ("follow", b("Enable or disable the follow mode")),
+      ],
+      &[],
+    ),
+    read_only: false,
+    handler: show,
+  });
+  tools.push(Tool {
     name: "output_jobs_run",
     description: "Generate the production data of a project (Gerber/Excellon, assembly \
       and schematic PDFs, pick&place, BOM, archives, ...) into its output directory. \
@@ -266,7 +286,43 @@ fn status(ctx: &Ctx, _: &J) -> R<Out> {
   Ok(Out::Json(json!({
     "connection": state, "librepcb_version": version, "workspace": ws["path"], "projects_directory": ws["projects_path"],
     "projects": projects, "library_editors": editors,
+    "follow": ctx.session.follow(),
   })))
+}
+
+/// Show a schematic or board, and/or set the follow mode.
+fn show(ctx: &Ctx, args: &J) -> R<Out> {
+  if let Some(follow) = opt_bool(args, "follow")? {
+    ctx.session.set_follow(follow);
+  }
+  let target = opt_str(args, "target")?;
+  if let Some(target) = target {
+    let prj = model::project(ctx, args)?;
+    let (method, obj, view_3d) = match target {
+      "schematic" => (
+        "SchematicEditor/show",
+        prj.sheet(args)?["obj"].clone(),
+        false,
+      ),
+      "board" | "board_3d" => (
+        "BoardEditor/show",
+        prj.board(args)?["obj"].clone(),
+        target == "board_3d",
+      ),
+      _ => bail!("Unknown target '{target}'."),
+    };
+    let mut params = json!({"obj": obj});
+    if view_3d {
+      params["view_3d"] = json!(true);
+    }
+    ctx.rpc(method, params)?;
+    ctx.session.set_shown(&to_mp(&obj));
+  } else if args.get("follow").is_none() {
+    bail!("Pass 'target' and/or 'follow'.");
+  }
+  Ok(Out::Json(
+    json!({"shown": target, "follow": ctx.session.follow()}),
+  ))
 }
 
 /// Filter the top-level items of a document.

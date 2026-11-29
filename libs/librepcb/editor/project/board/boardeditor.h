@@ -89,12 +89,34 @@ public:
   void execStepExportDialog() noexcept;
 
   /**
+   * @brief Check if the "Order PCB" feature is ready for the upload
+   *
+   * @retval true   Prepared, #startOrderPcbUpload() can be called.
+   * @retval false  Not prepared (yet), see #prepareOrderPcb().
+   */
+  bool isOrderPcbReadyForUpload() const noexcept;
+
+  /**
+   * @brief Check if an "Order PCB" upload is in progress
+   *
+   * @return Whether an upload is in progress or not.
+   */
+  bool isOrderPcbUploadInProgress() const noexcept {
+    return mOrderUploadProgressPercent >= 0;
+  }
+
+  /**
    * @brief Prepare the "Order PCB" feature (request server status)
+   *
+   * Emits #orderPcbPrepared() when finished. Does nothing if already
+   * prepared or in progress. If a previous preparation failed, it is retried.
    */
   void prepareOrderPcb() noexcept;
 
   /**
    * @brief Start the "Order PCB" upload
+   *
+   * Emits #orderPcbUploadFinished() when finished.
    *
    * @param openBrowser   Whether to open the web browser after the upload
    *                      or not.
@@ -110,6 +132,9 @@ signals:
   void planesUpdated();
   void drcMessageHighlightRequested(std::shared_ptr<const RuleCheckMessage> msg,
                                     bool zoomTo);
+  void orderPcbPrepared(const QString& errorMsg);  ///< Empty on success
+  void orderPcbUploadFinished(const QUrl& redirectUrl,
+                              const QString& errorMsg);  ///< Empty on success
   void aboutToBeDestroyed();
 
 private:

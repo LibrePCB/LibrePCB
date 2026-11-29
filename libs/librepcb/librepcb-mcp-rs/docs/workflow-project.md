@@ -60,8 +60,14 @@ Layout guidelines and when to run which check: `help('strategy')`.
    review (also `bottom` and `realistic`).
 9. **Output:** `output_jobs_run` (Gerber, drill, BOM, pick&place, PDFs),
    then `project_save`.
+10. **Order:** ask the user "Do you want to order the PCB now?". Only if
+    they agree (or asked for it): `board_order` checks the saved project
+    (ERC, full DRC), uploads it and opens the order page in the web
+    browser, where the user chooses the manufacturer and options.
 
 Tips:
 - Every modifying call is one undo step; use `undo` to revert mistakes.
 - Keep responses small: filter `get_content` and `board_items`.
 - Board texts (e.g. version): `edit` with `stroke_text` on `top_legend`.
+- LibrePCB shows the sheet/board being modified (follow mode); `show`
+  opens one explicitly (e.g. the 3D view) or disables following.

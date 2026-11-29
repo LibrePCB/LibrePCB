@@ -57,6 +57,18 @@ something else, follow the user.
 - `render` of a board also rebuilds the planes: render when needed, not
   after every step.
 
+## Working with the user
+
+- **Watching:** LibrePCB switches to the schematic or board being modified
+  (follow mode), so the user can watch. If the user asks to stop
+  switching tabs, call `show` with `follow` false (and do not re-enable it
+  unless asked).
+- **Ordering:** when the design is finished (ERC/DRC clean, output
+  generated, saved), ask the user: "Do you want to order the PCB now?".
+  Call `board_order` only on the user's request: it uploads the project to
+  an external order service. Do not use `ignore_warnings` without the
+  user's consent.
+
 ## Libraries
 
 - New elements go into the **'Agent Library'** (default of the `*_create`

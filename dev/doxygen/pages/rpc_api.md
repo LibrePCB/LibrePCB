@@ -1409,6 +1409,7 @@ Create a new schematic sheet, adding it to the project.
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
 | `name` | `string` | The schematic name, e.g. "Power Supply". |
+| `show` | `bool` (default: `True`) | Open the new schematic in a tab of the current window and switch to it (like the "New Sheet" action does), so the user can watch it. |
 
 **Result:** [`SchematicEditorSummary`](@ref doc_rpc_api_type_SchematicEditorSummary)
 
@@ -1464,6 +1465,22 @@ Net segments: Each segment belongs to one existing net (see `Net.add`), and cont
 | `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
 | `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
 | `simplify` | `bool` | Clean up all net segments modified by this call like the wire tool does (merge redundant junctions and collinear lines, remove zero-length lines, split lines at junctions on their path). This may change or remove junctions and lines passed in `add`. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### SchematicEditor/show {#doc_rpc_api_method_SchematicEditor_show}
+
+Show the schematic to the user: open it in a tab of the current window (if not open yet) and switch to that tab. Useful to let the user watch the modifications done through the API live.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
 
 **Result:** None
 
@@ -1597,6 +1614,7 @@ Create a new board, adding it to the project. The board is empty (no outline, no
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
 | `name` | `string` | The board name, e.g. "default". |
+| `show` | `bool` (default: `True`) | Open the new board in a tab of the current window and switch to it (like the "New Board" action does), so the user can watch it. |
 
 **Result:** [`BoardEditorSummary`](@ref doc_rpc_api_type_BoardEditorSummary)
 
@@ -1740,6 +1758,47 @@ Rebuild (fill) all planes of the board, and wait until it finished. Call this be
 | `obj` | `handle` | The opaque receiver handle of this method. |
 
 **Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### BoardEditor/show {#doc_rpc_api_method_BoardEditor_show}
+
+Show the board to the user: open it in a tab of the current window (if not open yet) and switch to that tab. Useful to let the user watch the modifications done through the API live.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `view_3d` | `bool` | Show the 3D view instead of the 2D view. |
+
+**Result:** None
+
+**Since:** 2.2.0
+
+---
+
+### BoardEditor/order {#doc_rpc_api_method_BoardEditor_order}
+
+Order the PCB, like the "Order" panel of the application does: The project is saved (only with a stable file format), exported as a `*.lppz` file (without the output directory, logs, user settings and other boards) and uploaded to the API server configured in the workspace settings. The order process is then continued in the web browser, at the returned URL. No rule checks are run, the client is responsible to check the project before ordering. The request is pending until the upload succeeded or failed (with progress notifications), the error message of a failure is returned in the error detail.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `open_browser` | `bool` (default: `True`) | Open the returned URL in the web browser after a successful upload. |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `redirect_url` | `string` | The URL where the order process is continued in the web browser (e.g. to choose the manufacturer and the options). |
+
 
 **Since:** 2.2.0
 

@@ -37,6 +37,12 @@ methods:
       - name: name
         type: string
         description: The schematic name, e.g. "Power Supply".
+      - name: show
+        type: bool
+        default: true
+        description: >-
+          Open the new schematic in a tab of the current window and switch to
+          it (like the "New Sheet" action does), so the user can watch it.
     result: SchematicEditorSummary
 
   - name: get
@@ -108,4 +114,13 @@ methods:
           does (merge redundant junctions and collinear lines, remove
           zero-length lines, split lines at junctions on their path). This
           may change or remove junctions and lines passed in `add`.
+    result: []
+
+  - name: show
+    description: >-
+      Show the schematic to the user: open it in a tab of the current window
+      (if not open yet) and switch to that tab. Useful to let the user watch
+      the modifications done through the API live.
+    params:
+      - name: obj
     result: []

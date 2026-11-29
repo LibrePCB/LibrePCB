@@ -12,6 +12,26 @@ use crate::mcp::Output;
 use crate::session::Session;
 use crate::util::{to_json, to_mp, ToolError, R};
 
+/// RPC methods modifying the schematic `obj`, shown by the follow mode.
+const SCHEMATIC_METHODS: &[&str] = &[
+  "SchematicEditor/edit",
+  "SymbolInstance/add",
+  "SymbolInstance/add_gate",
+  "SymbolInstance/set",
+];
+
+/// RPC methods modifying the board `obj`, shown by the follow mode.
+const BOARD_METHODS: &[&str] = &[
+  "BoardEditor/edit",
+  "BoardEditor/set",
+  "DeviceInstance/add",
+  "DeviceInstance/set",
+];
+
+/// RPC methods creating a schematic or board (opened in a tab if `show`).
+const CREATE_METHODS: &[&str] =
+  &["SchematicEditor/create", "BoardEditor/create"];
+
 /// The context of one tool call.
 pub struct Ctx {
   /// The session.
@@ -49,7 +69,42 @@ impl Ctx {
   }
 
   /// Call an RPC method with msgpack params, returning the raw result.
-  pub fn rpc_mp(&self, method: &str, params: Mp) -> R<Mp> {
+  ///
+  /// Implements the follow mode: before a schematic or board is modified,
+  /// it is shown in LibrePCB (if it is another one than the last modified
+  /// one), so the user can watch the agent working.
+  pub fn rpc_mp(&self, method: &str, mut params: Mp) -> R<Mp> {
+    let follow = self.session.follow();
+    if CREATE_METHODS.contains(&method) {
+      let has_show = get(&params, "show").is_some();
+      if let (Mp::Map(m), false) = (&mut params, has_show) {
+        m.push(("show".into(), follow.into()));
+      }
+      let result = self.rpc_raw(method, params)?;
+      if let (true, Some(obj)) = (follow, get(&result, "obj")) {
+        self.session.set_shown(obj);
+      }
+      return Ok(result);
+    }
+    let show = if SCHEMATIC_METHODS.contains(&method) {
+      Some("SchematicEditor/show")
+    } else if BOARD_METHODS.contains(&method) {
+      Some("BoardEditor/show")
+    } else {
+      None
+    };
+    if let (true, Some(show), Some(obj)) = (follow, show, get(&params, "obj")) {
+      if self.session.set_shown(obj) {
+        // Not critical, e.g. if no window is open.
+        let args = Mp::Map(vec![("obj".into(), obj.clone())]);
+        self.rpc_raw(show, args).ok();
+      }
+    }
+    self.rpc_raw(method, params)
+  }
+
+  /// Call an RPC method with msgpack params (without follow mode).
+  fn rpc_raw(&self, method: &str, params: Mp) -> R<Mp> {
     if self.cancel.load(Ordering::SeqCst) {
       return Err(ToolError("Cancelled.".into()));
     }

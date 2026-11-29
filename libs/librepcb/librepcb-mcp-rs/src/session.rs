@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use librepcb_rpc::{
-  get, Client, Error, KeyPair, DEFAULT_PORT, ERROR_ACCESS_DENIED,
+  get, Client, Error, KeyPair, Value as Mp, DEFAULT_PORT, ERROR_ACCESS_DENIED,
 };
 
 use crate::util::{ToolError, R};
@@ -54,6 +54,10 @@ struct Data {
   app_version: Option<String>,
   /// A notice for the agent (e.g. application restarted), reported once.
   notice: Option<String>,
+  /// Whether modified schematics/boards are shown in LibrePCB.
+  follow: bool,
+  /// The handle of the schematic/board shown last by the follow mode.
+  shown: Option<Mp>,
 }
 
 /// The session (shared between the connector thread and tool calls).
@@ -77,6 +81,8 @@ impl Session {
         app_session: None,
         app_version: None,
         notice: None,
+        follow: true,
+        shown: None,
       }),
       cond: Condvar::new(),
       key,
@@ -104,6 +110,29 @@ impl Session {
   /// Take the pending notice (if any).
   pub fn take_notice(&self) -> Option<String> {
     self.lock().notice.take()
+  }
+
+  /// Whether the follow mode is enabled.
+  pub fn follow(&self) -> bool {
+    self.lock().follow
+  }
+
+  /// Enable or disable the follow mode.
+  pub fn set_follow(&self, follow: bool) {
+    let mut data = self.lock();
+    data.follow = follow;
+    data.shown = None; // Show the next modified document again.
+  }
+
+  /// Remember the document shown in LibrePCB. Returns whether it is a
+  /// different one than before.
+  pub fn set_shown(&self, obj: &Mp) -> bool {
+    let mut data = self.lock();
+    if data.shown.as_ref() == Some(obj) {
+      return false;
+    }
+    data.shown = Some(obj.clone());
+    true
   }
 
   /// A short status description.
