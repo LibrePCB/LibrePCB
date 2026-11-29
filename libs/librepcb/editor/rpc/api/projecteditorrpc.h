@@ -117,6 +117,16 @@ public:
    */
   static void get_circuit(GuiApplication& app, RpcObjectRegistry& registry,
                           RpcRequest& request);
+
+  /**
+   * @brief Get a library element from the project's own library (the copies
+   *        of the library elements used by the project, which may differ from
+   *        the workspace libraries), e.g. to look up the signal names of a
+   *        component or the courtyard of a package used on a board.
+   */
+  static void get_library_element(GuiApplication& app,
+                                  RpcObjectRegistry& registry,
+                                  RpcRequest& request);
 };
 
 /*******************************************************************************

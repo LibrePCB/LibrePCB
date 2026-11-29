@@ -61,6 +61,7 @@
 #include <librepcb/core/project/projectloader.h>
 #include <librepcb/core/project/schematic/schematicpainter.h>
 #include <librepcb/core/utils/toolbox.h>
+#include <librepcb/rust-core/ffi.h>
 
 #include <QtCore>
 
@@ -103,6 +104,10 @@ int CommandLineInterface::execute(const QStringList& args) noexcept {
        {tr("Open a STEP model to execute STEP-related tasks outside of a "
            "library."),
         "open-step [command_options]"}},  // no tr()!
+      {"mcp",
+       {tr("Run an MCP server on stdio (for AI agents), connected to the "
+           "running LibrePCB application through its RPC server."),
+        "mcp"}},  // no tr()!
   };
 
   // Add global options
@@ -421,6 +426,9 @@ int CommandLineInterface::execute(const QStringList& args) noexcept {
     parser.addOption(stepMinifyOption);
     parser.addOption(stepTesselateOption);
     parser.addOption(stepSaveToOption);
+  } else if (command == "mcp") {
+    parser.addPositionalArgument(command, commands[command].first,
+                                 commands[command].second);
   } else if (!command.isEmpty()) {
     printErr(tr("Unknown command '%1'.").arg(command));
     printErr(usageHelpText);
@@ -502,6 +510,12 @@ int CommandLineInterface::execute(const QStringList& args) noexcept {
         usedDeprecatedFeatures = true;
       }
     }
+  }
+
+  // The MCP server owns stdout (MCP protocol messages only), so it must
+  // not print anything else (e.g. the status message below).
+  if (command == "mcp") {
+    return runMcpServer();
   }
 
   // Execute command
@@ -1675,6 +1689,15 @@ bool CommandLineInterface::openPackage(
     printErr(tr("ERROR: %1").arg(e.getMsg()));
     return false;
   }
+}
+
+int CommandLineInterface::runMcpServer() const noexcept {
+  // The RPC client key is stored in the configuration directory, so the
+  // user has to confirm the connection in the application only once.
+  const QString configDir =
+      QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+  const QString version = Application::getVersion();
+  return rs::ffi_run_mcp_server(&configDir, &version);
 }
 
 bool CommandLineInterface::openStep(const QString& filePath, bool minify,

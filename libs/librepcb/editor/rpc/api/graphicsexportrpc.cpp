@@ -48,6 +48,11 @@
 #include <librepcb/core/project/schematic/schematicpainter.h>
 #include <librepcb/core/workspace/basecolorscheme.h>
 
+#include <QtCore>
+
+#include <algorithm>
+#include <cmath>
+
 /*******************************************************************************
  *  Namespace
  ******************************************************************************/
@@ -227,7 +232,6 @@ void GraphicsExportRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
   Q_UNUSED(app);
   ExportSource src = createExportSource(registry, request);
   auto settings = src.settings;
-  settings->setPixmapDpi(getOptionalArg<qint64>(request, "dpi").value_or(300));
   settings->setMirror(getOptionalArg<bool>(request, "flip").value_or(false));
   settings->setBackgroundColor(
       getOptionalArg<QColor>(request, "background").value_or(Qt::transparent));
@@ -243,6 +247,25 @@ void GraphicsExportRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
     throw RpcInvalidArgs("Flipping is only supported for boards.");
   }
   const QVariantMap region = getRegion(*src.painter, *settings);
+
+  // Determine the resolution, reduced if needed to respect `max_size`.
+  qint64 dpi = getOptionalArg<qint64>(request, "dpi").value_or(300);
+  if (dpi < 1) {
+    throw RpcInvalidArgs("The argument 'dpi' must be positive.");
+  }
+  if (auto maxSize = getOptionalArg<qint64>(request, "max_size")) {
+    if (*maxSize < 1) {
+      throw RpcInvalidArgs("The argument 'max_size' must be positive.");
+    }
+    const QRectF rect = GraphicsExport::calcSourceRect(*src.painter, *settings);
+    const qreal inches = std::max(Length::fromPx(rect.width()).toInch(),
+                                  Length::fromPx(rect.height()).toInch());
+    if (inches > 0) {
+      dpi = std::clamp(static_cast<qint64>(std::floor(*maxSize / inches)),
+                       qint64(1), dpi);
+    }
+  }
+  settings->setPixmapDpi(dpi);
 
   // Determine the output file.
   const auto path = getOptionalArg<QString>(request, "path");
@@ -260,8 +283,8 @@ void GraphicsExportRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
   }
   GraphicsExport* exporter = new GraphicsExport();
 
-  auto sendResponse = [&request, exporter, fp, path,
-                       region](const QString& error = QString()) {
+  auto sendResponse = [&request, exporter, fp, path, region,
+                       dpi](const QString& error = QString()) {
     if (request.isCancelled()) {
       request.send(RpcCancelled());
     } else if (!error.isEmpty()) {
@@ -273,6 +296,7 @@ void GraphicsExportRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
               {"paths", QVariantList{fp.toStr()}},
               {"files", QVariant()},
               {"regions", QVariantList{region}},
+              {"dpi", dpi},
           });
         } else {
           request.send({
@@ -280,6 +304,7 @@ void GraphicsExportRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
               {"files",
                rpc::toVariant(QList<QByteArray>{FileUtils::readFile(fp)})},
               {"regions", QVariantList{region}},
+              {"dpi", dpi},
           });
         }
       } catch (const Exception& e) {

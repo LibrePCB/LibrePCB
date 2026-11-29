@@ -84,7 +84,17 @@ methods:
       - name: dpi
         type: int
         default: "300"
-        description: Resolution in pixels per inch (for pixmap formats).
+        description: >-
+          Resolution in pixels per inch (for pixmap formats). May be
+          reduced automatically, see `max_size`.
+      - name: max_size
+        type: int?
+        description: >-
+          Maximum size of the longest image side in pixels (for pixmap
+          formats). If the image would be larger at the requested `dpi`, the
+          resolution is reduced accordingly (see the `dpi` result). Useful
+          to limit the amount of data, e.g. for AI agents. If omitted, the
+          size is not limited.
       - name: region
         type: array
         items: Point
@@ -142,6 +152,11 @@ methods:
           The scene region represented by each output file (same order as
           `paths` or `files`), e.g. to map pixels back to scene
           coordinates.
+      - name: dpi
+        type: int
+        description: >-
+          The resolution which was actually used (lower than the requested
+          one if limited by `max_size`).
       - name: errors
         type: array
         items: string

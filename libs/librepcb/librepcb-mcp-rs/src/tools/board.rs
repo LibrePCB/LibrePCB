@@ -1,0 +1,1464 @@
+//! Board tools: setup, placement, routing, item queries and status.
+
+use std::collections::HashMap;
+
+use librepcb_rpc::Value as Mp;
+use serde_json::{json, Map, Value as J};
+
+use super::library::bbox;
+use super::project::natural_key;
+use super::{a, b, board_sel, int, n, obj, project_sel, pt, s, Out, Tool};
+use crate::bail;
+use crate::ctx::Ctx;
+use crate::model::{self, content, Circuit, Project};
+use crate::sexpr::{self, S};
+use crate::util::{
+  self, fmt, new_uuid, nm, opt_bool, opt_f64, opt_point, opt_str, req_str,
+  udeg, ToolError, R,
+};
+
+/// Position tolerance (mm) for matching existing anchors.
+const TOL: f64 = 0.005;
+
+/// Register the tools.
+pub fn register(tools: &mut Vec<Tool>) {
+  tools.push(Tool {
+    name: "board_setup",
+    description: "Get and change the board setup: outline (rectangle from (0, 0) to \
+      [width, height], or a polygon), number of inner copper layers, PCB thickness, design \
+      rules (defaults for new traces/vias, stop mask, solder paste, annular rings) and DRC \
+      settings (minimum clearances, widths, drills - set them to the capabilities of the \
+      PCB manufacturer). Without changes, returns the current setup.",
+    schema: obj(
+      vec![
+        ("project", project_sel()),
+        ("board", board_sel()),
+        ("outline_size", pt("Replace the outline by a rectangle from (0, 0) to [width, height]")),
+        ("outline", super::path("Replace the outline by a polygon (closed automatically)")),
+        ("inner_layers", int("Number of inner copper layers (0 = 2-layer board, 2 = 4-layer board)")),
+        ("thickness", n("PCB thickness in mm")),
+        ("design_rules", json!({"type": "object", "description": "Design rule values to change (mm or ratio), keys as returned, e.g. {\"default_trace_width\": 0.25, \"default_via_drill_diameter\": 0.3}. Nested values as object, e.g. {\"stopmask_clearance\": {\"min\": 0.05}}"})),
+        ("drc", json!({"type": "object", "description": "DRC settings to change (mm), keys as returned, e.g. {\"min_copper_copper_clearance\": 0.15, \"min_copper_width\": 0.15}"})),
+      ],
+      &[],
+    ),
+    read_only: false,
+    handler: setup,
+  });
+  let dev = json!({"type": "object", "properties": {
+    "designator": s("Designator, e.g. 'U1'"),
+    "position": pt("Position of the device origin (usually the package center)"),
+    "rotation": n("Rotation in degrees (counter-clockwise), default 0 (or unchanged)"),
+    "bottom": b("Place on the bottom side, default false (or unchanged)"),
+    "device": s("Library device name or UUID; default: the device chosen in the schematic"),
+    "footprint": s("Footprint name of the package, default: the default footprint"),
+    "lock": b("Lock the device against accidental moves"),
+  }, "required": ["designator"], "additionalProperties": false});
+  tools.push(Tool {
+    name: "board_place",
+    description: "Place devices (footprints) of parts on a board, or move/rotate/flip \
+      already placed ones (attached traces stay connected). Several devices per call. \
+      Returns the courtyard box of each device in board coordinates. Check free space \
+      with board_items first; keep devices inside the outline and courtyards apart.",
+    schema: obj(vec![("project", project_sel()), ("board", board_sel()), ("devices", a(dev, "The devices"))], &["devices"]),
+    read_only: false,
+    handler: place,
+  });
+  let end = json!({"type": ["string", "array"], "items": {"type": "number"}, "description": "A pad ('U1.3'), a via or junction id ('via:<uuid>', 'junction:<uuid>'), or a position [x, y] (mm) on a pad, via, junction or trace of the net (traces are split for a T-junction), or anywhere (free trace end)"});
+  let trace = json!({"type": "object", "properties": {
+    "from": end, "to": end,
+    "points": a(pt(""), "Corner points in between"),
+    "layer": s("Copper layer: 'top', 'bottom', or 'inner1'... 'innerN'"),
+    "width": n("Trace width in mm, default: the board's default trace width"),
+    "net": s("Net name (only needed if no end determines it)"),
+  }, "required": ["from", "to", "layer"], "additionalProperties": false});
+  let via = json!({"type": "object", "properties": {
+    "position": pt("Center"), "net": s("Net name"),
+    "drill": n("Drill diameter in mm, default: from the design rules"),
+    "size": n("Outer diameter in mm, default: automatic from the design rules"),
+  }, "required": ["position", "net"], "additionalProperties": false});
+  tools.push(Tool {
+    name: "board_route",
+    description: "Add traces (on one copper layer each, optionally through corners) and \
+      through-hole vias (connecting all copper layers) of nets. To change the layer, end \
+      a trace at a via and continue from it. Vias are added first, so traces of the same \
+      call can start/end at their positions. Returns the new item ids and clearance \
+      violations of a quick DRC around the new copper (the copper is kept; use undo or \
+      edit to change it). Use board_status for the remaining air wires.",
+    schema: obj(
+      vec![
+        ("project", project_sel()),
+        ("board", board_sel()),
+        ("vias", a(via, "Vias to add")),
+        ("traces", a(trace, "Traces to add")),
+        ("check", b("Run a quick DRC around the new copper, default true")),
+      ],
+      &[],
+    ),
+    read_only: false,
+    handler: route,
+  });
+  tools.push(Tool {
+    name: "board_items",
+    description: "List board items with their ids (UUIDs for 'edit' remove/update) and \
+      geometry: devices (with courtyard box), pads, traces (from/to positions), vias, \
+      planes, zones, polygons (e.g. outline), texts and holes. Filter by a rectangle \
+      'area' (items whose bounding box overlaps it; then also reports for each copper \
+      layer whether the area is free of copper of other nets, and whether it lies inside \
+      the outline), by 'net', 'layer' and 'types'. Keep the area small, a whole board \
+      gives a long answer.",
+    schema: obj(
+      vec![
+        ("project", project_sel()),
+        ("board", board_sel()),
+        ("area", a(pt(""), "Rectangle as two corners [[x1, y1], [x2, y2]]")),
+        ("net", s("Only items of this net (in 'free': copper of this net does not count as blocking)")),
+        ("layer", s("Only items on this layer, e.g. 'top', 'bottom', 'top_legend'")),
+        ("types", a(s(""), "Only these types: device, pad, trace, via, plane, zone, polygon, text, hole")),
+        ("limit", int("Maximum number of items, default 200")),
+      ],
+      &[],
+    ),
+    read_only: true,
+    handler: items,
+  });
+  tools.push(Tool {
+    name: "board_status",
+    description:
+      "Get the routing status of a board: unplaced parts and the unrouted \
+      connections (air wires) per net, with example from/to positions.",
+    schema: obj(
+      vec![("project", project_sel()), ("board", board_sel())],
+      &[],
+    ),
+    read_only: true,
+    handler: status,
+  });
+}
+
+/// Map a user-facing copper layer name to the file format name.
+fn cu_layer(name: &str, inner: i64) -> R<String> {
+  let l = name.to_lowercase();
+  let r = match l.as_str() {
+    "top" | "top_cu" | "f.cu" => "top_cu".to_string(),
+    "bottom" | "bot" | "bot_cu" | "b.cu" => "bot_cu".to_string(),
+    _ => {
+      let num = l
+        .strip_prefix("inner")
+        .or_else(|| l.strip_prefix("in").map(|x| x.trim_end_matches("_cu")))
+        .and_then(|x| x.parse::<i64>().ok());
+      match num {
+        Some(n) if n >= 1 && n <= inner => format!("in{n}_cu"),
+        Some(_) => bail!("The board has {inner} inner layers, '{name}' does not exist."),
+        None => bail!("Invalid copper layer '{name}', use 'top', 'bottom' or 'inner1'..'inner{inner}'."),
+      }
+    }
+  };
+  Ok(r)
+}
+
+/// Map a user-facing layer name to the file format name (any layer).
+fn any_layer(name: &str, inner: i64) -> String {
+  cu_layer(name, inner).unwrap_or_else(|_| match name {
+    "top_silkscreen" | "top_legend" => "top_legend".into(),
+    "bottom_silkscreen" | "bottom_legend" => "bot_legend".into(),
+    _ => name.to_string(),
+  })
+}
+
+/// Get the board content.
+fn board_content(ctx: &Ctx, board: &J) -> R<S> {
+  content(&ctx.rpc("BoardEditor/get", json!({"obj": board["obj"]}))?)
+}
+
+/// Number of inner layers of a board.
+fn inner_layers(root: &S) -> i64 {
+  root
+    .child("layers")
+    .and_then(|l| l.num("inner"))
+    .unwrap_or(0.0) as i64
+}
+
+/// Call `BoardEditor.edit`.
+fn board_edit(
+  ctx: &Ctx,
+  board: &J,
+  add: &[S],
+  update: &[S],
+  remove: &[String],
+) -> R<()> {
+  ctx.rpc_mp(
+    "BoardEditor/edit",
+    Mp::Map(vec![
+      ("obj".into(), util::to_mp(&board["obj"])),
+      ("add".into(), Mp::Array(add.iter().map(S::to_mp).collect())),
+      (
+        "update".into(),
+        Mp::Array(update.iter().map(S::to_mp).collect()),
+      ),
+      (
+        "remove".into(),
+        Mp::Array(remove.iter().map(|u| Mp::from(u.as_str())).collect()),
+      ),
+    ]),
+  )?;
+  Ok(())
+}
+
+/// Apply values (from JSON) to a rules node, recursively.
+fn apply_rules(node: &mut S, values: &J, path: &str) -> R<()> {
+  let Some(map) = values.as_object() else {
+    bail!("'{path}' must be an object.");
+  };
+  for (key, value) in map {
+    let exists = node.child(key).is_some();
+    if !exists {
+      let keys: Vec<&str> = node
+        .children()
+        .iter()
+        .map(S::name)
+        .filter(|n| !n.is_empty() && *n != "approved")
+        .collect();
+      bail!("Unknown key '{key}' in '{path}'. Keys: {}", keys.join(", "));
+    }
+    match value {
+      J::Object(_) => {
+        let children = node.children_mut().ok_or("Invalid node.")?;
+        let child = children
+          .iter_mut()
+          .find(|c| c.name() == key)
+          .ok_or("Invalid node.")?;
+        apply_rules(child, value, &format!("{path}.{key}"))?;
+      }
+      J::Number(n) => node.set(key, &[&fmt(n.as_f64().unwrap_or(0.0))]),
+      J::String(s) => node.set(key, &[s]),
+      J::Bool(b) => node.set(key, &[if *b { "true" } else { "false" }]),
+      J::Array(items) => {
+        let vals: Vec<String> = items
+          .iter()
+          .map(|v| {
+            v.as_f64()
+              .map(fmt)
+              .or(v.as_str().map(str::to_string))
+              .unwrap_or_default()
+          })
+          .collect();
+        let refs: Vec<&str> = vals.iter().map(String::as_str).collect();
+        node.set(key, &refs);
+      }
+      J::Null => bail!("'{path}.{key}' must not be null."),
+    }
+  }
+  Ok(())
+}
+
+/// The `board_setup` tool.
+fn setup(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let board = prj.board(args)?;
+  let root = board_content(ctx, &board)?;
+  let mut done = Vec::new();
+  let outline = match (opt_point(args, "outline_size")?, args.get("outline")) {
+    (Some(size), _) => Some(util::rect_path([0.0, 0.0], size)),
+    (None, Some(v)) if !v.is_null() => Some(util::closed_path(v, "outline")?),
+    _ => None,
+  };
+  if let Some(path) = outline {
+    let old: Vec<String> = root
+      .all("polygon")
+      .filter(|p| p.val("layer") == Some("brd_outlines"))
+      .map(|p| p.uuid().to_string())
+      .collect();
+    let item = sexpr::parse_one(&format!(
+      "(polygon {} (layer brd_outlines) (width 0.0) (fill false) (grab_area false) (lock false) {})",
+      new_uuid(),
+      util::vertices_sexpr(&path)
+    ))?;
+    board_edit(ctx, &board, &[item], &[], &old)?;
+    done.push("outline replaced");
+  }
+  let mut set = Map::new();
+  if let Some(n) = args.get("inner_layers").and_then(J::as_i64) {
+    set.insert("inner_layers".into(), json!(n));
+  }
+  if let Some(t) = opt_f64(args, "thickness")? {
+    set.insert("thickness".into(), json!(nm(t)));
+  }
+  for (key, node_name, param) in [
+    ("design_rules", "design_rules", "design_rules"),
+    ("drc", "design_rule_check", "drc_settings"),
+  ] {
+    if let Some(values) = args.get(key).filter(|v| !v.is_null()) {
+      let mut node = root
+        .child(node_name)
+        .cloned()
+        .ok_or_else(|| ToolError(format!("The board has no {node_name}.")))?;
+      apply_rules(&mut node, values, key)?;
+      set.insert(param.into(), util::to_json(&node.to_mp()));
+    }
+  }
+  if !set.is_empty() {
+    set.insert("obj".into(), board["obj"].clone());
+    ctx.rpc("BoardEditor/set", J::Object(set))?;
+    done.push("settings changed");
+  }
+  let root = if done.is_empty() {
+    root
+  } else {
+    board_content(ctx, &board)?
+  };
+  let outline_bbox = bbox(
+    root
+      .all("polygon")
+      .filter(|p| p.val("layer") == Some("brd_outlines"))
+      .flat_map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]])),
+  );
+  let strip = |name: &str| -> String {
+    root
+      .child(name)
+      .map(|n| {
+        let children = n
+          .children()
+          .iter()
+          .filter(|c| c.name() != "approved")
+          .cloned()
+          .collect();
+        S::L(n.name().into(), children).to_line()
+      })
+      .unwrap_or_default()
+  };
+  Ok(Out::Json(json!({
+    "done": done, "board": board["name"], "inner_layers": inner_layers(&root),
+    "thickness": root.num("thickness"), "outline_bbox": outline_bbox,
+    "design_rules": strip("design_rules"), "drc": strip("design_rule_check"),
+  })))
+}
+
+/// Cache of footprint courtyards (local coordinates) per (device, footprint).
+struct Courtyards<'a> {
+  /// Context.
+  ctx: &'a Ctx,
+  /// Project handle.
+  prj: J,
+  /// The cache.
+  cache: HashMap<String, Option<Vec<[f64; 2]>>>,
+}
+
+impl Courtyards<'_> {
+  /// The courtyard (or package outline) points of a footprint in local
+  /// coordinates.
+  fn local(
+    &mut self,
+    lib_device: &str,
+    footprint: &str,
+  ) -> Option<Vec<[f64; 2]>> {
+    let key = format!("{lib_device}/{footprint}");
+    if let Some(c) = self.cache.get(&key) {
+      return c.clone();
+    }
+    let result = (|| {
+      let dev =
+        model::prj_lib_get(self.ctx, &self.prj, "device", lib_device).ok()?;
+      let pkg =
+        model::prj_lib_get(self.ctx, &self.prj, "package", dev.val("package")?)
+          .ok()?;
+      let fpt = pkg.all("footprint").find(|f| f.uuid() == footprint)?;
+      for layer in ["top_courtyard", "top_package_outlines"] {
+        let pts: Vec<[f64; 2]> = fpt
+          .all("polygon")
+          .filter(|p| p.val("layer") == Some(layer))
+          .flat_map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]]))
+          .collect();
+        if !pts.is_empty() {
+          return Some(pts);
+        }
+      }
+      None
+    })();
+    self.cache.insert(key, result.clone());
+    result
+  }
+
+  /// The courtyard bounding box of a placed device in board coordinates.
+  fn bbox(&mut self, dev: &S, pads: &[J]) -> Option<[[f64; 2]; 2]> {
+    let pos = dev.point("position").unwrap_or([0.0, 0.0]);
+    let rot = dev.num("rotation").unwrap_or(0.0).to_radians();
+    let flip = dev.flag("flip");
+    match self.local(
+      dev.val("lib_device").unwrap_or(""),
+      dev.val("lib_footprint").unwrap_or(""),
+    ) {
+      Some(pts) => {
+        let (sin, cos) = rot.sin_cos();
+        bbox(pts.into_iter().map(|p| {
+          let x = if flip { -p[0] } else { p[0] };
+          [pos[0] + x * cos - p[1] * sin, pos[1] + x * sin + p[1] * cos]
+        }))
+      }
+      None => pad_bbox(dev.uuid(), pads),
+    }
+  }
+}
+
+/// Bounding box of the pads of a device.
+fn pad_bbox(device: &str, pads: &[J]) -> Option<[[f64; 2]; 2]> {
+  bbox(
+    pads
+      .iter()
+      .filter(|p| p["device"] == device)
+      .flat_map(|p| p["geometries"].as_array().cloned().unwrap_or_default())
+      .flat_map(|g| g["outlines"].as_array().cloned().unwrap_or_default())
+      .flat_map(|o| o.as_array().cloned().unwrap_or_default())
+      .map(|v| util::pt(&v)),
+  )
+}
+
+/// Round a bounding box for output.
+fn rbox(b: Option<[[f64; 2]; 2]>) -> J {
+  json!(b.map(|b| b.map(|p| p.map(util::round))))
+}
+
+/// The `board_place` tool.
+fn place(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let board = prj.board(args)?;
+  let circuit = Circuit::load(ctx, &prj.obj)?;
+  let root = board_content(ctx, &board)?;
+  let mut placed = Vec::new();
+  for d in util::arr(args, "devices")? {
+    let des = req_str(d, "designator")?;
+    let comp = circuit.comp(des)?;
+    let exists = root.all("device").any(|x| x.uuid() == comp.uuid);
+    let mut params = json!({"obj": board["obj"], "component": comp.uuid});
+    let lib_device = match opt_str(d, "device")? {
+      Some(name) => {
+        let (uuid, _) = model::lib_find(ctx, "device", name)?;
+        params["device"] = json!(uuid);
+        Some(uuid)
+      }
+      None => {
+        let current = root
+          .all("device")
+          .find(|x| x.uuid() == comp.uuid)
+          .and_then(|x| x.val("lib_device"))
+          .map(str::to_string);
+        if current.is_none() && comp.device.is_none() {
+          bail!("{des} has no device yet: pass 'device' (see library_get of its component for the devices), or set it with parts_modify.");
+        }
+        current.or(comp.device.clone())
+      }
+    };
+    if let Some(fpt) = opt_str(d, "footprint")? {
+      let dev =
+        model::lib_get(ctx, "device", lib_device.as_deref().unwrap_or(""))?;
+      let pkg =
+        model::lib_get(ctx, "package", dev.val("package").unwrap_or(""))?;
+      let f = pkg
+        .all("footprint")
+        .find(|f| {
+          f.uuid() == fpt || f.val("name").is_some_and(|n| util::eq_ci(n, fpt))
+        })
+        .ok_or_else(|| {
+          ToolError(format!("The package has no footprint '{fpt}'."))
+        })?;
+      params["footprint"] = json!(f.uuid());
+    }
+    if let Some(p) = opt_point(d, "position")? {
+      params["position"] = json!([nm(p[0]), nm(p[1])]);
+    } else if !exists {
+      bail!("{des}: 'position' is required to place a new device.");
+    }
+    if let Some(r) = opt_f64(d, "rotation")? {
+      params["rotation"] = json!(udeg(r));
+    }
+    if let Some(m) = opt_bool(d, "bottom")? {
+      params["mirror"] = json!(m);
+    }
+    if exists {
+      if let Some(l) = opt_bool(d, "lock")? {
+        params["locked"] = json!(l);
+      }
+      ctx.rpc("DeviceInstance/set", params)?;
+    } else {
+      ctx.rpc("DeviceInstance/add", params)?;
+      if let Some(true) = opt_bool(d, "lock")? {
+        ctx.rpc(
+          "DeviceInstance/set",
+          json!({"obj": board["obj"], "component": comp.uuid, "locked": true}),
+        )?;
+      }
+    }
+    placed.push((des.to_string(), comp.uuid.clone()));
+  }
+  let root = board_content(ctx, &board)?;
+  let pads = model::pads(ctx, &board["obj"])?;
+  let mut cy = Courtyards {
+    ctx,
+    prj: prj.obj.clone(),
+    cache: HashMap::new(),
+  };
+  let mut result = Vec::new();
+  for (des, uuid) in &placed {
+    if let Some(dev) = root.all("device").find(|x| x.uuid() == uuid) {
+      result.push(json!({
+        "designator": des, "position": dev.point("position"), "rotation": dev.num("rotation"),
+        "side": if dev.flag("flip") { "bottom" } else { "top" },
+        "courtyard": rbox(cy.bbox(dev, &pads)),
+      }));
+    }
+  }
+  let unplaced = circuit
+    .comps
+    .iter()
+    .filter(|c| {
+      c.device.is_some() && !root.all("device").any(|d| d.uuid() == c.uuid)
+    })
+    .count();
+  Ok(Out::Json(
+    json!({"placed": result, "remaining_unplaced_with_device": unplaced}),
+  ))
+}
+
+/// A net segment in the routing model.
+struct Seg {
+  /// The segment node (with UUID and net).
+  node: S,
+  /// Whether it exists on the board.
+  orig: bool,
+  /// Whether it was merged into another one (to be removed).
+  removed: bool,
+  /// Whether it was modified.
+  dirty: bool,
+}
+
+impl Seg {
+  /// The net UUID.
+  fn net(&self) -> Option<&str> {
+    self.node.val("net").filter(|n| *n != "none")
+  }
+
+  /// Position of a junction or via of this segment.
+  fn anchor_pos(&self, uuid: &str) -> Option<[f64; 2]> {
+    self
+      .node
+      .children()
+      .iter()
+      .find(|c| matches!(c.name(), "junction" | "via") && c.uuid() == uuid)
+      .and_then(|c| c.point("position"))
+  }
+
+  /// Add a child item.
+  fn push(&mut self, item: S) {
+    if let Some(c) = self.node.children_mut() {
+      c.push(item);
+    }
+    self.dirty = true;
+  }
+}
+
+/// A resolved trace end.
+struct End {
+  /// The anchor as S-expression text, e.g. `(junction <uuid>)`.
+  anchor: String,
+  /// The position.
+  pos: [f64; 2],
+  /// The segment the anchor belongs to (if any).
+  seg: Option<usize>,
+  /// The net of the anchor (pads and segments).
+  net: Option<String>,
+  /// Trace to split (segment index, trace UUID) with a new junction.
+  split: Option<(usize, String)>,
+  /// A new junction needs to be added at `pos` (free end, split).
+  new_junction: Option<String>,
+}
+
+/// The routing model of a board.
+struct Router<'a> {
+  /// All segments.
+  segs: Vec<Seg>,
+  /// All pads.
+  pads: &'a [J],
+  /// The circuit.
+  circuit: &'a Circuit,
+}
+
+impl Router<'_> {
+  /// Position of a trace end anchor (`from`/`to` node).
+  fn end_pos(&self, seg: &Seg, end: &S) -> Option<[f64; 2]> {
+    if let Some(dev) = end.val("device") {
+      let pad = end.val("pad")?;
+      return self
+        .pads
+        .iter()
+        .find(|p| p["device"] == dev && p["uuid"] == pad)
+        .map(|p| util::pt(&p["position"]));
+    }
+    let uuid = end.val("junction").or(end.val("via"))?;
+    seg.anchor_pos(uuid)
+  }
+
+  /// Resolve a trace end specification.
+  fn resolve(&self, spec: &J, layer: &str) -> R<End> {
+    if let Some(r) = spec.as_str() {
+      for kind in ["via", "junction"] {
+        if let Some(uuid) = r.strip_prefix(&format!("{kind}:")) {
+          for (i, s) in self.segs.iter().enumerate() {
+            if let Some(pos) = s.anchor_pos(uuid) {
+              return Ok(End {
+                anchor: format!("({kind} {uuid})"),
+                pos,
+                seg: Some(i),
+                net: s.net().map(str::to_string),
+                split: None,
+                new_junction: None,
+              });
+            }
+          }
+          bail!("No {kind} with id {uuid} exists on this board.");
+        }
+      }
+      let pad = model::find_pad(self.pads, self.circuit, r)?;
+      self.check_pad_layer(pad, r, layer)?;
+      return Ok(End {
+        anchor: format!(
+          "(device {}) (pad {})",
+          pad["device"].as_str().unwrap_or(""),
+          pad["uuid"].as_str().unwrap_or("")
+        ),
+        pos: util::pt(&pad["position"]),
+        seg: None,
+        net: pad["net"].as_str().map(str::to_string),
+        split: None,
+        new_junction: None,
+      });
+    }
+    let pos = util::point(spec, "trace end")?;
+    let near =
+      |p: [f64; 2]| (p[0] - pos[0]).abs() < TOL && (p[1] - pos[1]).abs() < TOL;
+    // Vias and junctions.
+    for (i, s) in self.segs.iter().enumerate() {
+      for c in s.node.children() {
+        if matches!(c.name(), "via" | "junction")
+          && c.point("position").is_some_and(near)
+        {
+          return Ok(End {
+            anchor: format!("({} {})", c.name(), c.uuid()),
+            pos,
+            seg: Some(i),
+            net: s.net().map(str::to_string),
+            split: None,
+            new_junction: None,
+          });
+        }
+      }
+    }
+    // Pads.
+    if let Some(pad) = self
+      .pads
+      .iter()
+      .find(|p| near(util::pt(&p["position"])) && !p["device"].is_null())
+    {
+      let r = format!(
+        "{}.{}",
+        self
+          .circuit
+          .designator(pad["device"].as_str().unwrap_or("")),
+        pad["name"].as_str().unwrap_or("")
+      );
+      self.check_pad_layer(pad, &r, layer)?;
+      return Ok(End {
+        anchor: format!(
+          "(device {}) (pad {})",
+          pad["device"].as_str().unwrap_or(""),
+          pad["uuid"].as_str().unwrap_or("")
+        ),
+        pos,
+        seg: None,
+        net: pad["net"].as_str().map(str::to_string),
+        split: None,
+        new_junction: None,
+      });
+    }
+    // Traces on the same layer (T-junction).
+    for (i, s) in self.segs.iter().enumerate() {
+      for t in s
+        .node
+        .all("trace")
+        .filter(|t| t.val("layer") == Some(layer))
+      {
+        let (Some(a), Some(b)) = (
+          t.child("from").and_then(|e| self.end_pos(s, e)),
+          t.child("to").and_then(|e| self.end_pos(s, e)),
+        ) else {
+          continue;
+        };
+        let w = t.num("width").unwrap_or(0.2) / 2.0;
+        if let Some(p) = project_on_segment(pos, a, b, w.max(TOL)) {
+          let j = new_uuid();
+          return Ok(End {
+            anchor: format!("(junction {j})"),
+            pos: p,
+            seg: Some(i),
+            net: s.net().map(str::to_string),
+            split: Some((i, t.uuid().to_string())),
+            new_junction: Some(j),
+          });
+        }
+      }
+    }
+    let j = new_uuid();
+    Ok(End {
+      anchor: format!("(junction {j})"),
+      pos,
+      seg: None,
+      net: None,
+      split: None,
+      new_junction: Some(j),
+    })
+  }
+
+  /// Check that a pad exists on the trace layer.
+  fn check_pad_layer(&self, pad: &J, r: &str, layer: &str) -> R<()> {
+    let layers: Vec<&str> = pad["geometries"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter_map(|g| g["layer"].as_str())
+      .collect();
+    if !layers.is_empty() && !layers.contains(&layer) {
+      bail!("Pad {r} is not on layer {layer} (only on {}); use a via to change the layer.", layers.join(", "));
+    }
+    Ok(())
+  }
+
+  /// Merge segment `from` into segment `into`.
+  fn merge(&mut self, into: usize, from: usize) {
+    if into == from {
+      return;
+    }
+    let items: Vec<S> = self.segs[from]
+      .node
+      .children()
+      .iter()
+      .filter(|c| matches!(c.name(), "via" | "junction" | "trace"))
+      .cloned()
+      .collect();
+    for item in items {
+      self.segs[into].push(item);
+    }
+    self.segs[from].removed = true;
+    self.segs[from].dirty = true;
+  }
+
+  /// Split a trace at a new junction.
+  fn split(&mut self, seg: usize, trace: &str, junction: &str) {
+    let node = &mut self.segs[seg].node;
+    let Some(children) = node.children_mut() else {
+      return;
+    };
+    let Some(idx) = children
+      .iter()
+      .position(|c| c.name() == "trace" && c.uuid() == trace)
+    else {
+      return;
+    };
+    let old = children[idx].clone();
+    let j = S::L("junction".into(), vec![S::A(junction.into())]);
+    let mut first = old.clone();
+    let mut second = old.clone();
+    if let Some(c) = first.children_mut() {
+      if let Some(to) = c.iter_mut().find(|x| x.name() == "to") {
+        *to = S::L("to".into(), vec![j.clone()]);
+      }
+    }
+    if let Some(c) = second.children_mut() {
+      c[0] = S::A(new_uuid());
+      if let Some(from) = c.iter_mut().find(|x| x.name() == "from") {
+        *from = S::L("from".into(), vec![j]);
+      }
+    }
+    children[idx] = first;
+    children.push(second);
+    self.segs[seg].dirty = true;
+  }
+
+  /// Follow merges: the live segment an index refers to.
+  fn live(&self, i: usize, merged_into: &HashMap<usize, usize>) -> usize {
+    let mut i = i;
+    while let Some(&j) = merged_into.get(&i) {
+      i = j;
+    }
+    i
+  }
+}
+
+/// Project a point onto a line segment, if within `dist`.
+fn project_on_segment(
+  p: [f64; 2],
+  a: [f64; 2],
+  b: [f64; 2],
+  dist: f64,
+) -> Option<[f64; 2]> {
+  let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+  let len2 = dx * dx + dy * dy;
+  if len2 == 0.0 {
+    return None;
+  }
+  let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2;
+  if !(0.0..=1.0).contains(&t) {
+    return None;
+  }
+  let q = [a[0] + t * dx, a[1] + t * dy];
+  let d = ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt();
+  (d <= dist).then_some([util::round(q[0]), util::round(q[1])])
+}
+
+/// The `board_route` tool.
+fn route(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let board = prj.board(args)?;
+  let circuit = Circuit::load(ctx, &prj.obj)?;
+  let root = board_content(ctx, &board)?;
+  let pads = model::pads(ctx, &board["obj"])?;
+  let inner = inner_layers(&root);
+  let rules = root.child("design_rules");
+  let default_width = rules
+    .and_then(|r| r.num("default_trace_width"))
+    .unwrap_or(0.5);
+  let default_drill = rules
+    .and_then(|r| r.num("default_via_drill_diameter"))
+    .unwrap_or(0.3);
+  let mut router = Router {
+    segs: root
+      .all("netsegment")
+      .map(|s| Seg {
+        node: s.clone(),
+        orig: true,
+        removed: false,
+        dirty: false,
+      })
+      .collect(),
+    pads: &pads,
+    circuit: &circuit,
+  };
+  let net_uuid = |name: &str| -> R<String> {
+    circuit
+      .net(name)
+      .map(|n| n.uuid.clone())
+      .ok_or_else(|| ToolError(format!("No net '{name}' exists.")))
+  };
+  let mut new_vias = Vec::new();
+  let mut new_traces = Vec::new();
+  let mut bounds: Vec<[f64; 2]> = Vec::new();
+  for v in util::arr(args, "vias")? {
+    let pos = util::point(&v["position"], "position")?;
+    let net = net_uuid(req_str(v, "net")?)?;
+    let drill = opt_f64(v, "drill")?.unwrap_or(default_drill);
+    let size = opt_f64(v, "size")?.map(fmt).unwrap_or("auto".into());
+    let uuid = new_uuid();
+    let text = format!(
+      "(netsegment {} (net {net}) (via {uuid} (from top_cu) (to bot_cu) (position {} {}) (drill {}) (size {size}) (exposure off)))",
+      new_uuid(),
+      fmt(pos[0]),
+      fmt(pos[1]),
+      fmt(drill)
+    );
+    router.segs.push(Seg {
+      node: sexpr::parse_one(&text)?,
+      orig: false,
+      removed: false,
+      dirty: true,
+    });
+    new_vias.push(uuid);
+    bounds.push(pos);
+  }
+  let mut merged_into: HashMap<usize, usize> = HashMap::new();
+  let mut widths = Vec::new();
+  for t in util::arr(args, "traces")? {
+    let layer = cu_layer(req_str(t, "layer")?, inner)?;
+    let width = opt_f64(t, "width")?.unwrap_or(default_width);
+    widths.push(width);
+    let from = router.resolve(&t["from"], &layer)?;
+    let to = router.resolve(&t["to"], &layer)?;
+    // Determine the net.
+    let mut net: Option<String> =
+      opt_str(t, "net")?.map(net_uuid).transpose()?;
+    for (end, label) in [(&from, "from"), (&to, "to")] {
+      if let Some(n) = &end.net {
+        match &net {
+          Some(x) if x != n => bail!(
+            "Trace end '{label}' belongs to net '{}', but the trace connects net '{}'. Traces must connect copper of one net.",
+            circuit.net_name(n).unwrap_or("?"),
+            circuit.net_name(x).unwrap_or("?")
+          ),
+          _ => net = Some(n.clone()),
+        }
+      }
+    }
+    let Some(net) = net else {
+      bail!("Cannot determine the net of the trace, pass 'net'.");
+    };
+    // Determine the target segment and merge the involved ones.
+    let segs: Vec<usize> = [from.seg, to.seg]
+      .iter()
+      .flatten()
+      .map(|i| router.live(*i, &merged_into))
+      .collect();
+    let target = match segs.first() {
+      Some(&i) => i,
+      None => {
+        let text = format!("(netsegment {} (net {net}))", new_uuid());
+        router.segs.push(Seg {
+          node: sexpr::parse_one(&text)?,
+          orig: false,
+          removed: false,
+          dirty: true,
+        });
+        router.segs.len() - 1
+      }
+    };
+    for &s in &segs[1..] {
+      if s != target {
+        router.merge(target, s);
+        merged_into.insert(s, target);
+      }
+    }
+    // Splits and new junctions.
+    for end in [&from, &to] {
+      if let Some(j) = &end.new_junction {
+        router.segs[target].push(sexpr::parse_one(&format!(
+          "(junction {j} (position {} {}))",
+          fmt(end.pos[0]),
+          fmt(end.pos[1])
+        ))?);
+      }
+      if let (Some((_, trace)), Some(j)) = (&end.split, &end.new_junction) {
+        router.split(target, trace, j);
+      }
+    }
+    // The traces.
+    let mut prev = from.anchor.clone();
+    bounds.push(from.pos);
+    let mut points = Vec::new();
+    for p in util::arr(t, "points")? {
+      points.push(util::point(p, "points")?);
+    }
+    for p in points {
+      let j = new_uuid();
+      router.segs[target].push(sexpr::parse_one(&format!(
+        "(junction {j} (position {} {}))",
+        fmt(p[0]),
+        fmt(p[1])
+      ))?);
+      let uuid = new_uuid();
+      router.segs[target].push(sexpr::parse_one(&format!("(trace {uuid} (layer {layer}) (width {}) (from {prev}) (to (junction {j})))", fmt(width)))?);
+      new_traces.push(uuid);
+      prev = format!("(junction {j})");
+      bounds.push(p);
+    }
+    let uuid = new_uuid();
+    router.segs[target].push(sexpr::parse_one(&format!(
+      "(trace {uuid} (layer {layer}) (width {}) (from {prev}) (to {}))",
+      fmt(width),
+      to.anchor
+    ))?);
+    new_traces.push(uuid);
+    bounds.push(to.pos);
+  }
+  if new_vias.is_empty() && new_traces.is_empty() {
+    bail!("Nothing to do, pass 'traces' and/or 'vias'.");
+  }
+  // Apply.
+  let removed: Vec<String> = router
+    .segs
+    .iter()
+    .filter(|s| s.orig && s.removed)
+    .map(|s| s.node.uuid().to_string())
+    .collect();
+  let dirty: Vec<&Seg> = router
+    .segs
+    .iter()
+    .filter(|s| s.orig && s.dirty && !s.removed)
+    .collect();
+  let new: Vec<S> = router
+    .segs
+    .iter()
+    .filter(|s| !s.orig && !s.removed)
+    .map(|s| s.node.clone())
+    .collect();
+  let mut undo_steps = 1;
+  if removed.is_empty() {
+    let update: Vec<S> = dirty.iter().map(|s| s.node.clone()).collect();
+    board_edit(ctx, &board, &new, &update, &[])?;
+  } else {
+    // Merged segments: remove the old ones first, then add the merged
+    // ones (keeping the UUIDs), to never have duplicate UUIDs.
+    let mut remove = removed.clone();
+    remove.extend(dirty.iter().map(|s| s.node.uuid().to_string()));
+    board_edit(ctx, &board, &[], &[], &remove)?;
+    let mut add = new.clone();
+    add.extend(dirty.iter().map(|s| s.node.clone()));
+    if let Err(e) = board_edit(ctx, &board, &add, &[], &[]) {
+      let _ = ctx.rpc("UndoStack/undo", json!({"obj": prj.obj}));
+      return Err(e);
+    }
+    undo_steps = 2;
+  }
+  let mut result = json!({
+    "net_traces_added": new_traces.len(), "vias": new_vias,
+    "trace_width": widths.first(), "undo_steps": undo_steps,
+  });
+  if opt_bool(args, "check")?.unwrap_or(true) {
+    let area = bbox(bounds.into_iter()).map(|b| {
+      [
+        [b[0][0] - 1.0, b[0][1] - 1.0],
+        [b[1][0] + 1.0, b[1][1] + 1.0],
+      ]
+    });
+    let r =
+      ctx.rpc("RuleCheck/run", json!({"obj": board["obj"], "quick": true}))?;
+    let violations: Vec<J> = r["messages"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter(|m| m["approved"] != json!(true))
+      .filter(|m| {
+        let pts: Vec<[f64; 2]> = m["locations"]
+          .as_array()
+          .into_iter()
+          .flatten()
+          .flat_map(|p| p.as_array().cloned().unwrap_or_default())
+          .map(|v| util::pt(&v))
+          .collect();
+        match (area, bbox(pts.into_iter())) {
+          (Some(a), Some(b)) => overlaps(a, b),
+          _ => false,
+        }
+      })
+      .take(10)
+      .map(|m| {
+        json!(format!(
+          "{}: {}",
+          m["severity"].as_str().unwrap_or(""),
+          m["message"].as_str().unwrap_or("")
+        ))
+      })
+      .collect();
+    result["violations_nearby"] = json!(violations);
+  }
+  Ok(Out::Json(result))
+}
+
+/// Whether two boxes overlap.
+fn overlaps(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
+  a[0][0] <= b[1][0]
+    && b[0][0] <= a[1][0]
+    && a[0][1] <= b[1][1]
+    && b[0][1] <= a[1][1]
+}
+
+/// Normalize a box from two corners.
+fn norm_box(a: [f64; 2], b: [f64; 2]) -> [[f64; 2]; 2] {
+  [
+    [a[0].min(b[0]), a[1].min(b[1])],
+    [a[0].max(b[0]), a[1].max(b[1])],
+  ]
+}
+
+/// Whether a line segment (with half width) touches a box.
+fn segment_touches(
+  a: [f64; 2],
+  b: [f64; 2],
+  hw: f64,
+  bx: [[f64; 2]; 2],
+) -> bool {
+  let bx = [
+    [bx[0][0] - hw, bx[0][1] - hw],
+    [bx[1][0] + hw, bx[1][1] + hw],
+  ];
+  let inside = |p: [f64; 2]| {
+    p[0] >= bx[0][0] && p[0] <= bx[1][0] && p[1] >= bx[0][1] && p[1] <= bx[1][1]
+  };
+  if inside(a) || inside(b) {
+    return true;
+  }
+  // Sample along the segment (good enough for small boxes).
+  let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+  let step = ((bx[1][0] - bx[0][0]).min(bx[1][1] - bx[0][1]) / 2.0).max(0.01);
+  let n = ((len / step).ceil() as usize).min(100_000);
+  (1..n).any(|i| {
+    let t = i as f64 / n as f64;
+    inside([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])])
+  })
+}
+
+/// The `board_items` tool.
+fn items(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let board = prj.board(args)?;
+  let circuit = Circuit::load(ctx, &prj.obj)?;
+  let root = board_content(ctx, &board)?;
+  let pads = model::pads(ctx, &board["obj"])?;
+  let inner = inner_layers(&root);
+  let area = match util::arr(args, "area")? {
+    [] => None,
+    [p0, p1] => {
+      Some(norm_box(util::point(p0, "area")?, util::point(p1, "area")?))
+    }
+    _ => bail!("'area' must be two corners [[x1, y1], [x2, y2]]."),
+  };
+  let net_filter = match opt_str(args, "net")? {
+    Some(n) => Some(
+      circuit
+        .net(n)
+        .ok_or_else(|| ToolError(format!("No net '{n}' exists.")))?
+        .uuid
+        .clone(),
+    ),
+    None => None,
+  };
+  let layer_filter = opt_str(args, "layer")?.map(|l| any_layer(l, inner));
+  let types: Vec<&str> = util::arr(args, "types")?
+    .iter()
+    .filter_map(J::as_str)
+    .collect();
+  let want = |t: &str| types.is_empty() || types.contains(&t);
+  let limit = args["limit"].as_u64().unwrap_or(200) as usize;
+  let in_area = |b: Option<[[f64; 2]; 2]>| match (area, b) {
+    (Some(a), Some(b)) => overlaps(a, b),
+    (Some(_), None) => false,
+    (None, _) => true,
+  };
+  let net_ok =
+    |n: Option<&str>| net_filter.as_deref().is_none_or(|f| n == Some(f));
+  let layer_ok =
+    |l: Option<&str>| layer_filter.as_deref().is_none_or(|f| l == Some(f));
+  let net_name =
+    |n: Option<&str>| n.and_then(|n| circuit.net_name(n)).map(str::to_string);
+  let mut out: Vec<J> = Vec::new();
+  // Copper per layer which blocks the area (other nets).
+  let mut blocked: HashMap<String, Vec<String>> = HashMap::new();
+  let mut block = |layer: &str, what: String, net: Option<&str>| {
+    if area.is_some() && (net_filter.is_none() || net != net_filter.as_deref())
+    {
+      blocked.entry(layer.to_string()).or_default().push(what);
+    }
+  };
+  let mut cy = Courtyards {
+    ctx,
+    prj: prj.obj.clone(),
+    cache: HashMap::new(),
+  };
+  if want("device") {
+    for d in root.all("device") {
+      let b = cy.bbox(d, &pads);
+      if in_area(b) && net_filter.is_none() {
+        out.push(json!({
+          "type": "device", "designator": circuit.designator(d.uuid()), "id": d.uuid(),
+          "position": d.point("position"), "rotation": d.num("rotation"),
+          "side": if d.flag("flip") { "bottom" } else { "top" }, "courtyard": rbox(b), "locked": d.flag("lock"),
+        }));
+      }
+    }
+  }
+  for p in &pads {
+    let net = p["net"].as_str();
+    let r = format!(
+      "{}.{}",
+      circuit.designator(p["device"].as_str().unwrap_or("")),
+      p["name"].as_str().unwrap_or("")
+    );
+    for g in p["geometries"].as_array().into_iter().flatten() {
+      let layer = g["layer"].as_str().unwrap_or("");
+      let gb = bbox(
+        g["outlines"]
+          .as_array()
+          .into_iter()
+          .flatten()
+          .flat_map(|o| o.as_array().cloned().unwrap_or_default())
+          .map(|v| util::pt(&v)),
+      );
+      if area.is_some() && in_area(gb) && layer.ends_with("_cu") {
+        block(layer, format!("pad {r}"), net);
+      }
+    }
+    let layers: Vec<&str> = p["geometries"]
+      .as_array()
+      .into_iter()
+      .flatten()
+      .filter_map(|g| g["layer"].as_str())
+      .collect();
+    let pb = bbox(
+      p["geometries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|g| g["outlines"].as_array().cloned().unwrap_or_default())
+        .flat_map(|o| o.as_array().cloned().unwrap_or_default())
+        .map(|v| util::pt(&v)),
+    );
+    if want("pad")
+      && (area.is_some() || net_filter.is_some())
+      && in_area(pb)
+      && net_ok(net)
+      && layer_filter.as_deref().is_none_or(|f| layers.contains(&f))
+    {
+      out.push(json!({"type": "pad", "id": r, "position": util::pt(&p["position"]), "net": net_name(net), "layers": layers}));
+    }
+  }
+  let pos_of = |seg: &S, end: Option<&S>| -> Option<[f64; 2]> {
+    let end = end?;
+    if let Some(dev) = end.val("device") {
+      let pad = end.val("pad")?;
+      return pads
+        .iter()
+        .find(|p| p["device"] == dev && p["uuid"] == pad)
+        .map(|p| util::pt(&p["position"]));
+    }
+    let uuid = end.val("junction").or(end.val("via"))?;
+    seg
+      .children()
+      .iter()
+      .find(|c| c.uuid() == uuid)
+      .and_then(|c| c.point("position"))
+  };
+  let end_name = |end: Option<&S>| -> J {
+    match end {
+      Some(e) if e.child("device").is_some() => {
+        let dev = e.val("device").unwrap_or("");
+        let pad = pads.iter().find(|p| {
+          p["device"] == dev && p["uuid"] == e.val("pad").unwrap_or("")
+        });
+        json!(format!(
+          "{}.{}",
+          circuit.designator(dev),
+          pad.and_then(|p| p["name"].as_str()).unwrap_or("?")
+        ))
+      }
+      Some(e) => json!(e.children().first().map(|c| format!(
+        "{}:{}",
+        c.name(),
+        c.uuid()
+      ))),
+      None => J::Null,
+    }
+  };
+  for seg in root.all("netsegment") {
+    let net = seg.val("net").filter(|n| *n != "none");
+    for v in seg.all("via") {
+      let p = v.point("position").unwrap_or([0.0, 0.0]);
+      let r = v.num("drill").unwrap_or(0.3);
+      let b = Some([[p[0] - r, p[1] - r], [p[0] + r, p[1] + r]]);
+      if area.is_some() && in_area(b) {
+        for l in std::iter::once("top_cu".to_string())
+          .chain((1..=inner).map(|i| format!("in{i}_cu")))
+          .chain(std::iter::once("bot_cu".to_string()))
+        {
+          block(&l, "via".into(), net);
+        }
+      }
+      if want("via")
+        && in_area(b)
+        && net_ok(net)
+        && layer_filter.as_deref().is_none_or(|f| f.ends_with("_cu"))
+      {
+        out.push(json!({"type": "via", "id": format!("via:{}", v.uuid()), "position": p, "net": net_name(net), "drill": v.num("drill"), "size": v.val("size")}));
+      }
+    }
+    for t in seg.all("trace") {
+      let (Some(a), Some(b)) =
+        (pos_of(seg, t.child("from")), pos_of(seg, t.child("to")))
+      else {
+        continue;
+      };
+      let layer = t.val("layer").unwrap_or("");
+      let w = t.num("width").unwrap_or(0.0);
+      let touches = area.is_none_or(|bx| segment_touches(a, b, w / 2.0, bx));
+      if area.is_some() && touches {
+        block(
+          layer,
+          format!("trace of net {}", net_name(net).unwrap_or_default()),
+          net,
+        );
+      }
+      if want("trace") && touches && net_ok(net) && layer_ok(Some(layer)) {
+        out.push(json!({
+          "type": "trace", "id": t.uuid(), "net": net_name(net), "layer": layer, "width": w,
+          "from": a, "to": b, "from_anchor": end_name(t.child("from")), "to_anchor": end_name(t.child("to")),
+        }));
+      }
+    }
+  }
+  let vbox = |n: &S| bbox(n.vertices().into_iter().map(|v| [v[0], v[1]]));
+  for (ty, name) in [
+    ("plane", "plane"),
+    ("zone", "zone"),
+    ("polygon", "polygon"),
+    ("text", "stroke_text"),
+    ("hole", "hole"),
+  ] {
+    if !want(ty) {
+      continue;
+    }
+    for item in root.all(name) {
+      let layer = item.val("layer");
+      let mut b = vbox(item);
+      if name == "stroke_text" {
+        let p = item.point("position").unwrap_or([0.0, 0.0]);
+        let h = item.num("height").unwrap_or(1.0);
+        b = Some([[p[0] - h, p[1] - h], [p[0] + h, p[1] + h]]);
+      }
+      if name == "hole" {
+        let d = item.num("diameter").unwrap_or(0.0) / 2.0;
+        b = b.map(|b| [[b[0][0] - d, b[0][1] - d], [b[1][0] + d, b[1][1] + d]]);
+      }
+      let net = item.val("net");
+      if !in_area(b)
+        || !(net_filter.is_none() || (name == "plane" && net_ok(net)))
+        || !layer_ok(layer) && layer_filter.is_some()
+      {
+        continue;
+      }
+      let mut j = json!({"type": ty, "id": item.uuid(), "bbox": rbox(b)});
+      if let Some(l) = layer {
+        j["layer"] = json!(l);
+      }
+      match name {
+        "plane" => {
+          j["net"] = json!(net_name(net));
+          j["priority"] = json!(item.num("priority"));
+        }
+        "zone" => {
+          j["rules"] =
+            json!(["no_copper", "no_planes", "no_exposure", "no_devices"]
+              .iter()
+              .filter(|r| item.flag(r))
+              .collect::<Vec<_>>());
+          if layer.is_none() {
+            j["layers"] = json!(["top", "inner", "bottom"]
+              .iter()
+              .filter(|r| item.flag(r))
+              .collect::<Vec<_>>());
+          }
+        }
+        "stroke_text" => {
+          j["text"] = json!(item.val("value"));
+          j["position"] = json!(item.point("position"));
+        }
+        "hole" => j["diameter"] = json!(item.num("diameter")),
+        _ => {}
+      }
+      out.push(j);
+    }
+  }
+  if want("text") && area.is_some() {
+    // Device texts (name/value) in the area.
+    for d in root.all("device") {
+      for t in d.all("stroke_text") {
+        let p = t.point("position").unwrap_or([0.0, 0.0]);
+        let h = t.num("height").unwrap_or(1.0);
+        if in_area(Some([[p[0] - h, p[1] - h], [p[0] + h, p[1] + h]]))
+          && layer_ok(t.val("layer"))
+        {
+          out.push(json!({"type": "device_text", "device": circuit.designator(d.uuid()), "id": t.uuid(), "layer": t.val("layer"), "text": t.val("value"), "position": p}));
+        }
+      }
+    }
+  }
+  let total = out.len();
+  out.truncate(limit);
+  let mut result = json!({"items": out});
+  if total > limit {
+    result["truncated"] = json!(format!(
+      "{total} items, only {limit} shown; use a smaller area or filters"
+    ));
+  }
+  if let Some(a) = area {
+    let mut free = Map::new();
+    let layers: Vec<String> = std::iter::once("top_cu".to_string())
+      .chain((1..=inner).map(|i| format!("in{i}_cu")))
+      .chain(std::iter::once("bot_cu".to_string()))
+      .collect();
+    for l in layers {
+      let blockers = blocked.get(&l).cloned().unwrap_or_default();
+      free.insert(
+        l,
+        if blockers.is_empty() {
+          json!(true)
+        } else {
+          json!(blockers.into_iter().take(5).collect::<Vec<_>>())
+        },
+      );
+    }
+    result["free"] = J::Object(free);
+    let outline = bbox(
+      root
+        .all("polygon")
+        .filter(|p| p.val("layer") == Some("brd_outlines"))
+        .flat_map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]])),
+    );
+    let in_cutout = root
+      .all("polygon")
+      .filter(|p| p.val("layer") == Some("brd_cutouts"))
+      .any(|p| vbox(p).is_some_and(|b| overlaps(a, b)));
+    result["within_board"] = json!(
+      outline.is_some_and(|o| a[0][0] >= o[0][0]
+        && a[0][1] >= o[0][1]
+        && a[1][0] <= o[1][0]
+        && a[1][1] <= o[1][1])
+        && !in_cutout
+    );
+  }
+  Ok(Out::Json(result))
+}
+
+/// The `board_status` tool.
+fn status(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj: Project = model::project(ctx, args)?;
+  let board = prj.board(args)?;
+  let circuit = Circuit::load(ctx, &prj.obj)?;
+  let root = board_content(ctx, &board)?;
+  let mut schematic_only: HashMap<String, bool> = HashMap::new();
+  let mut unplaced = Vec::new();
+  for c in &circuit.comps {
+    if root.all("device").any(|d| d.uuid() == c.uuid) {
+      continue;
+    }
+    let only = *schematic_only
+      .entry(c.lib_component.clone())
+      .or_insert_with(|| {
+        model::prj_lib_get(ctx, &prj.obj, "component", &c.lib_component)
+          .map(|x| x.flag("schematic_only"))
+          .unwrap_or(false)
+      });
+    if !only {
+      unplaced
+        .push(json!({"designator": c.name, "has_device": c.device.is_some()}));
+    }
+  }
+  unplaced.sort_by_key(|a| natural_key(a["designator"].as_str().unwrap_or("")));
+  let r = ctx.rpc("BoardEditor/get_airwires", json!({"obj": board["obj"]}))?;
+  let mut by_net: HashMap<String, Vec<J>> = HashMap::new();
+  let wires = r["airwires"].as_array().cloned().unwrap_or_default();
+  for w in &wires {
+    let name = w["net"]
+      .as_str()
+      .and_then(|n| circuit.net_name(n))
+      .unwrap_or("?")
+      .to_string();
+    by_net
+      .entry(name)
+      .or_default()
+      .push(json!([util::pt(&w["from"]), util::pt(&w["to"])]));
+  }
+  let mut nets: Vec<J> = by_net
+    .into_iter()
+    .map(|(net, list)| json!({"net": net, "count": list.len(), "examples": list.into_iter().take(3).collect::<Vec<_>>()}))
+    .collect();
+  nets.sort_by(|a, b| a["net"].as_str().cmp(&b["net"].as_str()));
+  Ok(Out::Json(json!({
+    "board": board["name"], "placed_devices": root.all("device").count(),
+    "unplaced_parts": unplaced, "airwires_total": wires.len(), "airwires_by_net": nets,
+    "complete": unplaced.is_empty() && wires.is_empty(),
+  })))
+}

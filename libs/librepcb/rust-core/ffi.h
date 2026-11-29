@@ -693,6 +693,17 @@ double ffi_math_arc_radius_and_center(double dx,
                                       double * NONNULL y);
 
 /**
+ * Run the MCP server on stdio until stdin is closed (blocking).
+ *
+ * - `config_dir`: Directory where the RPC client key is stored.
+ * - `version`: The application version.
+ *
+ * Returns the process exit code.
+ */
+int32_t ffi_run_mcp_server(const QString * NONNULL config_dir,
+                           const QString * NONNULL version);
+
+/**
  * Wrapper for [renumber_components].
  *
  * Connections are passed as `(symbol index, net segment ID)` pairs, i.e.

@@ -75,7 +75,6 @@ Information about a workspace.
 |------|------|-------------|
 | `path` | `string` | Absolute file path to the workspace. |
 | `projects_path` | `string` | Absolute file path to the projects root directory in the workspace. |
-| `libraries_path` | `string` | Absolute file path to the libraries root directory in the workspace. Local (editable) libraries are located in its subdirectory `local/`, remote (read-only) libraries in `remote/`. |
 
 ---
 
@@ -166,6 +165,7 @@ A summary of an open project.
 | `version` | `string` | The project version. |
 | `path` | `string` | The file path of the project file. If the project is located within the workspace projects folder, a relative path is returned, otherwise an absolute path. |
 | `dirty` | `bool` | Whether the project has unsaved changes (i.e. its undo stack is not clean, or any manual, untracked changes have been made). |
+| `current` | `bool` | Whether the project is the currently active project in the current window, i.e. the project the user is currently looking at. |
 
 ---
 
@@ -203,6 +203,7 @@ A summary of a schematic sheet.
 | `obj` | `handle` | The opaque handle of the schematic (see `SchematicEditor`). |
 | `uuid` | `uuid` | The schematic UUID. |
 | `name` | `string` | The schematic name. |
+| `current` | `bool` | Whether the schematic is the currently active tab in the current window. |
 
 ---
 
@@ -217,6 +218,7 @@ A summary of a board.
 | `obj` | `handle` | The opaque handle of the board (see `BoardEditor`). |
 | `uuid` | `uuid` | The board UUID. |
 | `name` | `string` | The board name. |
+| `current` | `bool` | Whether the board is the currently active (2D) tab in the current window. |
 
 ---
 
@@ -643,8 +645,8 @@ Get the content of a specific library element (e.g. to inspect the pins of a sym
 | Name | Type | Description |
 |------|------|-------------|
 | `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | Type of the library element. |
-| `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
-| `uuid` | `uuid` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number will be returned. If omitted, the `path` argument must be passed instead. |
+| `path` | `string?` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
+| `uuid` | `uuid?` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number will be returned. If omitted, the `path` argument must be passed instead. |
 
 **Result:**
 
@@ -786,8 +788,8 @@ Open an existing library element in an editor tab. If the element is already ope
 | Name | Type | Description |
 |------|------|-------------|
 | `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | Type of the library element (only symbol, package, component or device). |
-| `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
-| `uuid` | `uuid` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number is opened. If omitted, the `path` argument must be passed instead. |
+| `path` | `string?` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
+| `uuid` | `uuid?` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number is opened. If omitted, the `path` argument must be passed instead. |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
@@ -1240,6 +1242,34 @@ Get the circuit of the project, i.e. all component instances (with their designa
 | Name | Type | Description |
 |------|------|-------------|
 | `content` | `SExpr` | The complete circuit in its current state, as it would be written to the `circuit/circuit.lp` file. |
+
+
+**Since:** 2.2.0
+
+---
+
+### ProjectEditor/get_library_element {#doc_rpc_api_method_ProjectEditor_get_library_element}
+
+Get a library element from the project's own library (the copies of the library elements used by the project, which may differ from the workspace libraries), e.g. to look up the signal names of a component or the courtyard of a package used on a board.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `obj` | `handle` | The opaque receiver handle of this method. |
+| `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | Type of the library element (only symbol, package, component or device). |
+| `uuid` | `uuid` | UUID of the library element. |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `uuid` | `uuid` | UUID of the library element. |
+| `version` | `string` | Version of the library element. |
+| `name` | `string` | Name of the library element (default locale). |
+| `content` | `SExpr` | The complete library element, as stored in its main file within the project (e.g. `library/sym/<uuid>/symbol.lp`). |
 
 
 **Since:** 2.2.0
@@ -1896,7 +1926,8 @@ Render a schematic sheet, a board, a symbol or a package footprint into image fi
 | `obj` | `handle` | The opaque receiver handle of this method. |
 | `path` | `string` | Absolute destination file path. If not provided, the file(s) will be returned as binary blobs in the response. |
 | `format` | `string` (default: `png`) | Image format ("png", "jpg", "svg", "pdf", ...). Only respected if `path` is absent. If `path` is given, the format will be auto-detected from its file extension. |
-| `dpi` | `int` (default: `300`) | Resolution in pixels per inch (for pixmap formats). |
+| `dpi` | `int` (default: `300`) | Resolution in pixels per inch (for pixmap formats). May be reduced automatically, see `max_size`. |
+| `max_size` | `int?` | Maximum size of the longest image side in pixels (for pixmap formats). If the image would be larger at the requested `dpi`, the resolution is reduced accordingly (see the `dpi` result). Useful to limit the amount of data, e.g. for AI agents. If omitted, the size is not limited. |
 | `region` | `array` of `Point` | Region to render, as two opposite corners `[<Point>, <Point>]` in scene coordinates (e.g. to render a detail at a high DPI). If omitted, the bounding rectangle of the whole content is rendered. |
 | `layers` | `array` of [`GraphicsExportLayer`](@ref doc_rpc_api_type_GraphicsExportLayer) | Layers to render, ordered from top-most to bottom-most (later layers are painted below earlier ones). If omitted, all default layers with their default colors are rendered (see `get_layers`). |
 | `footprint` | `uuid?` | The footprint to render (only for package editors). If omitted, the footprint currently shown in the editor is rendered. |
@@ -1913,6 +1944,7 @@ Render a schematic sheet, a board, a symbol or a package footprint into image fi
 | `paths` | `array` of `string` | Absolute file paths to the written output files. Only provided if a `path` was passed (otherwise nil). |
 | `files` | `array` of `binary` | Output files (image or PDF) in the requested format as binary blobs. Only provided if `path` was not passed (otherwise nil). |
 | `regions` | `array` of [`GraphicsExportRegion`](@ref doc_rpc_api_type_GraphicsExportRegion) | The scene region represented by each output file (same order as `paths` or `files`), e.g. to map pixels back to scene coordinates. |
+| `dpi` | `int` | The resolution which was actually used (lower than the requested one if limited by `max_size`). |
 | `errors` | `array` of `string` | Any occurred rendering errors if the image could be rendered partially (delivered in a notification before the response). |
 
 

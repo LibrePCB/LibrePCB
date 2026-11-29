@@ -1,0 +1,733 @@
+//! Schematic tools: add, modify and connect parts.
+
+use librepcb_rpc::Value as Mp;
+use serde_json::{json, Map, Value as J};
+
+use super::{a, b, e, n, obj, project_sel, pt, s, sheet_sel, Out, Tool};
+use crate::bail;
+use crate::ctx::Ctx;
+use crate::model::{self, content, lib_find, lib_get, Circuit};
+use crate::sexpr::{self, S};
+use crate::util::{
+  self, deg, fmt, new_uuid, nm, opt_bool, opt_f64, opt_point, opt_str, req_str,
+  udeg, ToolError, R,
+};
+
+/// Width of schematic wires.
+const WIRE_WIDTH: &str = "0.15875";
+
+/// Register the tools.
+pub fn register(tools: &mut Vec<Tool>) {
+  let part = json!({"type": "object", "properties": {
+    "component": s("Name or UUID of the library component, e.g. 'Resistor'"),
+    "device": s("Optional name or UUID of the library device (defines footprint and part; can also be chosen later)"),
+    "mpn": s("Optional part number of the device to order (required if the device has several parts)"),
+    "designator": s("Optional designator, e.g. 'R1' (default: next free one)"),
+    "value": s("Optional value text (default: from the component, e.g. '{{RESISTANCE}}')"),
+    "attributes": {"type": "object", "description": "Attribute values, with SI prefix/unit, e.g. {\"RESISTANCE\": \"100k\"}, {\"CAPACITANCE\": \"4.7u\"}, {\"VOLTAGE\": \"16V\"}", "additionalProperties": {"type": "string"}},
+    "position": pt("Position of the (first) symbol, on the 2.54 mm grid"),
+    "rotation": n("Rotation in degrees (multiple of 90), default 0"),
+    "mirror": b("Mirror the symbol(s), default false"),
+    "variant": s("Symbol variant name (see library_get), default: the first one"),
+    "gates": a(s(""), "Suffixes of the gates to place, default: all gates (placed relative to 'position' as defined in the component)"),
+  }, "required": ["component", "position"], "additionalProperties": false});
+  tools.push(Tool {
+    name: "parts_add",
+    description: "Add parts (components from the workspace libraries) to a schematic \
+      sheet. Choose the device now (or later with parts_modify / board_place) to define \
+      footprint and part number. Returns the designators and the pin positions of the \
+      placed symbols. Leave space between parts for wires and labels (e.g. 10-20 mm).",
+    schema: obj(vec![("project", project_sel()), ("sheet", sheet_sel()), ("parts", a(part, "The parts to add"))], &["parts"]),
+    read_only: false,
+    handler: parts_add,
+  });
+  let modify = json!({"type": "object", "properties": {
+    "designator": s("Designator of the part, e.g. 'R1'"),
+    "new_designator": s("Change the designator"),
+    "value": s("Change the value"),
+    "attributes": {"type": "object", "description": "Set attributes (replaces all), e.g. {\"RESISTANCE\": \"10k\"}", "additionalProperties": {"type": "string"}},
+    "device": {"type": ["string", "null"], "description": "Change the device (name or UUID), null for none. The board footprint is not changed (use board_place)"},
+    "mpn": s("Part number of the device to order"),
+    "gate": s("Gate suffix of the symbol to move (multi-gate parts), default: the first symbol"),
+    "position": pt("Move the symbol to this position"),
+    "rotation": n("Rotate the symbol (degrees)"),
+    "mirror": b("Mirror the symbol"),
+    "remove": b("Remove the part from schematics and boards (with its wires and traces)"),
+  }, "required": ["designator"], "additionalProperties": false});
+  tools.push(Tool {
+    name: "parts_modify",
+    description: "Modify parts: designator, value, attributes, device/part number, move, \
+      rotate or mirror a symbol, or remove parts. Wires attached to moved pins stay \
+      attached (net label stubs created by schematic_connect move along); re-check long \
+      wires with render.",
+    schema: obj(vec![("project", project_sel()), ("parts", a(modify, "The modifications"))], &["parts"]),
+    read_only: false,
+    handler: parts_modify,
+  });
+  let conn = json!({"type": "object", "properties": {
+    "pins": a(s(""), "Pins to connect, as '<designator>.<pin>' (e.g. 'U1.VCC', 'U1A.OUT' for a gate)"),
+    "net": s("Net name, e.g. 'GND' (created if needed). Default: the existing net of the pins, else a new net with automatic name"),
+    "style": e(&["label", "wire"], "'label' (default): a short wire with a net label at each pin (pins with the same label are connected, also across sheets); 'wire': wires from pin to pin (pins on the same sheet)"),
+    "points": a(pt(""), "'wire' with 2 pins only: corner points of the wire"),
+  }, "required": ["pins"], "additionalProperties": false});
+  tools.push(Tool {
+    name: "schematic_connect",
+    description: "Connect pins to nets in a schematic sheet, several connections in one \
+      call (one undo step). Pins which are connected to different named nets are only \
+      connected if 'merge' is set. Also disconnects pins (removes their wires). Returns \
+      the resulting nets. Supply symbols (e.g. GND) are parts, connect their pin to \
+      the net like any other pin.",
+    schema: obj(
+      vec![
+        ("project", project_sel()),
+        ("sheet", sheet_sel()),
+        ("connections", a(conn, "The connections")),
+        ("disconnect", a(s(""), "Pins to disconnect (all wires at the pin are removed)")),
+        ("merge", b("Allow merging different named nets, default false")),
+      ],
+      &[],
+    ),
+    read_only: false,
+    handler: connect,
+  });
+}
+
+/// Units per attribute type: (base unit, available SI prefixes).
+fn units(ty: &str) -> Option<(&'static str, &'static [&'static str])> {
+  Some(match ty {
+    "resistance" => ("ohm", &["micro", "milli", "", "kilo", "mega"]),
+    "capacitance" => ("farad", &["pico", "nano", "micro", "milli", ""]),
+    "inductance" => ("henry", &["nano", "micro", "milli", ""]),
+    "voltage" => ("volt", &["nano", "micro", "milli", "", "kilo", "mega"]),
+    "current" => (
+      "ampere",
+      &["pico", "nano", "micro", "milli", "", "kilo", "mega"],
+    ),
+    "power" => (
+      "watt",
+      &["nano", "micro", "milli", "", "kilo", "mega", "giga"],
+    ),
+    "frequency" => ("hertz", &["micro", "milli", "", "kilo", "mega", "giga"]),
+    _ => return None,
+  })
+}
+
+/// Parse a value like "4.7u", "100k", "16V", "2R2" into (number, unit).
+fn parse_value(ty: &str, text: &str) -> Option<(String, String)> {
+  let (base, prefixes) = units(ty)?;
+  let t = text.trim().replace(['µ', 'μ'], "u");
+  // "2R2" / "4k7" notation.
+  let t = match t.find(|c: char| c.is_ascii_alphabetic()) {
+    Some(i)
+      if i > 0
+        && t[i + 1..]
+          .chars()
+          .next()
+          .is_some_and(|c| c.is_ascii_digit()) =>
+    {
+      format!("{}.{}{}", &t[..i], &t[i + 1..], &t[i..i + 1])
+    }
+    _ => t,
+  };
+  let end = t
+    .find(|c: char| {
+      !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || false)
+    })
+    .unwrap_or(t.len());
+  let number: f64 = t[..end].parse().ok()?;
+  let suffix = t[end..].trim();
+  let prefix = match suffix.chars().next() {
+    Some('p') => "pico",
+    Some('n') => "nano",
+    Some('u') => "micro",
+    Some('m') if !suffix.starts_with("meg") => "milli",
+    Some('k') | Some('K') => "kilo",
+    Some('M') => "mega",
+    Some('m') => "mega",
+    Some('G') | Some('g') if ty != "frequency" || suffix.len() <= 3 => "giga",
+    _ => "",
+  };
+  if !prefixes.contains(&prefix) {
+    return None;
+  }
+  Some((format!("{number}"), format!("{prefix}{base}")))
+}
+
+/// Build the attributes of a component instance from name->value pairs,
+/// typed according to the library component.
+fn attributes(lib_cmp: Option<&S>, values: &J) -> R<Vec<J>> {
+  let Some(map) = values.as_object() else {
+    bail!("'attributes' must be an object.");
+  };
+  Ok(
+    map
+      .iter()
+      .map(|(name, value)| {
+        let value = value.as_str().unwrap_or("").to_string();
+        let ty = lib_cmp
+          .and_then(|c| c.all("attribute").find(|a| a.first() == Some(name.as_str())))
+          .and_then(|a| a.val("type"))
+          .unwrap_or("string");
+        match parse_value(ty, &value) {
+          Some((v, unit)) => json!({"name": name, "type": ty, "value": v, "unit": unit}),
+          None => json!({"name": name, "type": "string", "value": value, "unit": null}),
+        }
+      })
+      .collect(),
+  )
+}
+
+/// Find the part (MPN) of a device.
+fn device_part(dev: &S, mpn: Option<&str>) -> R<Option<J>> {
+  let parts: Vec<&S> = dev.all("part").collect();
+  let part = match mpn {
+    Some(m) => Some(
+      *parts
+        .iter()
+        .find(|p| p.first().is_some_and(|x| util::eq_ci(x, m)))
+        .ok_or_else(|| {
+          let all: Vec<&str> = parts.iter().filter_map(|p| p.first()).collect();
+          ToolError(format!(
+            "The device has no part '{m}'. Parts: {}",
+            all.join(", ")
+          ))
+        })?,
+    ),
+    None if parts.len() == 1 => Some(parts[0]),
+    None => None,
+  };
+  Ok(part.map(|p| json!({"mpn": p.first(), "manufacturer": p.val("manufacturer").unwrap_or("")})))
+}
+
+/// Compact symbol info for results: name -> {pin: [x, y]}.
+fn symbol_pins(sym: &J) -> J {
+  let pins: Map<String, J> = sym["pins"]
+    .as_array()
+    .into_iter()
+    .flatten()
+    .map(|p| {
+      (
+        p["name"].as_str().unwrap_or("").to_string(),
+        json!(util::pt(&p["position"])),
+      )
+    })
+    .collect();
+  json!({"position": util::pt(&sym["position"]), "pins": pins})
+}
+
+/// The `parts_add` tool.
+fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let sheet = prj.sheet(args)?;
+  let mut results = Vec::new();
+  for p in util::arr(args, "parts")? {
+    let (cmp_uuid, cmp_name) =
+      lib_find(ctx, "component", req_str(p, "component")?)?;
+    let cmp = lib_get(ctx, "component", &cmp_uuid)?;
+    let variant = match opt_str(p, "variant")? {
+      Some(v) => cmp.all("variant").find(|x| {
+        x.val("name").is_some_and(|n| util::eq_ci(n, v)) || x.uuid() == v
+      }),
+      None => cmp.all("variant").next(),
+    }
+    .ok_or_else(|| {
+      ToolError(format!(
+        "Component '{cmp_name}' has no such symbol variant."
+      ))
+    })?;
+    let mut gates: Vec<&S> = variant.all("gate").collect();
+    let wanted: Vec<&str> = util::arr(p, "gates")?
+      .iter()
+      .filter_map(J::as_str)
+      .collect();
+    if !wanted.is_empty() {
+      gates.retain(|g| {
+        wanted
+          .iter()
+          .any(|w| g.val("suffix").is_some_and(|s| util::eq_ci(s, w)))
+      });
+      if gates.is_empty() {
+        bail!("None of the gates {wanted:?} exist in component '{cmp_name}'.");
+      }
+    }
+    if gates.is_empty() {
+      bail!("Component '{cmp_name}' has no gates.");
+    }
+    let pos = opt_point(p, "position")?.ok_or("Missing 'position'.")?;
+    let rot = opt_f64(p, "rotation")?.unwrap_or(0.0);
+    let mirror = opt_bool(p, "mirror")?.unwrap_or(false);
+    let gate_pos = |g: &S| -> [f64; 2] {
+      let o = g.point("position").unwrap_or([0.0, 0.0]);
+      let first = gates[0].point("position").unwrap_or([0.0, 0.0]);
+      let (dx, dy) = (o[0] - first[0], o[1] - first[1]);
+      let (sin, cos) = rot.to_radians().sin_cos();
+      let dx = if mirror { -dx } else { dx };
+      [pos[0] + dx * cos - dy * sin, pos[1] + dx * sin + dy * cos]
+    };
+    let mut params = json!({
+      "obj": sheet["obj"], "component": cmp_uuid, "representation": variant.uuid(),
+      "gate": gates[0].uuid(), "position": [nm(pos[0]), nm(pos[1])],
+      "rotation": udeg(rot), "mirror": mirror,
+    });
+    if let Some(d) = opt_str(p, "device")? {
+      let (dev_uuid, _) = lib_find(ctx, "device", d)?;
+      let dev = lib_get(ctx, "device", &dev_uuid)?;
+      if dev.val("component") != Some(cmp_uuid.as_str()) {
+        bail!("Device '{d}' is not a device of component '{cmp_name}' (see library_get of the component).");
+      }
+      params["device"] = json!(dev_uuid);
+      if let Some(part) = device_part(&dev, opt_str(p, "mpn")?)? {
+        params["part"] = part;
+      }
+    }
+    for key in ["designator", "value"] {
+      if let Some(v) = opt_str(p, key)? {
+        params[if key == "designator" { "name" } else { key }] = json!(v);
+      }
+    }
+    if let Some(attrs) = p.get("attributes").filter(|v| !v.is_null()) {
+      params["attributes"] = json!(attributes(Some(&cmp), attrs)?);
+    }
+    let first = ctx.rpc("SymbolInstance/add", params)?;
+    let mut symbols = Map::new();
+    symbols.insert(
+      first["name"].as_str().unwrap_or("").to_string(),
+      symbol_pins(&first),
+    );
+    for g in &gates[1..] {
+      let gp = gate_pos(g);
+      let r = ctx.rpc(
+        "SymbolInstance/add_gate",
+        json!({
+          "obj": sheet["obj"], "component": first["component"], "gate": g.uuid(),
+          "position": [nm(gp[0]), nm(gp[1])], "rotation": udeg(rot), "mirror": mirror,
+        }),
+      )?;
+      symbols.insert(
+        r["name"].as_str().unwrap_or("").to_string(),
+        symbol_pins(&r),
+      );
+    }
+    let designator = first["name"]
+      .as_str()
+      .unwrap_or("")
+      .trim_end_matches(gates[0].val("suffix").unwrap_or(""))
+      .to_string();
+    results.push(json!({"designator": designator, "value": first["value"], "symbols": symbols}));
+  }
+  Ok(Out::Json(json!({"added": results})))
+}
+
+/// The `parts_modify` tool.
+fn parts_modify(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let mut done = Vec::new();
+  for p in util::arr(args, "parts")? {
+    let circuit = Circuit::load(ctx, &prj.obj)?;
+    let des = req_str(p, "designator")?;
+    let comp = circuit.comp(des)?.clone();
+    if opt_bool(p, "remove")?.unwrap_or(false) {
+      ctx.rpc(
+        "ComponentInstance/remove",
+        json!({"obj": prj.obj, "uuid": comp.uuid}),
+      )?;
+      done.push(json!(format!("{des} removed")));
+      continue;
+    }
+    let mut set = json!({"obj": prj.obj, "uuid": comp.uuid});
+    let mut changed = false;
+    if let Some(v) = opt_str(p, "new_designator")? {
+      set["name"] = json!(v);
+      changed = true;
+    }
+    if let Some(v) = opt_str(p, "value")? {
+      set["value"] = json!(v);
+      changed = true;
+    }
+    if let Some(attrs) = p.get("attributes").filter(|v| !v.is_null()) {
+      let lib =
+        model::prj_lib_get(ctx, &prj.obj, "component", &comp.lib_component)
+          .ok();
+      set["attributes"] = json!(attributes(lib.as_ref(), attrs)?);
+      changed = true;
+    }
+    match p.get("device") {
+      Some(J::Null) => {
+        set["device"] = J::Null;
+        changed = true;
+      }
+      Some(J::String(d)) => {
+        let (dev_uuid, _) = lib_find(ctx, "device", d)?;
+        let dev = lib_get(ctx, "device", &dev_uuid)?;
+        if dev.val("component") != Some(comp.lib_component.as_str()) {
+          bail!("Device '{d}' does not belong to the component of {des}.");
+        }
+        set["device"] = json!(dev_uuid);
+        if let Some(part) = device_part(&dev, opt_str(p, "mpn")?)? {
+          set["part"] = part;
+        }
+        changed = true;
+      }
+      _ => {
+        if let (Some(mpn), Some(dev_uuid)) = (opt_str(p, "mpn")?, &comp.device)
+        {
+          let dev = model::prj_lib_get(ctx, &prj.obj, "device", dev_uuid)?;
+          set["device"] = json!(dev_uuid);
+          set["part"] = device_part(&dev, Some(mpn))?.unwrap_or(J::Null);
+          changed = true;
+        }
+      }
+    }
+    if changed {
+      ctx.rpc("ComponentInstance/set", set)?;
+      done.push(json!(format!("{des} properties set")));
+    }
+    if p.get("position").is_some()
+      || p.get("rotation").is_some()
+      || p.get("mirror").is_some()
+    {
+      done.push(move_symbol(ctx, &prj, &comp.uuid, p)?);
+    }
+  }
+  Ok(Out::Json(json!({"done": done})))
+}
+
+/// Move/rotate/mirror a symbol (and the label stubs at its pins).
+fn move_symbol(ctx: &Ctx, prj: &model::Project, comp: &str, p: &J) -> R<J> {
+  let gate = opt_str(p, "gate")?;
+  let des = req_str(p, "designator")?;
+  for sheet in prj.sheets() {
+    let symbols = model::symbols(ctx, &sheet["obj"])?;
+    let sym = symbols.iter().find(|s| {
+      s["component"] == comp
+        && gate
+          .is_none_or(|g| s["name"].as_str().is_some_and(|n| n.ends_with(g)))
+    });
+    let Some(sym) = sym else {
+      continue;
+    };
+    let mut set = json!({"obj": sheet["obj"], "uuid": sym["uuid"]});
+    if let Some(pos) = opt_point(p, "position")? {
+      set["position"] = json!([nm(pos[0]), nm(pos[1])]);
+    }
+    if let Some(r) = opt_f64(p, "rotation")? {
+      set["rotation"] = json!(udeg(r));
+    }
+    if let Some(m) = opt_bool(p, "mirror")? {
+      set["mirror"] = json!(m);
+    }
+    let after = ctx.rpc("SymbolInstance/set", set)?;
+    // Move label stubs along: re-create them at the new pin positions.
+    let root =
+      content(&ctx.rpc("SchematicEditor/get", json!({"obj": sheet["obj"]}))?)?;
+    let sym_uuid = sym["uuid"].as_str().unwrap_or("");
+    let mut add = Vec::new();
+    let mut remove = Vec::new();
+    for seg in root.all("netsegment") {
+      let lines: Vec<&S> = seg.all("line").collect();
+      let labels: Vec<&S> = seg.all("label").collect();
+      if lines.len() != 1
+        || labels.len() != 1
+        || seg.all("junction").count() != 1
+      {
+        continue;
+      }
+      let from = lines[0].child("from");
+      let Some(pin_uuid) = from
+        .filter(|f| f.val("symbol") == Some(sym_uuid))
+        .and_then(|f| f.val("pin"))
+      else {
+        continue;
+      };
+      let Some(pin) = after["pins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|x| x["uuid"] == pin_uuid)
+      else {
+        continue;
+      };
+      let net = seg.val("net").unwrap_or("");
+      add.push(stub(net, sym_uuid, pin));
+      remove.push(S::A(seg.uuid().to_string()));
+    }
+    if !add.is_empty() {
+      let add: Vec<S> =
+        add.iter().map(|t| sexpr::parse_one(t)).collect::<R<_>>()?;
+      ctx.rpc_mp(
+        "SchematicEditor/edit",
+        Mp::Map(vec![
+          ("obj".into(), util::to_mp(&sheet["obj"])),
+          ("add".into(), Mp::Array(add.iter().map(S::to_mp).collect())),
+          (
+            "remove".into(),
+            Mp::Array(remove.iter().map(S::to_mp).collect()),
+          ),
+        ]),
+      )?;
+    }
+    return Ok(
+      json!({"moved": after["name"], "symbol": symbol_pins(&after), "stubs_moved": add.len()}),
+    );
+  }
+  bail!(
+    "No symbol of {des} found{}.",
+    gate
+      .map(|g| format!(" with gate '{g}'"))
+      .unwrap_or_default()
+  )
+}
+
+/// A net label stub at a pin: (netsegment) S-expression text.
+fn stub(net: &str, sym_uuid: &str, pin: &J) -> String {
+  let p = util::pt(&pin["position"]);
+  // The pin rotation points from the connection point into the symbol,
+  // the stub goes outwards.
+  let out = (deg(&pin["rotation"]) + 180.0).rem_euclid(360.0);
+  let (sin, cos) = out.to_radians().sin_cos();
+  let len = 2.54;
+  let end = [
+    util::round(p[0] + len * cos.round()),
+    util::round(p[1] + len * sin.round()),
+  ];
+  let (rot, mirror) = match out.round() as i64 {
+    90 => (90.0, false),
+    180 => (0.0, true),
+    270 => (90.0, true),
+    _ => (0.0, false),
+  };
+  let j = new_uuid();
+  format!(
+    "(netsegment {} (net {net}) (junction {j} (position {} {})) (line {} (width {WIRE_WIDTH}) \
+     (from (symbol {sym_uuid}) (pin {})) (to (junction {j}))) (label {} (position {} {}) \
+     (rotation {}) (mirror {mirror})))",
+    new_uuid(),
+    fmt(end[0]),
+    fmt(end[1]),
+    new_uuid(),
+    pin["uuid"].as_str().unwrap_or(""),
+    new_uuid(),
+    fmt(end[0]),
+    fmt(end[1]),
+    fmt(rot)
+  )
+}
+
+/// The `schematic_connect` tool.
+fn connect(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let sheet = prj.sheet(args)?;
+  let sheet_obj = sheet["obj"].clone();
+  let allow_merge = opt_bool(args, "merge")?.unwrap_or(false);
+  let mut report = Vec::new();
+  let mut add: Vec<String> = Vec::new();
+  let mut remove: Vec<String> = Vec::new();
+
+  // Disconnect first.
+  let disconnect = util::arr(args, "disconnect")?;
+  if !disconnect.is_empty() {
+    let circuit = Circuit::load(ctx, &prj.obj)?;
+    let symbols = model::symbols(ctx, &sheet_obj)?;
+    let root =
+      content(&ctx.rpc("SchematicEditor/get", json!({"obj": sheet_obj}))?)?;
+    for r in disconnect {
+      let r = r.as_str().unwrap_or("");
+      let (sym, pin) = model::find_pin(&symbols, &circuit, r)?;
+      let (su, pu) = (
+        sym["uuid"].as_str().unwrap_or(""),
+        pin["uuid"].as_str().unwrap_or(""),
+      );
+      let attached = |end: Option<&S>| {
+        end.is_some_and(|e| {
+          e.val("symbol") == Some(su) && e.val("pin") == Some(pu)
+        })
+      };
+      let mut count = 0;
+      for seg in root.all("netsegment") {
+        let lines: Vec<&S> = seg
+          .all("line")
+          .filter(|l| attached(l.child("from")) || attached(l.child("to")))
+          .collect();
+        if lines.is_empty() {
+          continue;
+        }
+        count += lines.len();
+        let others = seg.all("line").count() - lines.len();
+        let pin_ends = seg
+          .all("line")
+          .flat_map(|l| [l.child("from"), l.child("to")])
+          .filter(|e| e.is_some_and(|e| e.child("symbol").is_some()))
+          .count();
+        if others == 0 || pin_ends <= 1 {
+          remove.push(seg.uuid().to_string());
+        } else {
+          remove.extend(lines.iter().map(|l| l.uuid().to_string()));
+        }
+      }
+      report.push(json!({"disconnected": r, "wires_removed": count}));
+    }
+  }
+
+  for c in util::arr(args, "connections")? {
+    let circuit = Circuit::load(ctx, &prj.obj)?;
+    let symbols = model::symbols(ctx, &sheet_obj)?;
+    let refs: Vec<&str> =
+      util::arr(c, "pins")?.iter().filter_map(J::as_str).collect();
+    if refs.is_empty() {
+      bail!("A connection needs 'pins'.");
+    }
+    let pins: Vec<(&J, &J)> = refs
+      .iter()
+      .map(|r| model::find_pin(&symbols, &circuit, r))
+      .collect::<R<_>>()?;
+    // Determine the net.
+    let mut nets: Vec<&model::Net> = pins
+      .iter()
+      .filter_map(|(_, p)| p["net"].as_str())
+      .filter_map(|n| circuit.nets.iter().find(|x| x.uuid == n))
+      .collect();
+    nets.sort_by(|a, b| a.uuid.cmp(&b.uuid));
+    nets.dedup_by(|a, b| a.uuid == b.uuid);
+    let wanted = opt_str(c, "net")?;
+    let target = match wanted {
+      Some(name) => match circuit.net(name) {
+        Some(n) => n.uuid.clone(),
+        None => {
+          // Rename an existing automatic net, or create a new one.
+          if let Some(auto) = nets.iter().find(|n| n.auto) {
+            ctx.rpc(
+              "Net/set",
+              json!({"obj": prj.obj, "uuid": auto.uuid, "name": name}),
+            )?;
+            auto.uuid.clone()
+          } else {
+            ctx.rpc("Net/add", json!({"obj": prj.obj, "name": name}))?["uuid"]
+              .as_str()
+              .unwrap_or("")
+              .to_string()
+          }
+        }
+      },
+      None => match nets.iter().find(|n| !n.auto).or(nets.first()) {
+        Some(n) => n.uuid.clone(),
+        None => ctx.rpc("Net/add", json!({"obj": prj.obj}))?["uuid"]
+          .as_str()
+          .unwrap_or("")
+          .to_string(),
+      },
+    };
+    let mut merged = Vec::new();
+    for n in &nets {
+      if n.uuid == target {
+        continue;
+      }
+      let target_named =
+        circuit.nets.iter().any(|x| x.uuid == target && !x.auto);
+      if !n.auto && target_named && !allow_merge {
+        bail!(
+          "Pins of '{}' are already connected to net '{}', which differs from the target net. \
+           Pass 'merge': true to connect both nets, or disconnect the pin first.",
+          refs.join(", "),
+          n.name
+        );
+      }
+      ctx.rpc(
+        "Net/merge",
+        json!({"obj": prj.obj, "uuid": n.uuid, "into": target}),
+      )?;
+      merged.push(n.name.clone());
+    }
+    let style = opt_str(c, "style")?.unwrap_or("label");
+    match style {
+      "label" => {
+        for (sym, pin) in &pins {
+          if pin["wired"] == json!(true) && pin["net"] == target.as_str() {
+            continue; // already connected
+          }
+          add.push(stub(&target, sym["uuid"].as_str().unwrap_or(""), pin));
+        }
+      }
+      "wire" => {
+        if pins.len() < 2 {
+          bail!("'wire' needs at least 2 pins.");
+        }
+        let points: Vec<[f64; 2]> = util::arr(c, "points")?
+          .iter()
+          .map(|p| util::point(p, "points"))
+          .collect::<R<_>>()?;
+        if !points.is_empty() && pins.len() != 2 {
+          bail!("'points' is only supported for wires between 2 pins.");
+        }
+        let end = |(s, p): &(&J, &J)| {
+          format!(
+            "(symbol {}) (pin {})",
+            s["uuid"].as_str().unwrap_or(""),
+            p["uuid"].as_str().unwrap_or("")
+          )
+        };
+        let mut items = Vec::new();
+        for w in pins.windows(2) {
+          let (a, b) = (&w[0], &w[1]);
+          let pa = util::pt(&a.1["position"]);
+          let pb = util::pt(&b.1["position"]);
+          let corners: Vec<[f64; 2]> = if !points.is_empty() {
+            points.clone()
+          } else if pa[0] == pb[0] || pa[1] == pb[1] {
+            vec![]
+          } else {
+            vec![[pb[0], pa[1]]]
+          };
+          let mut prev = end(a);
+          for c in corners {
+            let j = new_uuid();
+            items.push(format!(
+              "(junction {j} (position {} {}))",
+              fmt(c[0]),
+              fmt(c[1])
+            ));
+            items.push(format!("(line {} (width {WIRE_WIDTH}) (from {prev}) (to (junction {j})))", new_uuid()));
+            prev = format!("(junction {j})");
+          }
+          items.push(format!(
+            "(line {} (width {WIRE_WIDTH}) (from {prev}) (to {}))",
+            new_uuid(),
+            end(b)
+          ));
+        }
+        add.push(format!(
+          "(netsegment {} (net {target}) {})",
+          new_uuid(),
+          items.join(" ")
+        ));
+      }
+      _ => bail!("Invalid style '{style}'."),
+    }
+    let net_name = Circuit::load(ctx, &prj.obj)?
+      .net_name(&target)
+      .unwrap_or("")
+      .to_string();
+    let mut r = json!({"net": net_name, "pins": refs});
+    if !merged.is_empty() {
+      r["merged_nets"] = json!(merged);
+    }
+    report.push(r);
+  }
+  if !add.is_empty() || !remove.is_empty() {
+    let add: Vec<S> =
+      add.iter().map(|t| sexpr::parse_one(t)).collect::<R<_>>()?;
+    remove.sort();
+    remove.dedup();
+    ctx.rpc_mp(
+      "SchematicEditor/edit",
+      Mp::Map(vec![
+        ("obj".into(), util::to_mp(&sheet_obj)),
+        ("add".into(), Mp::Array(add.iter().map(S::to_mp).collect())),
+        (
+          "remove".into(),
+          Mp::Array(remove.iter().map(|u| Mp::from(u.as_str())).collect()),
+        ),
+      ]),
+    )?;
+  }
+  Ok(Out::Json(json!({"result": report})))
+}

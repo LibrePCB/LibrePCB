@@ -6,6 +6,7 @@ mod ed25519_ffi;
 mod ibom_ffi;
 mod length_ffi;
 mod math_ffi;
+mod mcp_ffi;
 mod renumber_components_ffi;
 mod rpc_server_ffi;
 mod toolbox_ffi;

@@ -43,9 +43,14 @@
 #include <librepcb/core/attribute/attributetype.h>
 #include <librepcb/core/attribute/attributeunit.h>
 #include <librepcb/core/fileio/filepath.h>
+#include <librepcb/core/library/cmp/component.h>
+#include <librepcb/core/library/dev/device.h>
+#include <librepcb/core/library/pkg/package.h>
+#include <librepcb/core/library/sym/symbol.h>
 #include <librepcb/core/project/board/board.h>
 #include <librepcb/core/project/circuit/circuit.h>
 #include <librepcb/core/project/project.h>
+#include <librepcb/core/project/projectlibrary.h>
 #include <librepcb/core/project/schematic/schematic.h>
 #include <librepcb/core/workspace/workspace.h>
 #include <librepcb/core/workspace/workspacesettings.h>
@@ -70,6 +75,21 @@ static bool isCurrentTab(T& obj) {
     }
   }
   return false;
+}
+
+template <typename T>
+static QVariantMap libraryElementDetails(const T* element) {
+  if (!element) {
+    throw RpcInvalidArgs(
+        "The library element does not exist in the project library.");
+  }
+  return {
+      {"uuid", toVariant(element->getUuid())},
+      {"version", element->getVersion().toStr()},
+      {"name", *element->getNames().getDefaultValue()},
+      {"content",
+       toVariant(static_cast<const LibraryBaseElement&>(*element).serialize())},
+  };
 }
 
 static QVariantMap summary(SchematicEditor& obj, RpcObjectRegistry& registry) {
@@ -152,15 +172,23 @@ void ProjectEditorRpc::list(GuiApplication& app, RpcObjectRegistry& registry,
 void ProjectEditorRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
                               RpcRequest& request) {
   Q_UNUSED(registry);
+  const auto& ws = app.getWorkspace();
   const FilePath fp = parseFilePath(getArg<QString>(request, "path"),
                                     app.getWorkspace().getProjectsPath());
+  if (fp.isLocatedInDir(ws.getPath()) &&
+      (!fp.isLocatedInDir(ws.getProjectsPath()))) {
+    throw RpcInvalidArgs(
+        "File path needs to be either inside the workspace's projects folder, "
+        "or outside of the workspace's root folder.");
+  }
   const auto name = getOptionalArg<ElementName>(request, "name")
                         .value_or(ElementName(fp.getCompleteBasename()));
   const auto license =
       getOptionalArg<QString>(request, "license").value_or(QString());
-  const auto& ws = app.getWorkspace().getSettings();
-  auto project = NewProjectWizard::createProject(
-      ws, fp, name, ws.userName.get(), license, nullptr, nullptr);
+  const auto& wsSettings = ws.getSettings();
+  auto project = NewProjectWizard::createProject(wsSettings, fp, name,
+                                                 wsSettings.userName.get(),
+                                                 license, nullptr, nullptr);
   project.reset();  // Release lock.
   auto editor = app.openProjectNonInteractive(
       fp, &TransactionalFileSystem::RestoreMode::abort);
@@ -258,6 +286,32 @@ void ProjectEditorRpc::get_circuit(GuiApplication& app,
       SExpression::createList("librepcb_circuit");
   editor.getProject().getCircuit().serialize(*root);
   request.send({{"content", toVariant(*root)}});
+}
+
+void ProjectEditorRpc::get_library_element(GuiApplication& app,
+                                           RpcObjectRegistry& registry,
+                                           RpcRequest& request) {
+  Q_UNUSED(app);
+  auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
+  const Uuid uuid = getArg<Uuid>(request, "uuid");
+  const ProjectLibrary& lib = editor.getProject().getLibrary();
+  switch (getArg<LibraryElementType>(request, "type")) {
+    case LibraryElementType::Symbol:
+      request.send(libraryElementDetails(lib.getSymbol(uuid)));
+      break;
+    case LibraryElementType::Package:
+      request.send(libraryElementDetails(lib.getPackage(uuid)));
+      break;
+    case LibraryElementType::Component:
+      request.send(libraryElementDetails(lib.getComponent(uuid)));
+      break;
+    case LibraryElementType::Device:
+      request.send(libraryElementDetails(lib.getDevice(uuid)));
+      break;
+    default:
+      throw RpcInvalidArgs(
+          "Only symbols, packages, components and devices are supported.");
+  }
 }
 
 /*******************************************************************************

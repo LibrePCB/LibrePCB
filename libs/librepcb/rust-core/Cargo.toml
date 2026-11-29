@@ -7,7 +7,7 @@ edition = "2021"
 crate-type = ["lib", "staticlib"]
 
 [features]
-fail-on-warnings = []
+fail-on-warnings = ["librepcb-mcp/fail-on-warnings"]
 ffi = ["dep:cbindgen"]
 
 [build-dependencies]
@@ -17,6 +17,8 @@ cbindgen = { version = "0.27", optional = true }
 interactive-html-bom = "0.2.0"
 libm = "0.2.16"
 lz-str = "0.2.1"  # Keep in sync with interactive-html-bom
+# MCP server (stdio), bridging to the RPC server of the application.
+librepcb-mcp = { path = "../librepcb-mcp-rs" }
 rmp = "0.8"
 rmpv = "1"
 

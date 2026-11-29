@@ -13,12 +13,6 @@ structs:
         type: string
         description: >-
           Absolute file path to the projects root directory in the workspace.
-      - name: libraries_path
-        type: string
-        description: >-
-          Absolute file path to the libraries root directory in the
-          workspace. Local (editable) libraries are located in its subdirectory
-          `local/`, remote (read-only) libraries in `remote/`.
 
 methods:
   - name: get

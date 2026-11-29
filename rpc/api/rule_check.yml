@@ -80,3 +80,4 @@ methods:
       - name: approved
         type: bool
         description: The approved state to set on all given messages.
+    result: []

@@ -43,6 +43,11 @@ structs:
         description: >-
           Whether the project has unsaved changes (i.e. its undo stack is not
           clean, or any manual, untracked changes have been made).
+      - name: current
+        type: bool
+        description: >-
+          Whether the project is the currently active project in the current
+          window, i.e. the project the user is currently looking at.
 
   - name: ProjectEditorDetails
     description: Details about an open project.
@@ -101,6 +106,11 @@ structs:
       - name: name
         type: string
         description: The schematic name.
+      - name: current
+        type: bool
+        description: >-
+          Whether the schematic is the currently active tab in the current
+          window.
 
   - name: BoardEditorSummary
     description: A summary of a board.
@@ -114,6 +124,11 @@ structs:
       - name: name
         type: string
         description: The board name.
+      - name: current
+        type: bool
+        description: >-
+          Whether the board is the currently active (2D) tab in the current
+          window.
 
 methods:
   - name: list
@@ -228,3 +243,35 @@ methods:
         description: >-
           The complete circuit in its current state, as it would be written
           to the `circuit/circuit.lp` file.
+
+  - name: get_library_element
+    description: >-
+      Get a library element from the project's own library (the copies of
+      the library elements used by the project, which may differ from the
+      workspace libraries), e.g. to look up the signal names of a component
+      or the courtyard of a package used on a board.
+    params:
+      - name: obj
+      - name: type
+        type: LibraryElementType
+        description: >-
+          Type of the library element (only symbol, package, component or
+          device).
+      - name: uuid
+        type: uuid
+        description: UUID of the library element.
+    result:
+      - name: uuid
+        type: uuid
+        description: UUID of the library element.
+      - name: version
+        type: string
+        description: Version of the library element.
+      - name: name
+        type: string
+        description: Name of the library element (default locale).
+      - name: content
+        type: SExpr
+        description: >-
+          The complete library element, as stored in its main file within
+          the project (e.g. `library/sym/<uuid>/symbol.lp`).

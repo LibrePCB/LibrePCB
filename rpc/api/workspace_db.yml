@@ -54,13 +54,13 @@ methods:
         type: LibraryElementType
         description: Type of the library element.
       - name: path
-        type: string
+        type: string?
         description: >-
           File path to the library elements directory, relative to the
           workspace libraries root folder. If omitted, the `uuid` argument
           must be passed instead.
       - name: uuid
-        type: uuid
+        type: uuid?
         description: >-
           UUID of the library element. If there exist multiple library
           elements with that UUID, the one with the highest version number
