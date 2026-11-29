@@ -1,11 +1,13 @@
 //! The MCP tools.
 
 mod board;
+mod clearance;
 mod general;
 mod libcreate;
 mod library;
 mod project;
 mod schematic;
+mod schlayout;
 
 use serde_json::{json, Map, Value as J};
 

@@ -32,7 +32,8 @@ pub fn register_first(tools: &mut Vec<Tool>) {
   });
   tools.push(Tool {
     name: "help",
-    description: "Get reference documentation. Topics: 'workflow-project' (complete PCB \
+    description: "Get reference documentation. Topics: 'strategy' (design guidelines: schematic/board layout, when to run which \
+      check), 'workflow-project' (complete PCB \
       project, step by step), 'workflow-library' (creating/editing symbols, packages, \
       components, devices), 'sexpr' (S-expression item templates for 'edit', with \
       placeholders), 'layers', 'conventions', 'rpc' (the low-level RPC API index for \
@@ -76,7 +77,11 @@ pub fn register_last(tools: &mut Vec<Tool>) {
     description: "Generic editing of a schematic, board or open library element editor \
       with S-expressions in the LibrePCB file format (mm, degrees), as one undo step: \
       'add' new items, 'update' existing items (replaced in place by UUID), 'remove' \
-      items by UUID (applied in this order; all or nothing). Use it for everything \
+      items by UUID (all or nothing; on boards 'remove' is applied first, so a net \
+      segment can be replaced in one call). Wires/traces are cleaned up afterwards \
+      like in the GUI (redundant junctions merged, segments at shared pads joined), so \
+      re-read new net segments before referencing their junctions. Schematic and \
+      symbol positions must be on the 2.54 mm grid. Use it for everything \
       without a dedicated tool: e.g. planes, keep-out zones, board/schematic texts, \
       polygons, holes, cutouts, device name/value texts (with 'device'), custom wires, \
       and any symbol/package/component item. Placeholders avoid UUID handling: '$new' \
@@ -412,12 +417,9 @@ fn edit(ctx: &Ctx, args: &J) -> R<Out> {
         prj: prj.obj.clone(),
         sheet: sheet["obj"].clone(),
       };
-      (
-        "SchematicEditor/edit",
-        sheet["obj"].clone(),
-        scope,
-        Map::new(),
-      )
+      let mut extra = Map::new();
+      extra.insert("simplify".into(), json!(true));
+      ("SchematicEditor/edit", sheet["obj"].clone(), scope, extra)
     }
     "board" => {
       let prj = model::project(ctx, args)?;
@@ -426,6 +428,8 @@ fn edit(ctx: &Ctx, args: &J) -> R<Out> {
       if let Some(des) = opt_str(args, "device")? {
         let circuit = model::Circuit::load(ctx, &prj.obj)?;
         extra.insert("device".into(), json!(circuit.comp(des)?.uuid));
+      } else {
+        extra.insert("simplify".into(), json!(true));
       }
       let scope = Scope::Board {
         prj: prj.obj.clone(),
@@ -471,6 +475,15 @@ fn edit(ctx: &Ctx, args: &J) -> R<Out> {
   };
   let mut add = sexpr_arg(args, "add")?;
   let mut update = sexpr_arg(args, "update")?;
+  // Schematics and symbols must stay on the grid.
+  let grid_items: &[&str] = match method {
+    "SchematicEditor/edit" => &["junction", "label"],
+    "SymbolEditor/edit" => &["pin"],
+    _ => &[],
+  };
+  for item in add.iter().chain(update.iter()) {
+    check_grid(item, grid_items)?;
+  }
   let mut remove: Vec<S> = util::arr(args, "remove")?
     .iter()
     .map(|v| {
@@ -525,6 +538,32 @@ fn edit(ctx: &Ctx, args: &J) -> R<Out> {
     result.insert("check".into(), check_summary(ctx, &obj_handle)?);
   }
   Ok(Out::Json(J::Object(result)))
+}
+
+/// Check that the positions of the given item types (recursively) are on
+/// the 2.54 mm grid.
+fn check_grid(node: &S, types: &[&str]) -> R<()> {
+  if types.contains(&node.name()) {
+    if let Some(p) = node.point("position") {
+      if !(util::on_grid(p[0]) && util::on_grid(p[1])) {
+        let (s, _) = util::snap(p, "");
+        bail!(
+          "The position [{}, {}] of {} {} is not on the 2.54 mm grid (nearest: \
+           [{}, {}]). Schematic wires, labels and symbol pins must be on the grid.",
+          util::fmt(p[0]),
+          util::fmt(p[1]),
+          node.name(),
+          node.uuid(),
+          util::fmt(s[0]),
+          util::fmt(s[1])
+        );
+      }
+    }
+  }
+  for c in node.children() {
+    check_grid(c, types)?;
+  }
+  Ok(())
 }
 
 /// Run the library element check and summarize it.

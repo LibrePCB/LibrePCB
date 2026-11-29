@@ -89,9 +89,11 @@ pub fn register(tools: &mut Vec<Tool>) {
   });
   tools.push(Tool {
     name: "library_create",
-    description: "Create a new local library in the workspace for your own symbols, \
-      packages, components and devices. Use the dependencies to declare libraries whose \
-      elements are used (e.g. 'LibrePCB Base' for its categories).",
+    description: "Create a new local library in the workspace. Usually not needed: the \
+      *_create tools put new elements into the 'Agent Library' by default (created \
+      automatically). Create another library only if the user asks for it (e.g. one \
+      per project). Use the dependencies to declare libraries whose elements are used \
+      (e.g. 'LibrePCB Base' for its categories).",
     schema: obj(
       vec![
         ("name", s("Library name, e.g. 'My Parts'")),
@@ -574,6 +576,33 @@ pub fn local_library(ctx: &Ctx, sel: &str) -> R<String> {
     bail!("Library '{sel}' is not a local library (remote libraries are read-only). Create one with library_create.");
   }
   Ok(path)
+}
+
+/// The default library for elements created by agents.
+pub const AGENT_LIBRARY: &str = "Agent Library";
+
+/// The local library to create an element in: the one given by the
+/// `library` argument, or the "Agent Library" (created if it does not exist
+/// yet). Returns the library path.
+pub fn target_library(ctx: &Ctx, args: &J) -> R<String> {
+  if let Some(sel) = opt_str(args, "library")? {
+    return local_library(ctx, sel);
+  }
+  if let Ok(path) = local_library(ctx, AGENT_LIBRARY) {
+    return Ok(path);
+  }
+  let deps: Vec<String> = library_uuid_and_path(ctx, "LibrePCB Base")
+    .map(|(uuid, _)| vec![uuid])
+    .unwrap_or_default();
+  let r = ctx.rpc(
+    "Library/create",
+    json!({
+      "name": AGENT_LIBRARY, "dependencies": deps,
+      "description": "Library elements created by AI agents (LibrePCB MCP server).",
+    }),
+  )?;
+  ctx.rpc("WorkspaceDb/wait", json!({}))?;
+  Ok(r["path"].as_str().unwrap_or("").to_string())
 }
 
 /// The `library_create` tool.

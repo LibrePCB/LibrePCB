@@ -1463,6 +1463,7 @@ Net segments: Each segment belongs to one existing net (see `Net.add`), and cont
 | `add` | `array` of `SExpr` (default: `[]`) | Items to add. |
 | `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
 | `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+| `simplify` | `bool` | Clean up all net segments modified by this call like the wire tool does (merge redundant junctions and collinear lines, remove zero-length lines, split lines at junctions on their path). This may change or remove junctions and lines passed in `add`. |
 
 **Result:** None
 
@@ -1661,7 +1662,8 @@ Remove the board from the project.
 Add, update and remove items of the board, as one undo command (see "Item editing" in the API conventions). The items are exactly as within the `board.lp` file (see `get`). Devices are added and placed by `DeviceInstance` instead.
 Without `device`, the supported S-expression types are `netsegment`, `plane`, `zone` (keep-out zones), `polygon` (including the board outline on layer `brd_outlines` and cutouts on layer `brd_cutouts`), `stroke_text` and `hole` (non-plated holes).
 With `device`, the items are `stroke_text` items of that device (e.g. to move, resize or hide its name and value texts).
-Net segments: Each segment belongs to one net (or none) and contains vias, junctions and traces. Trace ends refer to a junction or via of the same segment, or to a device pad (`(device <component-uuid>) (pad <footprint-pad-uuid>)`). Pads must belong to the net of the segment, otherwise the call fails. To extend or modify a route, read the segment with `get`, modify it and pass it in `update`.
+Net segments: Each segment belongs to one net (or none) and contains vias, junctions and traces. Trace ends refer to a junction or via of the same segment, or to a device pad (`(device <component-uuid>) (pad <footprint-pad-uuid>)`). Pads must belong to the net of the segment, otherwise the call fails. All traces attached to a pad must be in the same segment, so existing segments with traces attached to pads used by an added (or updated) segment are merged into it automatically. To modify a route, read the segment with `get`, modify it and pass it in `update`.
+In contrast to other editing methods, `remove` is applied first (then `add` and `update`), so a segment can be replaced by removing it and adding the new one in the same call.
 `remove` accepts UUIDs of devices (i.e. component instance UUIDs; the device is removed from the board only), net segments, vias, traces and junctions within net segments (remaining traces are split into separate net segments automatically), planes, zones, polygons, stroke texts (with `device`: device texts) and holes.
 
 **Params:**
@@ -1673,6 +1675,7 @@ Net segments: Each segment belongs to one net (or none) and contains vias, junct
 | `add` | `array` of `SExpr` (default: `[]`) | Items to add. |
 | `update` | `array` of `SExpr` (default: `[]`) | Items to replace in place, identified by their UUID. |
 | `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+| `simplify` | `bool` | Clean up all net segments modified by this call like the trace tool does (merge redundant junctions and collinear traces, remove zero-length traces, split traces at junctions on their path). This may change or remove junctions and traces passed in `add`. |
 
 **Result:** None
 

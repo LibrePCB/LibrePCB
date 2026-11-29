@@ -18,6 +18,11 @@ pub fn topics() -> Vec<(&'static str, &'static str, &'static str)> {
       include_str!("../docs/workflow-project.md"),
     ),
     (
+      "strategy",
+      "Design guidelines: schematic and board layout, when to run checks",
+      include_str!("../docs/strategy.md"),
+    ),
+    (
       "workflow-library",
       "Workflow: library elements",
       include_str!("../docs/workflow-library.md"),

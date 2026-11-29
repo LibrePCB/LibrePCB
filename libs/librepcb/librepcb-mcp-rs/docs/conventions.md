@@ -3,8 +3,14 @@
 - **Units:** mm and degrees everywhere (except `rpc_call`: nanometers and
   microdegrees). Positive angles are counter-clockwise; Y points up (in
   rendered images it points down, see the corner coordinates in the result).
-- **Grid:** schematics use 2.54 mm (pins, symbols, wires); boards are free,
-  but keep values tidy (e.g. 0.1 mm steps).
+- **Grid:** schematics and symbols always use 2.54 mm (symbols, pins,
+  wires, labels): the composite tools snap positions, `edit` rejects
+  off-grid positions. Boards are free, but keep values tidy (e.g. 0.1 mm
+  steps).
+- **Clean-up:** after each change of wires/traces, the modified net
+  segments are simplified like in the GUI (redundant junctions merged,
+  collinear lines joined, segments sharing a pad joined), so junction
+  UUIDs of new items may change: re-read them before referencing them.
 - **Attribute values** with SI prefix: '10k', '4.7u', '100n', '16V', '2R2'.
 - **Values** like `{{RESISTANCE}}` are placeholders filled from attributes.
 - **Names:** designators are unique per project, net names too. Nets named

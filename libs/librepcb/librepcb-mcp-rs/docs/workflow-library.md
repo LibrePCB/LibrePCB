@@ -4,10 +4,11 @@ Order: **symbol** and **package** first, then **component** (needs the
 symbols), then **device** (needs component and package). Each `*_create`
 tool saves the element and waits until it is available.
 
-0. A local (writable) library is needed: `library_search` type 'library'
-   (local ones have a path starting with 'local/'), or `library_create`
-   (e.g. with dependency 'LibrePCB Base' to use its categories).
-1. **Symbol** (`symbol_create`): pins on the 2.54 mm grid, outer pin ends
+0. **Library:** new elements go into the 'Agent Library' by default
+   (created automatically, separate from the user's own libraries). Pass
+   `library` only if the user wants another one (e.g. 'My Library', or
+   one per project: `library_create`).
+1. **Symbol** (`symbol_create`): pins on the 2.54 mm grid (snapped), outer pin ends
    on the body edge plus pin length; inputs left (rotation 0), outputs
    right (rotation 180), supply top (rotation 270) / ground bottom
    (rotation 90). Body e.g. from [-7.62, 5.08] to [7.62, -5.08]. Pin names

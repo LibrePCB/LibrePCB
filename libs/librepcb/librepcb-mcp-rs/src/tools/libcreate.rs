@@ -7,7 +7,7 @@ use librepcb_rpc::Value as Mp;
 use serde_json::{json, Map, Value as J};
 
 use super::general::check_summary;
-use super::library::{bbox, local_library};
+use super::library::{bbox, target_library};
 use super::{a, b, e, element_sel, n, obj, pt, s, Out, Tool};
 use crate::bail;
 use crate::ctx::Ctx;
@@ -21,7 +21,7 @@ use crate::util::{
 /// Common properties of the create tools.
 fn common_props(what: &str) -> Vec<(&'static str, J)> {
   vec![
-    ("library", s("Name or path of the local library (see library_create)")),
+    ("library", s("Name or path of the local library; default: 'Agent Library' (created if needed). Use another one only if the user asks for it")),
     ("name", s(&format!("{what} name"))),
     ("description", s("Optional description")),
     ("keywords", s("Optional comma-separated keywords")),
@@ -39,7 +39,7 @@ pub fn register(tools: &mut Vec<Tool>) {
       a(
         json!({"type": "object", "properties": {
           "name": s("Pin name, e.g. 'VCC' (unique within the symbol)"),
-          "position": pt("Outer end of the pin where wires connect, on the 2.54 mm grid"),
+          "position": pt("Outer end of the pin where wires connect, on the 2.54 mm grid (snapped to it)"),
           "rotation": n("Direction from the outer end towards the body in degrees: 0 = to the right (pin on the left side), 180 = to the left (pin on the right side), 90 = up (pin at the bottom), 270 = down (pin at the top)"),
           "length": n("Pin length in mm, default 2.54"),
         }, "required": ["name", "position", "rotation"], "additionalProperties": false}),
@@ -56,7 +56,7 @@ pub fn register(tools: &mut Vec<Tool>) {
       Use a 2.54 mm grid (pins and body corners), origin near the body center, inputs \
       left, outputs right, supply top/bottom. The symbol is saved (needed before using \
       it in a component). Returns the library check result.",
-    schema: obj(props, &["library", "name", "pins", "body_from", "body_to"]),
+    schema: obj(props, &["name", "pins", "body_from", "body_to"]),
     read_only: false,
     handler: symbol_create,
   });
@@ -114,7 +114,7 @@ pub fn register(tools: &mut Vec<Tool>) {
       should be the center of the body; take dimensions from the datasheet's recommended \
       land pattern. The package is saved (needed before using it in a device). Returns \
       the library check result.",
-    schema: obj(props, &["library", "name", "pads"]),
+    schema: obj(props, &["name", "pads"]),
     read_only: false,
     handler: package_create,
   });
@@ -145,7 +145,7 @@ pub fn register(tools: &mut Vec<Tool>) {
       several gates gets the gate suffix, e.g. 'OUT_A'). Signals are passive and \
       optional unless set in 'signals' (the ERC reports unconnected required signals). \
       The symbols must be saved. Returns the library check result.",
-    schema: obj(props, &["library", "name", "prefix"]),
+    schema: obj(props, &["name", "prefix"]),
     read_only: false,
     handler: component_create,
   });
@@ -168,7 +168,7 @@ pub fn register(tools: &mut Vec<Tool>) {
     description: "Create a device (the concrete part with footprint) which maps the \
       signals of a component to the pads of a package. Component and package must be \
       saved. Returns unconnected pads/signals and the library check result.",
-    schema: obj(props, &["library", "name", "component", "package"]),
+    schema: obj(props, &["name", "component", "package"]),
     read_only: false,
     handler: device_create,
   });
@@ -210,7 +210,7 @@ impl Drop for NewEditor<'_> {
 
 /// Create a new library element editor and set its common properties.
 fn create<'a>(ctx: &'a Ctx, args: &J, ty: &str) -> R<NewEditor<'a>> {
-  let library = local_library(ctx, req_str(args, "library")?)?;
+  let library = target_library(ctx, args)?;
   let class = editor_class(ty);
   let ed = ctx.rpc(
     &format!("{class}/create"),
@@ -285,6 +285,7 @@ fn finish(
   editor.keep = opt_bool(args, "keep_open")?.unwrap_or(false);
   result.insert("name".into(), saved["name"].clone());
   result.insert("uuid".into(), saved["uuid"].clone());
+  result.insert("path".into(), saved["path"].clone());
   result.insert("saved".into(), json!(true));
   result.insert("editor_open".into(), json!(editor.keep));
   Ok(Out::Json(J::Object(result)))
@@ -324,6 +325,7 @@ fn symbol_create(ctx: &Ctx, args: &J) -> R<Out> {
   let p2 = opt_point(args, "body_to")?.ok_or("Missing 'body_to'.")?;
   let mut items = Vec::new();
   let mut names = Vec::new();
+  let mut snapped: Vec<String> = Vec::new();
   for pin in util::arr(args, "pins")? {
     let name = req_str(pin, "name")?;
     if names.contains(&name) {
@@ -331,6 +333,8 @@ fn symbol_create(ctx: &Ctx, args: &J) -> R<Out> {
     }
     names.push(name);
     let pos = util::point(&pin["position"], "position")?;
+    let (pos, note) = util::snap(pos, &format!("pin {name}"));
+    snapped.extend(note);
     let rot = opt_f64(pin, "rotation")?.unwrap_or(0.0);
     let len = opt_f64(pin, "length")?.unwrap_or(2.54);
     items.push(format!(
@@ -366,7 +370,11 @@ fn symbol_create(ctx: &Ctx, args: &J) -> R<Out> {
   }
   let editor = create(ctx, args, "symbol")?;
   add_items(ctx, &editor.ed, "symbol", None, &items)?;
-  finish(editor, args, Map::new())
+  let mut result = Map::new();
+  if !snapped.is_empty() {
+    result.insert("snapped".into(), json!(snapped));
+  }
+  finish(editor, args, result)
 }
 
 /// The `package_create` tool.
@@ -624,6 +632,7 @@ fn component_create(ctx: &Ctx, args: &J) -> R<Out> {
   }
   for g in util::arr(args, "gates")? {
     let pos = opt_point(g, "position")?.unwrap_or([0.0, 0.0]);
+    let pos = util::snap(pos, "").0;
     gates.push((
       req_str(g, "symbol")?.to_string(),
       req_str(g, "suffix")?.to_string(),

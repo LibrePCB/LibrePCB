@@ -64,10 +64,12 @@ the same call. Remove accepts symbols, segments, lines, labels, junctions.
   bottom layers need `(mirror true)`).
 - Device texts (name/value of a part): `edit` with `device` = designator,
   items `stroke_text` (update the existing ones from `get_content`).
-- Traces/vias: prefer `board_route` (it merges segments automatically).
-  All traces at one pad must be in the same net segment, so to add traces
-  to a routed pad (or to move a trace), `update` the complete segment
-  (with its existing UUIDs and the new items).
+- Traces/vias: prefer `board_route` (clearance check, layer handling).
+  All traces at one pad must be in the same net segment: added segments
+  are merged automatically with existing segments at the same pads. To
+  move a trace, `update` its complete segment, or `remove` the segment and
+  `add` the new one in the same call (on boards, `remove` is applied
+  first). Rip-up: `board_unroute`.
 - Remove accepts devices (`$part:R1`, only removed from the board),
   segments, traces, vias, junctions, planes, zones, polygons, texts, holes.
 

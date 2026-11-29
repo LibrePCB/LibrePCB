@@ -304,3 +304,29 @@ pub fn q(s: &str) -> String {
 pub fn eq_ci(a: &str, b: &str) -> bool {
   a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase()
 }
+
+/// The grid of schematics and symbols (pins, wires, symbol positions).
+pub const GRID: f64 = 2.54;
+
+/// Whether a value is on the schematic grid.
+pub fn on_grid(v: f64) -> bool {
+  ((v / GRID).round() * GRID - v).abs() < 1e-6
+}
+
+/// Snap a point to the schematic grid. Returns the snapped point and a
+/// note if it was moved.
+pub fn snap(p: [f64; 2], what: &str) -> ([f64; 2], Option<String>) {
+  let s = p.map(|v| round6((v / GRID).round() * GRID) + 0.0);
+  if on_grid(p[0]) && on_grid(p[1]) {
+    (p, None)
+  } else {
+    let note = format!(
+      "{what}: [{}, {}] snapped to the 2.54 mm grid: [{}, {}]",
+      fmt(p[0]),
+      fmt(p[1]),
+      fmt(s[0]),
+      fmt(s[1])
+    );
+    (s, Some(note))
+  }
+}

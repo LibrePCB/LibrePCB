@@ -27,6 +27,7 @@
 #include "../../project/cmd/cmdboardedit.h"
 #include "../../project/cmd/cmdboardholeadd.h"
 #include "../../project/cmd/cmdboardnetsegmentadd.h"
+#include "../../project/cmd/cmdboardnetsegmentremove.h"
 #include "../../project/cmd/cmdboardplaneadd.h"
 #include "../../project/cmd/cmdboardpolygonadd.h"
 #include "../../project/cmd/cmdboardremove.h"
@@ -35,6 +36,7 @@
 #include "../../project/cmd/cmddevicestroketextadd.h"
 #include "../../project/cmd/cmddevicestroketextremove.h"
 #include "../../project/cmd/cmdremoveboarditems.h"
+#include "../../project/cmd/cmdsimplifyboardnetsegments.h"
 #include "../../project/projecteditor.h"
 #include "../../undostack.h"
 #include "../rpcobjectregistry.h"
@@ -141,9 +143,45 @@ static QVariantMap details(const BI_Pad& pad) {
   };
 }
 
-/// Add a new board item (`device` items are not supported).
-static void addItem(UndoStackTransaction& transaction, Board& board,
-                    const SExpression& node) {
+/// Merge the existing net segments which have traces attached to pads also
+/// used by traces of a new net segment into the new segment, since all
+/// traces of a pad must be in the same segment. The merged segments are
+/// removed.
+static void mergeConnectedNetSegments(UndoStackTransaction& transaction,
+                                      Board& board, SExpression& node) {
+  QList<BI_NetSegment*> segments;
+  for (const SExpression* trace : node.getChildren("trace")) {
+    for (const QString end : {"from", "to"}) {
+      const SExpression* dev = trace->tryGetChild(end % "/device/@0");
+      const SExpression* pad = trace->tryGetChild(end % "/pad/@0");
+      if ((!dev) || (!pad)) continue;
+      const BI_Device* device = board.getDeviceInstanceByComponentUuid(
+          deserialize<Uuid>(*dev));  // can throw
+      const BI_Pad* p =
+          device ? device->getPad(deserialize<Uuid>(*pad)) : nullptr;
+      BI_NetSegment* segment = p ? p->getNetSegmentOfLines() : nullptr;
+      if (segment && (!segments.contains(segment))) {
+        segments.append(segment);
+      }
+    }
+  }
+  for (BI_NetSegment* segment : segments) {
+    std::unique_ptr<SExpression> existing =
+        SExpression::createList("netsegment");
+    segment->serialize(*existing);
+    for (const QString type : {"pad", "via", "junction", "trace"}) {
+      for (const SExpression* child : existing->getChildren(type)) {
+        node.appendChild(std::make_unique<SExpression>(*child));
+      }
+    }
+    transaction.append(new CmdBoardNetSegmentRemove(*segment));  // can throw
+  }
+}
+
+/// Add a new board item (`device` items are not supported). Returns the
+/// added net segment, if the item was a net segment.
+static BI_NetSegment* addItem(UndoStackTransaction& transaction, Board& board,
+                              const SExpression& node) {
   const QString& type = node.getName();
   const Uuid uuid = getSExprUuid(node);
   auto checkUnique = [&](bool exists) {
@@ -154,8 +192,12 @@ static void addItem(UndoStackTransaction& transaction, Board& board,
   };
   if (type == "netsegment") {
     checkUnique(board.getNetSegments().contains(uuid));
-    transaction.append(new CmdBoardNetSegmentAdd(
-        *ProjectLoader::createBoardNetSegment(board, node)));  // can throw
+    SExpression merged(node);
+    mergeConnectedNetSegments(transaction, board, merged);  // can throw
+    BI_NetSegment* segment =
+        ProjectLoader::createBoardNetSegment(board, merged);  // can throw
+    transaction.append(new CmdBoardNetSegmentAdd(*segment));  // can throw
+    return segment;
   } else if (type == "plane") {
     checkUnique(board.getPlanes().contains(uuid));
     transaction.append(new CmdBoardPlaneAdd(
@@ -180,6 +222,7 @@ static void addItem(UndoStackTransaction& transaction, Board& board,
   } else {
     throwUnsupportedItem(node);
   }
+  return nullptr;
 }
 
 /// Find a (top-level) board item of a specific type and add it to a remove
@@ -375,7 +418,9 @@ void BoardEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
   auto& editor = registry.getAs<BoardEditor>(request.getArg("obj"));
   Board& board = editor.getBoard();
   const auto deviceUuid = getOptionalArg<Uuid>(request, "device");
-  const EditArgs args = getEditArgs(request);
+  const bool simplify =
+      getOptionalArg<bool>(request, "simplify").value_or(false);
+  EditArgs args = getEditArgs(request);
   if (args.isEmpty()) {
     request.send();
     return;
@@ -391,10 +436,28 @@ void BoardEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
     }
     editDeviceTexts(transaction, board, *device, args);
   } else {
-    auto cmdRemove = std::make_unique<CmdRemoveBoardItems>(board);
+    // Removing is done first in a single command, so removed net segments
+    // do not block adding new traces to their pads.
+    QList<BI_NetSegment*> touchedSegments;
+    if (!args.remove.isEmpty()) {
+      auto cmdRemove = std::make_unique<CmdRemoveBoardItems>(board);
+      for (const Uuid& uuid : args.remove) {
+        if (!addItemToRemove(board, uuid, *cmdRemove)) {
+          throwUnknownItem(uuid);
+        }
+      }
+      auto cmdRemovePtr = cmdRemove.get();
+      transaction.append(cmdRemove.release());  // can throw
+      touchedSegments += cmdRemovePtr->getModifiedNetSegments();
+      args.remove.clear();
+    }
     applyEditArgs(
         args,
-        [&](const SExpression& node) { addItem(transaction, board, node); },
+        [&](const SExpression& node) {
+          if (BI_NetSegment* segment = addItem(transaction, board, node)) {
+            touchedSegments.append(segment);
+          }
+        },
         [&](const SExpression& node) {
           auto cmd = std::make_unique<CmdRemoveBoardItems>(board);
           if (!addTopLevelItemToRemove(board, node.getName(),
@@ -402,15 +465,25 @@ void BoardEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
             return false;
           }
           transaction.append(cmd.release());  // can throw
-          addItem(transaction, board, node);  // can throw
+          if (BI_NetSegment* segment = addItem(transaction, board, node)) {
+            touchedSegments.append(segment);
+          }
           return true;
         },
-        [&](const Uuid& uuid) {
-          return addItemToRemove(board, uuid, *cmdRemove);
-        });
-    // Removing is done at the end in a single command.
-    if (!args.remove.isEmpty()) {
-      transaction.append(cmdRemove.release());  // can throw
+        [&](const Uuid&) { return false; });
+    if (simplify) {
+      // Clean up the modified net segments like the trace tool does (merge
+      // junctions, remove zero-length traces, ...).
+      QList<BI_NetSegment*> segments;
+      for (BI_NetSegment* segment : touchedSegments) {
+        if (segment->isAddedToBoard() && (!segments.contains(segment))) {
+          segments.append(segment);
+        }
+      }
+      if (!segments.isEmpty()) {
+        transaction.append(
+            new CmdSimplifyBoardNetSegments(segments));  // can throw
+      }
     }
   }
   transaction.commit();  // can throw

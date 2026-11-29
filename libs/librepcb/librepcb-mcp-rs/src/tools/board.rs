@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use librepcb_rpc::Value as Mp;
 use serde_json::{json, Map, Value as J};
 
+use super::clearance::{self, Copper, Shape};
 use super::library::bbox;
 use super::project::natural_key;
 use super::{a, b, board_sel, int, n, obj, project_sel, pt, s, Out, Tool};
@@ -81,26 +82,49 @@ pub fn register(tools: &mut Vec<Tool>) {
   tools.push(Tool {
     name: "board_route",
     description: "Add traces (on one copper layer each, optionally through corners) and \
-      through-hole vias (connecting all copper layers) of nets. To change the layer, end \
-      a trace at a via and continue from it. Vias are added first, so traces of the same \
-      call can start/end at their positions. Returns the new item ids and clearance \
-      violations of a quick DRC around the new copper (the copper is kept; use undo or \
-      edit to change it). Ends are pads ('R1.2', or the signal name if it has only one \
-      pad), existing vias/junctions, points on traces (T-junction) or free positions; \
-      traces at already routed pads are merged into their net segment. Use board_status \
-      for the remaining air wires.",
+      through-hole vias (connecting all copper layers) of nets, as one undo step. To \
+      change the layer, end a trace at a via and continue from it. Vias are added \
+      first, so traces of the same call can start/end at their positions. Ends are pads \
+      ('R1.2', or the signal name if it has only one pad), existing vias/junctions, \
+      points on traces (T-junction) or free positions; traces at already routed pads \
+      are merged into their net segment. Before adding anything, a fast clearance check \
+      of the new copper runs (against pads, traces, vias, holes and the outline, with \
+      the board's DRC clearances; planes ignored): on violations nothing is changed and \
+      they are reported, so retry with other 'points'. This replaces running the DRC \
+      after each route; run run_checks 'drc' with 'quick' after a group of routes. Use \
+      board_status for the remaining air wires.",
     schema: obj(
       vec![
         ("project", project_sel()),
         ("board", board_sel()),
         ("vias", a(via, "Vias to add")),
         ("traces", a(trace, "Traces to add")),
-        ("check", b("Run a quick DRC around the new copper, default true")),
+        ("allow_violations", b("Add the copper even if the clearance check fails, default false")),
       ],
       &[],
     ),
     read_only: false,
     handler: route,
+  });
+  tools.push(Tool {
+    name: "board_unroute",
+    description: "Remove routing (rip-up): all traces and vias of the given 'nets', \
+      those within an 'area', or everything with 'all'. Optionally also the planes of \
+      these nets (or all planes). One undo step. Use it to redo a messy routing instead \
+      of patching it.",
+    schema: obj(
+      vec![
+        ("project", project_sel()),
+        ("board", board_sel()),
+        ("nets", a(s(""), "Net names whose traces and vias are removed")),
+        ("area", a(pt(""), "Rectangle as two corners [[x1, y1], [x2, y2]]: traces and vias overlapping it are removed")),
+        ("all", b("Remove all traces and vias of the board, default false")),
+        ("planes", b("Also remove the planes of the nets (with 'all': all planes), default false")),
+      ],
+      &[],
+    ),
+    read_only: false,
+    handler: unroute,
   });
   tools.push(Tool {
     name: "board_items",
@@ -206,6 +230,7 @@ fn board_edit(
         "remove".into(),
         Mp::Array(remove.iter().map(|u| Mp::from(u.as_str())).collect()),
       ),
+      ("simplify".into(), Mp::Boolean(true)),
     ]),
   )?;
   Ok(())
@@ -932,12 +957,22 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
   };
   let mut new_vias = Vec::new();
   let mut new_traces = Vec::new();
-  let mut bounds: Vec<[f64; 2]> = Vec::new();
+  let mut new_copper: Vec<Copper> = Vec::new();
   for v in util::arr(args, "vias")? {
     let pos = util::point(&v["position"], "position")?;
     let net = net_uuid(req_str(v, "net")?)?;
     let drill = opt_f64(v, "drill")?.unwrap_or(default_drill);
-    let size = opt_f64(v, "size")?.map(fmt).unwrap_or("auto".into());
+    let size_mm = opt_f64(v, "size")?;
+    let size = size_mm.map(fmt).unwrap_or("auto".into());
+    new_copper.push(Copper {
+      shape: Shape::Circle {
+        center: pos,
+        diameter: size_mm.unwrap_or_else(|| auto_via_size(rules, drill)),
+      },
+      layer: None,
+      net: Some(net.clone()),
+      label: format!("via at [{}, {}]", fmt(pos[0]), fmt(pos[1])),
+    });
     let uuid = new_uuid();
     let text = format!(
       "(netsegment {} (net {net}) (via {uuid} (from top_cu) (to bot_cu) (position {} {}) (drill {}) (size {size}) (exposure off)))",
@@ -953,7 +988,6 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
       dirty: true,
     });
     new_vias.push(uuid);
-    bounds.push(pos);
   }
   let mut merged_into: HashMap<usize, usize> = HashMap::new();
   let mut widths = Vec::new();
@@ -1019,13 +1053,38 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
         router.split(target, trace, j);
       }
     }
-    // The traces.
+    // The traces (corners on the previous point or on the end are skipped,
+    // they would only add zero-length traces).
     let mut prev = from.anchor.clone();
-    bounds.push(from.pos);
-    let mut points = Vec::new();
+    let mut prev_pos = from.pos;
+    let near = |a: [f64; 2], b: [f64; 2]| {
+      (a[0] - b[0]).abs() < TOL && (a[1] - b[1]).abs() < TOL
+    };
+    let mut points: Vec<[f64; 2]> = Vec::new();
     for p in util::arr(t, "points")? {
-      points.push(util::point(p, "points")?);
+      let p = util::point(p, "points")?;
+      if !near(p, *points.last().unwrap_or(&from.pos)) {
+        points.push(p);
+      }
     }
+    while points.last().is_some_and(|p| near(*p, to.pos)) {
+      points.pop();
+    }
+    let trace_no = widths.len();
+    let mut add_copper = |a: [f64; 2], b: [f64; 2]| {
+      new_copper.push(Copper {
+        shape: Shape::Seg { a, b, width },
+        layer: Some(layer.clone()),
+        net: Some(net.clone()),
+        label: format!(
+          "trace {trace_no} [{}, {}]-[{}, {}]",
+          fmt(a[0]),
+          fmt(a[1]),
+          fmt(b[0]),
+          fmt(b[1])
+        ),
+      });
+    };
     for p in points {
       let j = new_uuid();
       router.segs[target].push(sexpr::parse_one(&format!(
@@ -1037,7 +1096,8 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
       router.segs[target].push(sexpr::parse_one(&format!("(trace {uuid} (layer {layer}) (width {}) (from {prev}) (to (junction {j})))", fmt(width)))?);
       new_traces.push(uuid);
       prev = format!("(junction {j})");
-      bounds.push(p);
+      add_copper(prev_pos, p);
+      prev_pos = p;
     }
     let uuid = new_uuid();
     router.segs[target].push(sexpr::parse_one(&format!(
@@ -1046,90 +1106,320 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
       to.anchor
     ))?);
     new_traces.push(uuid);
-    bounds.push(to.pos);
+    add_copper(prev_pos, to.pos);
   }
   if new_vias.is_empty() && new_traces.is_empty() {
     bail!("Nothing to do, pass 'traces' and/or 'vias'.");
   }
-  // Apply.
-  let removed: Vec<String> = router
-    .segs
-    .iter()
-    .filter(|s| s.orig && s.removed)
-    .map(|s| s.node.uuid().to_string())
+  // Check the clearances of the new copper before applying anything.
+  let obstacles = board_copper(&root, &router, &pads, rules);
+  let holes = board_holes(ctx, &prj.obj, &root);
+  let outlines: Vec<Vec<[f64; 2]>> = root
+    .all("polygon")
+    .filter(|p| p.val("layer") == Some("brd_outlines"))
+    .map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]]).collect())
     .collect();
-  let dirty: Vec<&Seg> = router
-    .segs
-    .iter()
-    .filter(|s| s.orig && s.dirty && !s.removed)
-    .collect();
-  let new: Vec<S> = router
-    .segs
-    .iter()
-    .filter(|s| !s.orig && !s.removed)
-    .map(|s| s.node.clone())
-    .collect();
-  let mut undo_steps = 1;
-  if removed.is_empty() {
-    let update: Vec<S> = dirty.iter().map(|s| s.node.clone()).collect();
-    board_edit(ctx, &board, &new, &update, &[])?;
-  } else {
-    // Merged segments: remove the old ones first, then add the merged
-    // ones (keeping the UUIDs), to never have duplicate UUIDs.
-    let mut remove = removed.clone();
-    remove.extend(dirty.iter().map(|s| s.node.uuid().to_string()));
-    board_edit(ctx, &board, &[], &[], &remove)?;
-    let mut add = new.clone();
-    add.extend(dirty.iter().map(|s| s.node.clone()));
-    if let Err(e) = board_edit(ctx, &board, &add, &[], &[]) {
-      let _ = ctx.rpc("UndoStack/undo", json!({"obj": prj.obj}));
-      return Err(e);
-    }
-    undo_steps = 2;
+  let net_name = |n: Option<&str>| {
+    n.and_then(|n| circuit.net_name(n))
+      .unwrap_or("no net")
+      .to_string()
+  };
+  let violations = clearance::check(
+    &new_copper,
+    &obstacles,
+    &holes,
+    &outlines,
+    &clearance_rules(&root),
+    &net_name,
+  );
+  let allow = opt_bool(args, "allow_violations")?.unwrap_or(false);
+  if !violations.is_empty() && !allow {
+    let shown: Vec<&String> = violations.iter().take(10).collect();
+    bail!(
+      "Nothing was changed: the new copper would violate clearances (approximate \
+       check against pads, traces, vias, holes and the outline; planes ignored):\n- {}{}\n\
+       Choose other corner 'points' (or positions/sides), or pass \
+       'allow_violations': true to add it anyway.",
+      shown.iter().map(|s| s.as_str()).collect::<Vec<_>>().join("\n- "),
+      if violations.len() > shown.len() {
+        format!("\n- ... ({} more)", violations.len() - shown.len())
+      } else {
+        String::new()
+      }
+    );
   }
+  // Apply: the merged and modified segments are removed first (by the RPC
+  // in the same call), then added again together with the new ones.
+  let mut remove: Vec<String> = Vec::new();
+  let mut add: Vec<S> = Vec::new();
+  for seg in &router.segs {
+    match (seg.orig, seg.removed, seg.dirty) {
+      (true, true, _) => remove.push(seg.node.uuid().to_string()),
+      (true, false, true) => {
+        remove.push(seg.node.uuid().to_string());
+        add.push(seg.node.clone());
+      }
+      (false, false, _) => add.push(seg.node.clone()),
+      _ => {}
+    }
+  }
+  board_edit(ctx, &board, &add, &[], &remove)?;
   let mut result = json!({
     "net_traces_added": new_traces.len(), "vias": new_vias,
-    "trace_width": widths.first(), "undo_steps": undo_steps,
+    "trace_width": widths.first(),
   });
-  if opt_bool(args, "check")?.unwrap_or(true) {
-    let area = bbox(bounds.into_iter()).map(|b| {
-      [
-        [b[0][0] - 1.0, b[0][1] - 1.0],
-        [b[1][0] + 1.0, b[1][1] + 1.0],
-      ]
-    });
-    let r =
-      ctx.rpc("RuleCheck/run", json!({"obj": board["obj"], "quick": true}))?;
-    let violations: Vec<J> = r["messages"]
-      .as_array()
-      .into_iter()
-      .flatten()
-      .filter(|m| m["approved"] != json!(true))
-      .filter(|m| {
-        let pts: Vec<[f64; 2]> = m["locations"]
-          .as_array()
-          .into_iter()
-          .flatten()
-          .flat_map(|p| p.as_array().cloned().unwrap_or_default())
-          .map(|v| util::pt(&v))
-          .collect();
-        match (area, bbox(pts.into_iter())) {
-          (Some(a), Some(b)) => overlaps(a, b),
-          _ => false,
-        }
-      })
-      .take(10)
-      .map(|m| {
-        json!(format!(
-          "{}: {}",
-          m["severity"].as_str().unwrap_or(""),
-          m["message"].as_str().unwrap_or("")
-        ))
-      })
-      .collect();
-    result["violations_nearby"] = json!(violations);
+  if !violations.is_empty() {
+    result["clearance_violations"] = json!(violations);
   }
   Ok(Out::Json(result))
+}
+
+/// The `board_unroute` tool.
+fn unroute(ctx: &Ctx, args: &J) -> R<Out> {
+  let prj = model::project(ctx, args)?;
+  let board = prj.board(args)?;
+  let circuit = Circuit::load(ctx, &prj.obj)?;
+  let root = board_content(ctx, &board)?;
+  let all = opt_bool(args, "all")?.unwrap_or(false);
+  let mut nets = Vec::new();
+  for n in util::arr(args, "nets")?.iter().filter_map(J::as_str) {
+    nets.push(
+      circuit
+        .net(n)
+        .ok_or_else(|| ToolError(format!("No net '{n}' exists.")))?
+        .uuid
+        .clone(),
+    );
+  }
+  let area = match util::arr(args, "area")? {
+    [] => None,
+    [p0, p1] => {
+      Some(norm_box(util::point(p0, "area")?, util::point(p1, "area")?))
+    }
+    _ => bail!("'area' must be two corners [[x1, y1], [x2, y2]]."),
+  };
+  if !all && nets.is_empty() && area.is_none() {
+    bail!("Pass 'nets', 'area' or 'all'.");
+  }
+  let pads = model::pads(ctx, &board["obj"])?;
+  let router = Router {
+    segs: Vec::new(),
+    pads: &pads,
+    circuit: &circuit,
+  };
+  let mut remove: Vec<String> = Vec::new();
+  let (mut traces, mut vias) = (0, 0);
+  for seg in root.all("netsegment") {
+    let in_net = seg.val("net").is_some_and(|n| nets.iter().any(|x| x == n));
+    if all || in_net {
+      traces += seg.all("trace").count();
+      vias += seg.all("via").count();
+      remove.push(seg.uuid().to_string());
+      continue;
+    }
+    let Some(area) = area else {
+      continue;
+    };
+    let rs = Seg {
+      node: seg.clone(),
+      orig: true,
+      removed: false,
+      dirty: false,
+    };
+    for t in seg.all("trace") {
+      let (Some(a), Some(b)) = (
+        t.child("from").and_then(|e| router.end_pos(&rs, e)),
+        t.child("to").and_then(|e| router.end_pos(&rs, e)),
+      ) else {
+        continue;
+      };
+      if segment_touches(a, b, 0.0, area) {
+        traces += 1;
+        remove.push(t.uuid().to_string());
+      }
+    }
+    for v in seg.all("via") {
+      if v
+        .point("position")
+        .is_some_and(|p| segment_touches(p, p, 0.0, area))
+      {
+        vias += 1;
+        remove.push(v.uuid().to_string());
+      }
+    }
+  }
+  let mut planes = 0;
+  if opt_bool(args, "planes")?.unwrap_or(false) {
+    for p in root.all("plane") {
+      if all || p.val("net").is_some_and(|n| nets.iter().any(|x| x == n)) {
+        planes += 1;
+        remove.push(p.uuid().to_string());
+      }
+    }
+  }
+  if remove.is_empty() {
+    return Ok(Out::Json(
+      json!({"removed": {"traces": 0, "vias": 0, "planes": 0}}),
+    ));
+  }
+  board_edit(ctx, &board, &[], &[], &remove)?;
+  Ok(Out::Json(
+    json!({"removed": {"traces": traces, "vias": vias, "planes": planes}}),
+  ))
+}
+
+/// Minimum clearances from the DRC settings of a board.
+fn clearance_rules(root: &S) -> clearance::Rules {
+  let drc = root.child("design_rule_check");
+  let get =
+    |key: &str, default: f64| drc.and_then(|d| d.num(key)).unwrap_or(default);
+  clearance::Rules {
+    copper: get("min_copper_copper_clearance", 0.2),
+    board: get("min_copper_board_clearance", 0.3),
+    npth: get("min_copper_npth_clearance", 0.25),
+  }
+}
+
+/// The diameter of a via with automatic size, from the design rules.
+fn auto_via_size(rules: Option<&S>, drill: f64) -> f64 {
+  let ring = rules.and_then(|r| r.child("via_annular_ring"));
+  let get =
+    |key: &str, default: f64| ring.and_then(|r| r.num(key)).unwrap_or(default);
+  let annular =
+    (drill * get("ratio", 0.25)).clamp(get("min", 0.2), get("max", 2.0));
+  drill + 2.0 * annular
+}
+
+/// The existing copper of a board (pads, traces and vias), for the
+/// clearance check.
+fn board_copper(
+  root: &S,
+  router: &Router,
+  pads: &[J],
+  rules: Option<&S>,
+) -> Vec<Copper> {
+  let mut out = Vec::new();
+  for p in pads {
+    let label = format!(
+      "pad {}.{}",
+      router
+        .circuit
+        .designator(p["device"].as_str().unwrap_or("")),
+      p["name"].as_str().unwrap_or("")
+    );
+    for g in p["geometries"].as_array().into_iter().flatten() {
+      let Some(layer) = g["layer"].as_str().filter(|l| l.ends_with("_cu"))
+      else {
+        continue;
+      };
+      for o in g["outlines"].as_array().into_iter().flatten() {
+        let pts: Vec<[f64; 2]> =
+          o.as_array().into_iter().flatten().map(util::pt).collect();
+        out.push(Copper {
+          shape: Shape::Poly(pts),
+          layer: Some(layer.to_string()),
+          net: p["net"].as_str().map(str::to_string),
+          label: label.clone(),
+        });
+      }
+    }
+  }
+  for seg in root.all("netsegment") {
+    let net = seg.val("net").filter(|n| *n != "none").map(str::to_string);
+    let rs = Seg {
+      node: seg.clone(),
+      orig: true,
+      removed: false,
+      dirty: false,
+    };
+    for t in seg.all("trace") {
+      let (Some(a), Some(b)) = (
+        t.child("from").and_then(|e| router.end_pos(&rs, e)),
+        t.child("to").and_then(|e| router.end_pos(&rs, e)),
+      ) else {
+        continue;
+      };
+      out.push(Copper {
+        shape: Shape::Seg {
+          a,
+          b,
+          width: t.num("width").unwrap_or(0.2),
+        },
+        layer: t.val("layer").map(str::to_string),
+        net: net.clone(),
+        label: format!("trace {}", t.uuid()),
+      });
+    }
+    for v in seg.all("via") {
+      let Some(center) = v.point("position") else {
+        continue;
+      };
+      let drill = v.num("drill").unwrap_or(0.3);
+      out.push(Copper {
+        shape: Shape::Circle {
+          center,
+          diameter: v
+            .num("size")
+            .unwrap_or_else(|| auto_via_size(rules, drill)),
+        },
+        layer: None,
+        net: net.clone(),
+        label: format!("via:{}", v.uuid()),
+      });
+    }
+  }
+  out
+}
+
+/// The non-plated holes of a board: board holes and footprint holes
+/// (center, diameter). Slots are approximated by their first vertex.
+fn board_holes(ctx: &Ctx, prj: &J, root: &S) -> Vec<([f64; 2], f64)> {
+  let mut out: Vec<([f64; 2], f64)> = root
+    .all("hole")
+    .filter_map(|h| {
+      let v = h.vertices();
+      Some(([v.first()?[0], v.first()?[1]], h.num("diameter")?))
+    })
+    .collect();
+  let mut cache: HashMap<String, Vec<([f64; 2], f64)>> = HashMap::new();
+  for dev in root.all("device") {
+    let (Some(lib_dev), Some(fpt)) =
+      (dev.val("lib_device"), dev.val("lib_footprint"))
+    else {
+      continue;
+    };
+    let local = cache
+      .entry(format!("{lib_dev}/{fpt}"))
+      .or_insert_with(|| {
+        (|| {
+          let d = model::prj_lib_get(ctx, prj, "device", lib_dev).ok()?;
+          let pkg =
+            model::prj_lib_get(ctx, prj, "package", d.val("package")?).ok()?;
+          let f = pkg.all("footprint").find(|f| f.uuid() == fpt)?;
+          Some(
+            f.all("hole")
+              .filter_map(|h| {
+                let v = h.vertices();
+                Some(([v.first()?[0], v.first()?[1]], h.num("diameter")?))
+              })
+              .collect(),
+          )
+        })()
+        .unwrap_or_default()
+      })
+      .clone();
+    let pos = dev.point("position").unwrap_or([0.0, 0.0]);
+    let (sin, cos) = dev.num("rotation").unwrap_or(0.0).to_radians().sin_cos();
+    let flip = dev.flag("flip");
+    for (p, d) in local {
+      let x = if flip { -p[0] } else { p[0] };
+      out.push((
+        [pos[0] + x * cos - p[1] * sin, pos[1] + x * sin + p[1] * cos],
+        d,
+      ));
+    }
+  }
+  out
 }
 
 /// Whether two boxes overlap.

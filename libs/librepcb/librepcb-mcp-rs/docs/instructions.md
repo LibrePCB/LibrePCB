@@ -3,16 +3,18 @@ Control the running LibrePCB application (EDA software for schematics and PCBs) 
 Connection: The first tool call may wait for the user to accept the connection request shown in LibrePCB (only once per computer). If a tool reports that LibrePCB is not reachable or the request is not accepted yet, tell the user what to do (start LibrePCB, enable 'Enable RPC Server' in the workspace settings, click 'Accept Connection') and retry. Start with 'status' to see what is open.
 
 Conventions:
-- Lengths in millimeters, angles in degrees (counter-clockwise), Y axis points up. Schematic parts, pins and wires use a 2.54 mm grid.
+- Lengths in millimeters, angles in degrees (counter-clockwise), Y axis points up. Schematic symbols, pins, wires and labels are always on the 2.54 mm grid (positions are snapped or rejected otherwise).
 - Parts are addressed by designator ('U1'), schematic pins by their component signal as '<designator>.<signal>' ('U1.VCC', 'R1.1', 'D1.A'; signal names are unique per part, 'U1A.VCC' selects the symbol of gate A if a signal has pins in several gates), board pads as '<designator>.<pad>' ('U1.3'). Projects, sheets, boards and library editors by name; defaults: the one the user currently looks at (or the only/first one).
 - Copper layers: 'top', 'bottom', 'inner1'..'innerN'.
 - Library elements: symbol (schematic graphics with pins) -> component (logical part with signals, one or more symbol gates) -> device (component + package with pad-to-signal pinout and part numbers); package (footprint with pads). Parts in a project are components with a chosen device.
 
-Workflow for a PCB project (details: help('workflow-project')):
-1. Libraries: library_search for components/devices (install 'LibrePCB Base' with library_install if the workspace is empty). Missing parts: create symbol, package, component and device in a local library (help('workflow-library')), in this order.
-2. project_create (or project_open), then parts_add (with devices), schematic_connect (labels or wires), then run_checks 'erc' and fix the issues.
-3. board_setup (outline, layers, DRC settings of the PCB manufacturer), board_place all parts (use board_items to find free space), board_route traces and vias (board_status shows remaining air wires), add planes (e.g. GND) with 'edit'.
-4. run_checks 'drc', render the board to review it visually, output_jobs_run, project_save.
+Workflow for a PCB project (details: help('workflow-project'), design guidelines: help('strategy')):
+1. Libraries: library_search for components/devices (install 'LibrePCB Base' with library_install if the workspace is empty). Missing parts: create symbol, package, component and device (help('workflow-library')), in this order; they go into the 'Agent Library' by default.
+2. project_create (adds an A4 frame), then parts_add (with devices) inside the frame, schematic_connect (supply symbols for supply nets, wires between neighbouring parts, labels otherwise; it returns the ERC messages), render to review.
+3. board_setup (outline, layers, DRC settings of the PCB manufacturer), board_place all parts by signal flow, add planes (e.g. GND) with 'edit', board_route the remaining traces and vias (board_status shows remaining air wires). Use run_checks 'drc' with 'quick' after a group of routes.
+4. Full run_checks 'drc' (slow on big boards, rebuilds planes) once the board is done, render the board to review it visually, output_jobs_run, project_save.
+
+The guidelines (help('strategy'), library and layout conventions) are defaults: if the user's instructions (prompt, AGENTS.md, skills) say otherwise, follow them.
 
 Helping with an element open in an editor: 'status' shows the open editors; get_content 'library_element' returns its items; 'edit' modifies it (one undo step per call, visible live); render shows it; run_checks 'library'. Save only if the user wants it.
 

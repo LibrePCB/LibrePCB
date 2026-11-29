@@ -31,6 +31,7 @@
 #include "../../project/cmd/cmdschematicremove.h"
 #include "../../project/cmd/cmdschematictextadd.h"
 #include "../../project/cmd/cmdschematictextremove.h"
+#include "../../project/cmd/cmdsimplifyschematicsegments.h"
 #include "../../project/projecteditor.h"
 #include "../../project/schematic/schematiceditor.h"
 #include "../../undostack.h"
@@ -78,8 +79,9 @@ static QVariantMap summary(SchematicEditor& obj, RpcObjectRegistry& registry) {
 }
 
 /// Add a net segment, connecting all unconnected pins to its net.
-static void addNetSegment(UndoStackTransaction& transaction,
-                          Schematic& schematic, const SExpression& node) {
+static SI_NetSegment* addNetSegment(UndoStackTransaction& transaction,
+                                    Schematic& schematic,
+                                    const SExpression& node) {
   if (schematic.getNetSegments().contains(getSExprUuid(node))) {
     throw RpcInvalidArgs(QString("The net segment '%1' exists already.")
                              .arg(getSExprUuid(node).toStr()));
@@ -102,6 +104,7 @@ static void addNetSegment(UndoStackTransaction& transaction,
   }
   // Note: Pins connected to another net are rejected by the core.
   transaction.append(new CmdSchematicNetSegmentAdd(*segment));  // can throw
+  return segment;
 }
 
 static void addPolygon(UndoStackTransaction& transaction, Schematic& schematic,
@@ -222,6 +225,8 @@ void SchematicEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
   auto& editor = registry.getAs<SchematicEditor>(request.getArg("obj"));
   Schematic& schematic = editor.getSchematic();
   const EditArgs args = getEditArgs(request);
+  const bool simplify =
+      getOptionalArg<bool>(request, "simplify").value_or(false);
   if (args.isEmpty()) {
     request.send();
     return;
@@ -230,12 +235,13 @@ void SchematicEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
   UndoStackTransaction transaction(editor.getProjectEditor().getUndoStack(),
                                    tr("Edit Schematic"));
   CmdRemoveSelectedSchematicItems::Items itemsToRemove;
+  QSet<SI_NetSegment*> addedSegments;
   applyEditArgs(
       args,
       [&](const SExpression& node) {
         const QString& type = node.getName();
         if (type == "netsegment") {
-          addNetSegment(transaction, schematic, node);
+          addedSegments.insert(addNetSegment(transaction, schematic, node));
         } else if (type == "polygon") {
           addPolygon(transaction, schematic, node);
         } else if (type == "text") {
@@ -270,9 +276,27 @@ void SchematicEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
       });
   // Removing is done at the end in a single command, after all additions
   // (so pins connected by new net segments are not disconnected).
+  QSet<SI_NetSegment*> touchedSegments = addedSegments;
   if (!args.remove.isEmpty()) {
-    transaction.append(
-        new CmdRemoveSelectedSchematicItems(schematic, itemsToRemove));
+    auto cmd = std::make_unique<CmdRemoveSelectedSchematicItems>(schematic,
+                                                                 itemsToRemove);
+    auto cmdPtr = cmd.get();
+    transaction.append(cmd.release());  // can throw
+    touchedSegments += cmdPtr->getModifiedNetSegments();
+  }
+  if (simplify) {
+    // Clean up the modified net segments like the wire tool does (merge
+    // junctions, remove zero-length lines, ...).
+    QSet<SI_NetSegment*> segments;
+    for (SI_NetSegment* segment : touchedSegments) {
+      if (segment->isAddedToSchematic()) {
+        segments.insert(segment);
+      }
+    }
+    if (!segments.isEmpty()) {
+      transaction.append(
+          new CmdSimplifySchematicSegments(segments, {}));  // can throw
+    }
   }
   transaction.commit();  // can throw
   request.send();

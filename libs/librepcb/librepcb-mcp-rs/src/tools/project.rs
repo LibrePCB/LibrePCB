@@ -180,6 +180,7 @@ fn create(ctx: &Ctx, args: &J) -> R<Out> {
   )?;
   let board =
     ctx.rpc("BoardEditor/create", json!({"obj": obj, "name": "default"}))?;
+  // Replace the default outline of the new board.
   let size = opt_point(args, "board_size")?.unwrap_or([100.0, 80.0]);
   let outline = format!(
     "(polygon {} (layer brd_outlines) (width 0.0) (fill false) (grab_area false) (lock false) {})",
@@ -187,18 +188,41 @@ fn create(ctx: &Ctx, args: &J) -> R<Out> {
     vertices_sexpr(&rect_path([0.0, 0.0], size))
   );
   let item = crate::sexpr::parse_one(&outline)?;
+  let root = crate::model::content(
+    &ctx.rpc("BoardEditor/get", json!({"obj": board["obj"]}))?,
+  )?;
+  let old: Vec<librepcb_rpc::Value> = root
+    .all("polygon")
+    .filter(|p| p.val("layer") == Some("brd_outlines"))
+    .map(|p| p.uuid().into())
+    .collect();
   ctx.rpc_mp(
     "BoardEditor/edit",
     librepcb_rpc::Value::Map(vec![
       ("obj".into(), util::to_mp(&board["obj"])),
       ("add".into(), librepcb_rpc::Value::Array(vec![item.to_mp()])),
+      ("remove".into(), librepcb_rpc::Value::Array(old)),
     ]),
   )?;
+  // An A4 schematic frame (from LibrePCB Base) on the first sheet.
+  let frame =
+    super::schematic::add_frame(ctx, prj["path"].as_str().unwrap_or(""));
   ctx.rpc("ProjectEditor/save", json!({"obj": obj}))?;
-  Ok(Out::Json(json!({
+  let mut result = json!({
     "name": prj["name"], "path": prj["path"], "sheets": ["Main"], "boards": ["default"],
     "board_outline": [[0.0, 0.0], size],
-  })))
+  });
+  match frame {
+    Ok(()) => result["schematic_frame"] = json!(super::schematic::FRAME_NOTE),
+    Err(e) => {
+      result["schematic_frame"] = json!(format!(
+        "Not added ({}). Install 'LibrePCB Base' and add the component \
+         'Schematic Frame' (variant 'A4 Landscape') at [0, 0] with parts_add.",
+        e.0
+      ))
+    }
+  }
+  Ok(Out::Json(result))
 }
 
 /// The projects directory of the workspace.

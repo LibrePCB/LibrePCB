@@ -100,4 +100,12 @@ methods:
         items: uuid
         default: "[]"
         description: UUIDs of items to remove.
+      - name: simplify
+        type: bool
+        default: false
+        description: >-
+          Clean up all net segments modified by this call like the wire tool
+          does (merge redundant junctions and collinear lines, remove
+          zero-length lines, split lines at junctions on their path). This
+          may change or remove junctions and lines passed in `add`.
     result: []

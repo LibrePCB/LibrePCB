@@ -102,6 +102,8 @@ BoardEditor::BoardEditor(ProjectEditor& prjEditor, Board& board, int uiIndex,
           mDrcNotification.get(), &Notification::setProgress);
   connect(mDrc.get(), &BoardDesignRuleCheck::progressStatus,
           mDrcNotification.get(), &Notification::setDescription);
+  connect(mDrc.get(), &BoardDesignRuleCheck::finished,
+          mDrcNotification.get(), &Notification::dismiss);
   connect(mDrc.get(), &BoardDesignRuleCheck::finished, this,
           &BoardEditor::setDrcResult);
 
@@ -659,7 +661,6 @@ void BoardEditor::setDrcResult(
   }
   mDrcMessages->setMessages(result.messages, mBoard.getDrcMessageApprovals());
   mDrcExecutionError = result.errors.join("\n\n");
-  mDrcNotification->dismiss();
   onUiDataChanged.notify();
   emit drcMessageHighlightRequested(nullptr, false);  // Clear markers.
 }

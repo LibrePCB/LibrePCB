@@ -79,16 +79,18 @@ Control the running LibrePCB application (EDA software for schematics and PCBs) 
 Connection: The first tool call may wait for the user to accept the connection request shown in LibrePCB (only once per computer). If a tool reports that LibrePCB is not reachable or the request is not accepted yet, tell the user what to do (start LibrePCB, enable 'Enable RPC Server' in the workspace settings, click 'Accept Connection') and retry. Start with 'status' to see what is open.
 
 Conventions:
-- Lengths in millimeters, angles in degrees (counter-clockwise), Y axis points up. Schematic parts, pins and wires use a 2.54 mm grid.
+- Lengths in millimeters, angles in degrees (counter-clockwise), Y axis points up. Schematic symbols, pins, wires and labels are always on the 2.54 mm grid (positions are snapped or rejected otherwise).
 - Parts are addressed by designator ('U1'), schematic pins by their component signal as '<designator>.<signal>' ('U1.VCC', 'R1.1', 'D1.A'; signal names are unique per part, 'U1A.VCC' selects the symbol of gate A if a signal has pins in several gates), board pads as '<designator>.<pad>' ('U1.3'). Projects, sheets, boards and library editors by name; defaults: the one the user currently looks at (or the only/first one).
 - Copper layers: 'top', 'bottom', 'inner1'..'innerN'.
 - Library elements: symbol (schematic graphics with pins) -> component (logical part with signals, one or more symbol gates) -> device (component + package with pad-to-signal pinout and part numbers); package (footprint with pads). Parts in a project are components with a chosen device.
 
-Workflow for a PCB project (details: help('workflow-project')):
-1. Libraries: library_search for components/devices (install 'LibrePCB Base' with library_install if the workspace is empty). Missing parts: create symbol, package, component and device in a local library (help('workflow-library')), in this order.
-2. project_create (or project_open), then parts_add (with devices), schematic_connect (labels or wires), then run_checks 'erc' and fix the issues.
-3. board_setup (outline, layers, DRC settings of the PCB manufacturer), board_place all parts (use board_items to find free space), board_route traces and vias (board_status shows remaining air wires), add planes (e.g. GND) with 'edit'.
-4. run_checks 'drc', render the board to review it visually, output_jobs_run, project_save.
+Workflow for a PCB project (details: help('workflow-project'), design guidelines: help('strategy')):
+1. Libraries: library_search for components/devices (install 'LibrePCB Base' with library_install if the workspace is empty). Missing parts: create symbol, package, component and device (help('workflow-library')), in this order; they go into the 'Agent Library' by default.
+2. project_create (adds an A4 frame), then parts_add (with devices) inside the frame, schematic_connect (supply symbols for supply nets, wires between neighbouring parts, labels otherwise; it returns the ERC messages), render to review.
+3. board_setup (outline, layers, DRC settings of the PCB manufacturer), board_place all parts by signal flow, add planes (e.g. GND) with 'edit', board_route the remaining traces and vias (board_status shows remaining air wires). Use run_checks 'drc' with 'quick' after a group of routes.
+4. Full run_checks 'drc' (slow on big boards, rebuilds planes) once the board is done, render the board to review it visually, output_jobs_run, project_save.
+
+The guidelines (help('strategy'), library and layout conventions) are defaults: if the user's instructions (prompt, AGENTS.md, skills) say otherwise, follow them.
 
 Helping with an element open in an editor: 'status' shows the open editors; get_content 'library_element' returns its items; 'edit' modifies it (one undo step per call, visible live); render shows it; run_checks 'library'. Save only if the user wants it.
 
@@ -97,11 +99,11 @@ Generic access: get_content returns any document as S-expressions (LibrePCB file
 Verify your work: check tool results (they report new designators, pin positions, check messages), use render for visual review, run the ERC/DRC and explain remaining warnings to the user. Save projects (project_save) when done; unsaved changes are lost when LibrePCB is closed.
 ```
 
-Help topics (tool `help`, also MCP resources `librepcb://help/<topic>`), in `libs/librepcb/librepcb-mcp-rs/docs/`: `workflow-project`, `workflow-library`, `sexpr` (item templates), `layers`, `conventions`; `rpc` and `rpc:<Class>` are extracted from the generated `dev/doxygen/pages/rpc_api.md`.
+Help topics (tool `help`, also MCP resources `librepcb://help/<topic>`), in `libs/librepcb/librepcb-mcp-rs/docs/`: `strategy` (design guidelines, check rhythm), `workflow-project`, `workflow-library`, `sexpr` (item templates), `layers`, `conventions`; `rpc` and `rpc:<Class>` are extracted from the generated `dev/doxygen/pages/rpc_api.md`.
 
 ## 3. Tools
 
-Generated from `tools/list` (35 tools, 48741 bytes of JSON).
+Generated from `tools/list` (36 tools, 51427 bytes of JSON).
 
 ### `status` *(read-only)*
 
@@ -109,7 +111,7 @@ Get the connection state and an overview of the running LibrePCB: version, works
 
 ### `help` *(read-only)*
 
-Get reference documentation. Topics: 'workflow-project' (complete PCB project, step by step), 'workflow-library' (creating/editing symbols, packages, components, devices), 'sexpr' (S-expression item templates for 'edit', with placeholders), 'layers', 'conventions', 'rpc' (the low-level RPC API index for rpc_call) and 'rpc:<Class>' (e.g. 'rpc:BoardEditor').
+Get reference documentation. Topics: 'strategy' (design guidelines: schematic/board layout, when to run which check), 'workflow-project' (complete PCB project, step by step), 'workflow-library' (creating/editing symbols, packages, components, devices), 'sexpr' (S-expression item templates for 'edit', with placeholders), 'layers', 'conventions', 'rpc' (the low-level RPC API index for rpc_call) and 'rpc:<Class>' (e.g. 'rpc:BoardEditor').
 
 - `topic` (string, **required**): The topic, e.g. 'sexpr'
 
@@ -146,7 +148,7 @@ Download and install (or update) libraries from the LibrePCB API server, includi
 
 ### `library_create`
 
-Create a new local library in the workspace for your own symbols, packages, components and devices. Use the dependencies to declare libraries whose elements are used (e.g. 'LibrePCB Base' for its categories).
+Create a new local library in the workspace. Usually not needed: the *_create tools put new elements into the 'Agent Library' by default (created automatically). Create another library only if the user asks for it (e.g. one per project). Use the dependencies to declare libraries whose elements are used (e.g. 'LibrePCB Base' for its categories).
 
 - `author` (string): Optional author (default: the workspace user name)
 - `dependencies` (array of string): Names or UUIDs of libraries used by this library
@@ -163,12 +165,12 @@ Create a schematic symbol in a local library: pins and a rectangular body, with 
 - `description` (string): Optional description
 - `keep_open` (boolean): Keep the editor tab open in LibrePCB for further editing (with 'edit'), default false
 - `keywords` (string): Optional comma-separated keywords
-- `library` (string, **required**): Name or path of the local library (see library_create)
+- `library` (string): Name or path of the local library; default: 'Agent Library' (created if needed). Use another one only if the user asks for it
 - `name` (string, **required**): Symbol name
 - `pins` (array of objects, **required**): The pins
   - `length` (number): Pin length in mm, default 2.54
   - `name` (string, **required**): Pin name, e.g. 'VCC' (unique within the symbol)
-  - `position` (array of number, **required**): Outer end of the pin where wires connect, on the 2.54 mm grid ([x, y] in mm)
+  - `position` (array of number, **required**): Outer end of the pin where wires connect, on the 2.54 mm grid (snapped to it) ([x, y] in mm)
   - `rotation` (number, **required**): Direction from the outer end towards the body in degrees: 0 = to the right (pin on the left side), 180 = to the left (pin on the right side), 90 = up (pin at the bottom), 270 = down (pin at the top)
 
 ### `package_create`
@@ -190,7 +192,7 @@ Create a package with one footprint ('default') in a local library: pads, packag
   - `vertices` (array of array of number, **required**): Area (closed automatically): vertices [x, y] in mm, or [x, y, angle] for an arc with this angle in degrees (counter-clockwise positive) to the next vertex
 - `keywords` (string): Optional comma-separated keywords
 - `legend` (boolean): Draw the body outline and a pin 1 marker on the top silkscreen, default false
-- `library` (string, **required**): Name or path of the local library (see library_create)
+- `library` (string): Name or path of the local library; default: 'Agent Library' (created if needed). Use another one only if the user asks for it
 - `name` (string, **required**): Package name
 - `pads` (array of objects, **required**): The pads (copper)
   - `drill` (number): Drill diameter in mm: makes it a plated THT pad
@@ -217,7 +219,7 @@ Create a component (the logical part) from one symbol, or from several gates. On
   - `symbol` (string, **required**): Name or UUID of the symbol
 - `keep_open` (boolean): Keep the editor tab open in LibrePCB for further editing (with 'edit'), default false
 - `keywords` (string): Optional comma-separated keywords
-- `library` (string, **required**): Name or path of the local library (see library_create)
+- `library` (string): Name or path of the local library; default: 'Agent Library' (created if needed). Use another one only if the user asks for it
 - `name` (string, **required**): Component name
 - `prefix` (string, **required**): Designator prefix, e.g. 'U', 'R', 'C', 'J'
 - `schematic_only` (boolean): Schematic-only component without device (e.g. a supply symbol), default false
@@ -233,7 +235,7 @@ Create a device (the concrete part with footprint) which maps the signals of a c
 - `description` (string): Optional description
 - `keep_open` (boolean): Keep the editor tab open in LibrePCB for further editing (with 'edit'), default false
 - `keywords` (string): Optional comma-separated keywords
-- `library` (string, **required**): Name or path of the local library (see library_create)
+- `library` (string): Name or path of the local library; default: 'Agent Library' (created if needed). Use another one only if the user asks for it
 - `name` (string, **required**): Device name
 - `package` (string, **required**): Name or UUID of the package
 - `parts` (array of objects): Orderable parts
@@ -328,7 +330,7 @@ Add parts (components from the workspace libraries) to a schematic sheet. Choose
   - `manufacturer` (string): Manufacturer of a custom 'mpn' which is not a part of the device
   - `mirror` (boolean): Mirror the symbol(s), default false
   - `mpn` (string): Optional manufacturer part number to order (needs 'device'): one of the device's parts (required if it has several), or any other MPN (e.g. for generic resistors, together with 'manufacturer')
-  - `position` (array of number, **required**): Position of the (first) symbol, on the 2.54 mm grid ([x, y] in mm)
+  - `position` (array of number, **required**): Position of the (first) symbol, on the 2.54 mm grid (snapped to it) ([x, y] in mm)
   - `rotation` (number): Rotation in degrees (multiple of 90), default 0
   - `value` (string): Optional value text (default: from the component, e.g. '{{RESISTANCE}}')
   - `variant` (string): Symbol variant name (see library_get), default: the first one
@@ -348,7 +350,7 @@ Modify parts: designator, value, attributes, device/part number, move, rotate or
   - `mirror` (boolean): Mirror the symbol
   - `mpn` (string): Manufacturer part number to order: one of the device's parts, or any other MPN (e.g. for generic resistors, together with 'manufacturer')
   - `new_designator` (string): Change the designator
-  - `position` (array of number): Move the symbol to this position ([x, y] in mm)
+  - `position` (array of number): Move the symbol to this position (snapped to the 2.54 mm grid) ([x, y] in mm)
   - `remove` (boolean): Remove the part from schematics and boards (with its wires and traces)
   - `rotation` (number): Rotate the symbol (degrees)
   - `value` (string): Change the value
@@ -356,13 +358,13 @@ Modify parts: designator, value, attributes, device/part number, move, rotate or
 
 ### `schematic_connect`
 
-Connect pins to nets in a schematic sheet, several connections in one call (one undo step). Pins which are connected to different named nets are only connected if 'merge' is set. Also disconnects pins (removes their wires). Returns the resulting nets. Supply symbols (e.g. GND) are parts, connect their pin to the net like any other pin.
+Connect pins to nets in a schematic sheet, several connections in one call (one undo step). Pins which are connected to different named nets are only connected if 'merge' is set. Also disconnects pins (removes their wires). Supply nets (GND, VCC, +3V3, VBAT, ...) get supply symbols at each pin automatically (style 'supply'), other nets labels; use 'wire' for neighbouring parts. Returns the resulting nets and the ERC messages (fast; fix them before continuing).
 
 - `connections` (array of objects): The connections
   - `net` (string): Net name, e.g. 'GND' (created if needed). Default: the existing net of the pins, else a new net with automatic name
   - `pins` (array of string, **required**): Pins to connect, as '<designator>.<signal>' with the component signal name (e.g. 'U1.VCC', 'R1.2', 'D1.A')
   - `points` (array of array of number): 'wire' with 2 pins only: corner points of the wire
-  - `style` (`label` \| `wire`): 'label' (default): a short wire with a net label at each pin (pins with the same label are connected, also across sheets); 'wire': wires from pin to pin (pins on the same sheet)
+  - `style` (`label` \| `wire` \| `supply`): 'label': a short wire with a net label at each pin (pins with the same label are connected, also across sheets); 'wire': wires from pin to pin (pins on the same sheet, best for neighbouring parts); 'supply': a supply symbol (GND or VCC style showing the net name) at each pin, pointing away from the part. Default: 'supply' for supply nets (GND*, VSS*, VCC*, VDD*, VBAT*, VIN*, +3V3, 5V, ...), else 'label'
 - `disconnect` (array of string): Pins to disconnect (all wires at the pin are removed)
 - `merge` (boolean): Allow merging different named nets, default false
 - `project` (string|integer): Project name, path or index; default: the current or only open project
@@ -398,10 +400,10 @@ Place devices (footprints) of parts on a board, or move/rotate/flip already plac
 
 ### `board_route`
 
-Add traces (on one copper layer each, optionally through corners) and through-hole vias (connecting all copper layers) of nets. To change the layer, end a trace at a via and continue from it. Vias are added first, so traces of the same call can start/end at their positions. Returns the new item ids and clearance violations of a quick DRC around the new copper (the copper is kept; use undo or edit to change it). Ends are pads ('R1.2', or the signal name if it has only one pad), existing vias/junctions, points on traces (T-junction) or free positions; traces at already routed pads are merged into their net segment. Use board_status for the remaining air wires.
+Add traces (on one copper layer each, optionally through corners) and through-hole vias (connecting all copper layers) of nets, as one undo step. To change the layer, end a trace at a via and continue from it. Vias are added first, so traces of the same call can start/end at their positions. Ends are pads ('R1.2', or the signal name if it has only one pad), existing vias/junctions, points on traces (T-junction) or free positions; traces at already routed pads are merged into their net segment. Before adding anything, a fast clearance check of the new copper runs (against pads, traces, vias, holes and the outline, with the board's DRC clearances; planes ignored): on violations nothing is changed and they are reported, so retry with other 'points'. This replaces running the DRC after each route; run run_checks 'drc' with 'quick' after a group of routes. Use board_status for the remaining air wires.
 
+- `allow_violations` (boolean): Add the copper even if the clearance check fails, default false
 - `board` (string|integer): Board name or index; default: the current or first one
-- `check` (boolean): Run a quick DRC around the new copper, default true
 - `project` (string|integer): Project name, path or index; default: the current or only open project
 - `traces` (array of objects): Traces to add
   - `from` (string|array, **required**): A pad ('U1.3'), a via or junction id ('via:<uuid>', 'junction:<uuid>'), or a position [x, y] (mm) on a pad, via, junction or trace of the net (traces are split for a T-junction), or anywhere (free trace end)
@@ -415,6 +417,17 @@ Add traces (on one copper layer each, optionally through corners) and through-ho
   - `net` (string, **required**): Net name
   - `position` (array of number, **required**): Center ([x, y] in mm)
   - `size` (number): Outer diameter in mm, default: automatic from the design rules
+
+### `board_unroute`
+
+Remove routing (rip-up): all traces and vias of the given 'nets', those within an 'area', or everything with 'all'. Optionally also the planes of these nets (or all planes). One undo step. Use it to redo a messy routing instead of patching it.
+
+- `all` (boolean): Remove all traces and vias of the board, default false
+- `area` (array of array of number): Rectangle as two corners [[x1, y1], [x2, y2]]: traces and vias overlapping it are removed
+- `board` (string|integer): Board name or index; default: the current or first one
+- `nets` (array of string): Net names whose traces and vias are removed
+- `planes` (boolean): Also remove the planes of the nets (with 'all': all planes), default false
+- `project` (string|integer): Project name, path or index; default: the current or only open project
 
 ### `board_items` *(read-only)*
 
@@ -451,7 +464,7 @@ Get the raw content of a document as S-expression text (LibrePCB file format, mm
 
 ### `edit`
 
-Generic editing of a schematic, board or open library element editor with S-expressions in the LibrePCB file format (mm, degrees), as one undo step: 'add' new items, 'update' existing items (replaced in place by UUID), 'remove' items by UUID (applied in this order; all or nothing). Use it for everything without a dedicated tool: e.g. planes, keep-out zones, board/schematic texts, polygons, holes, cutouts, device name/value texts (with 'device'), custom wires, and any symbol/package/component item. Placeholders avoid UUID handling: '$new' or '$new:<name>' (new UUID), '$net:GND', '$part:U1', '$symbol:U1A', '$pin:U1.VCC', '$pad:U1.3' (board) or '$pad:3' (package), '$signal:VCC', '$footprint:default', '$variant:default'. See help('sexpr') for templates of all item types. For library elements, 'set' changes properties/metadata (and for devices the pinout and parts), and the library element check runs afterwards.
+Generic editing of a schematic, board or open library element editor with S-expressions in the LibrePCB file format (mm, degrees), as one undo step: 'add' new items, 'update' existing items (replaced in place by UUID), 'remove' items by UUID (all or nothing; on boards 'remove' is applied first, so a net segment can be replaced in one call). Wires/traces are cleaned up afterwards like in the GUI (redundant junctions merged, segments at shared pads joined), so re-read new net segments before referencing their junctions. Schematic and symbol positions must be on the 2.54 mm grid. Use it for everything without a dedicated tool: e.g. planes, keep-out zones, board/schematic texts, polygons, holes, cutouts, device name/value texts (with 'device'), custom wires, and any symbol/package/component item. Placeholders avoid UUID handling: '$new' or '$new:<name>' (new UUID), '$net:GND', '$part:U1', '$symbol:U1A', '$pin:U1.VCC', '$pad:U1.3' (board) or '$pad:3' (package), '$signal:VCC', '$footprint:default', '$variant:default'. See help('sexpr') for templates of all item types. For library elements, 'set' changes properties/metadata (and for devices the pinout and parts), and the library element check runs afterwards.
 
 - `add` (string): New items as S-expression text, e.g. '(text $new (layer sch_documentation) ...)'
 - `board` (string|integer): Board name or index; default: the current or first one
@@ -578,6 +591,35 @@ SMD button, two LEDs), fixed since:
   outside the outline or overlapping; `board_status` returns pad
   references and lists air wires between pads of the same part; message
   ids (not usable) were dropped from `run_checks`; several hints.
+
+Second round (layout quality, tested against the real GUI in a temporary
+project; the C++ clean-up was not verified there):
+
+- `board_route` no longer runs a DRC: a fast geometric clearance check of
+  the new copper only (pads, traces, vias, board and footprint holes,
+  outline; DRC clearances; planes ignored, arcs as chords) rejects the
+  route with the violations (`allow_violations` to force). The routing is
+  applied in one edit call (one undo step). Corner points on the previous
+  point or the end are dropped (no zero-length traces).
+- New tool `board_unroute` (by nets, area or all, optionally planes).
+- `SchematicEditor.edit` / `BoardEditor.edit` have a new `simplify`
+  argument (`CmdSimplifySchematicSegments` / `CmdSimplifyBoardNetSegments`
+  on all modified segments, same undo step), always passed by the bridge.
+  Board edits merge existing segments sharing pads with added segments,
+  and apply `remove` first.
+- Schematic grid: composite tools snap positions (reported), `edit`
+  rejects off-grid junctions/labels (schematics) and pins (symbols).
+- `project_create` adds an A4 frame (and replaces the default board
+  outline instead of adding a second one, a bug found in the live test);
+  `schematic_connect` places supply symbols for supply nets (default
+  style), returns the ERC; `parts_add`/`parts_modify` warn about
+  overlapping symbols (graphics, pins and name/value texts, approximate)
+  and symbols outside the frame or on its title block.
+- New elements go into the "Agent Library" by default (created on first
+  use, with dependency LibrePCB Base).
+- Help topic `strategy` (layout guidelines and when to run which check);
+  the instructions state that user instructions (prompt, AGENTS.md,
+  skills) override these defaults.
 
 Gaps / simplifications:
 

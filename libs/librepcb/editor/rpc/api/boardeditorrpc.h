@@ -104,13 +104,19 @@ public:
    *        ends refer to a junction or via of the same segment, or to a
    *        device pad (`(device <component-uuid>) (pad
    *        <footprint-pad-uuid>)`). Pads must belong to the net of the
-   *        segment, otherwise the call fails. To extend or modify a route,
-   *        read the segment with `get`, modify it and pass it in `update`.
-   *        `remove` accepts UUIDs of devices (i.e. component instance UUIDs;
-   *        the device is removed from the board only), net segments, vias,
-   *        traces and junctions within net segments (remaining traces are
-   *        split into separate net segments automatically), planes, zones,
-   *        polygons, stroke texts (with `device`: device texts) and holes.
+   *        segment, otherwise the call fails. All traces attached to a pad
+   *        must be in the same segment, so existing segments with traces
+   *        attached to pads used by an added (or updated) segment are merged
+   *        into it automatically. To modify a route, read the segment with
+   *        `get`, modify it and pass it in `update`. In contrast to other
+   *        editing methods, `remove` is applied first (then `add` and
+   *        `update`), so a segment can be replaced by removing it and adding
+   *        the new one in the same call. `remove` accepts UUIDs of devices
+   *        (i.e. component instance UUIDs; the device is removed from the
+   *        board only), net segments, vias, traces and junctions within net
+   *        segments (remaining traces are split into separate net segments
+   *        automatically), planes, zones, polygons, stroke texts (with
+   *        `device`: device texts) and holes.
    */
   static void edit(GuiApplication& app, RpcObjectRegistry& registry,
                    RpcRequest& request);
