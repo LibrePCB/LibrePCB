@@ -133,6 +133,8 @@ pub struct Comp {
   pub device: Option<String>,
   /// MPN of the first part of the first assembly option.
   pub mpn: Option<String>,
+  /// Manufacturer of the first part of the first assembly option.
+  pub manufacturer: Option<String>,
 }
 
 /// A net of the circuit.
@@ -163,15 +165,19 @@ impl Circuit {
       .all("component")
       .map(|c| {
         let dev = c.child("device");
+        let part = dev.and_then(|d| d.child("part"));
         Comp {
           uuid: c.uuid().to_string(),
           name: c.val("name").unwrap_or("").to_string(),
           value: c.val("value").unwrap_or("").to_string(),
           lib_component: c.val("lib_component").unwrap_or("").to_string(),
           device: dev.map(|d| d.uuid().to_string()),
-          mpn: dev
-            .and_then(|d| d.child("part"))
+          mpn: part
             .and_then(S::first)
+            .filter(|m| !m.is_empty())
+            .map(str::to_string),
+          manufacturer: part
+            .and_then(|p| p.val("manufacturer"))
             .filter(|m| !m.is_empty())
             .map(str::to_string),
         }

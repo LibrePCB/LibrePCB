@@ -207,6 +207,7 @@ includes:
   - workspace.yml
   - workspace_db.yml
   - remote_library.yml
+  - part_information.yml
   - library.yml
   - library_element_editor.yml
   - symbol_editor.yml

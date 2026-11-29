@@ -496,6 +496,9 @@ fn parts_list(ctx: &Ctx, args: &J) -> R<Out> {
     if let Some(m) = &c.mpn {
       part["mpn"] = json!(m);
     }
+    if let Some(m) = &c.manufacturer {
+      part["manufacturer"] = json!(m);
+    }
     let devs: Vec<&(String, J, S)> = devices
       .iter()
       .filter(|(_, _, d)| d.uuid() == c.uuid)

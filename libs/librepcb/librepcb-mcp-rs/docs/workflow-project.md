@@ -30,6 +30,16 @@ Layout guidelines and when to run which check: `help('strategy')`.
      'wire' for neighbouring parts (place them so the pins line up) and
      labels (default for other nets) between distant groups. The result
      contains the ERC messages: fix them.
+   - **Availability:** once the devices/MPNs of the parts (or a group of
+     them) are chosen, check them with `parts_info` in one call (default:
+     all parts of the project with MPN and manufacturer). Replace parts
+     with status `obsolete`/`nrnd` or availability `bad`/`not_available`
+     (`parts_modify` with another device or `mpn`), and tell the user
+     about doubtful ones. Fetching uncached parts is rate limited (max. 10
+     per call, a few dozens per day): never query after every single
+     part, and check candidates from `library_get` (device parts) only
+     selectively. If automatic fetching is disabled in the workspace
+     settings, fetch only on explicit user request.
    - Use more sheets (`project_set` add_sheets) for big designs; nets with
      the same name are connected across sheets.
    - `netlist_get` to verify, `render` target 'schematic' to review.

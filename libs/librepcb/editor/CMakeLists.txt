@@ -904,6 +904,8 @@ add_library(
   rpc/api/outputjobsrpc.h
   rpc/api/packageeditorrpc.cpp
   rpc/api/packageeditorrpc.h
+  rpc/api/partinformationrpc.cpp
+  rpc/api/partinformationrpc.h
   rpc/api/projecteditorrpc.cpp
   rpc/api/projecteditorrpc.h
   rpc/api/protocolrpc.cpp

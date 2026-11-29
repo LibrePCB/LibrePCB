@@ -36,6 +36,7 @@
 #include "netrpc.h"
 #include "outputjobsrpc.h"
 #include "packageeditorrpc.h"
+#include "partinformationrpc.h"
 #include "projecteditorrpc.h"
 #include "protocolrpc.h"
 #include "remotelibraryrpc.h"
@@ -80,6 +81,7 @@ void rpcDispatchCommand(GuiApplication& app, RpcObjectRegistry& registry,
       {"RemoteLibrary/list", &RemoteLibraryRpc::list},
       {"RemoteLibrary/apply", &RemoteLibraryRpc::apply},
       {"RemoteLibrary/get", &RemoteLibraryRpc::get},
+      {"PartInformation/query", &PartInformationRpc::query},
       {"Library/create", &LibraryRpc::create},
       {"LibraryElementEditor/list", &LibraryElementEditorRpc::list},
       {"LibraryElementEditor/open", &LibraryElementEditorRpc::open},

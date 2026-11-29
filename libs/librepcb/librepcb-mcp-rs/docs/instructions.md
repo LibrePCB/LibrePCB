@@ -10,7 +10,7 @@ Conventions:
 
 Workflow for a PCB project (details: help('workflow-project'), design guidelines: help('strategy')):
 1. Libraries: library_search for components/devices (install 'LibrePCB Base' with library_install if the workspace is empty). Missing parts: create symbol, package, component and device (help('workflow-library')), in this order; they go into the 'Agent Library' by default.
-2. project_create (adds an A4 frame), then parts_add (with devices) inside the frame, schematic_connect (supply symbols for supply nets, wires between neighbouring parts, labels otherwise; it returns the ERC messages), render to review.
+2. project_create (adds an A4 frame), then parts_add (with devices) inside the frame, schematic_connect (supply symbols for supply nets, wires between neighbouring parts, labels otherwise; it returns the ERC messages), render to review. Once the devices/part numbers of the parts are chosen, check them with parts_info (one call for all parts, not after every single part) and replace parts which are obsolete, NRND or not available (fetching uncached parts is rate limited).
 3. board_setup (outline, layers, DRC settings of the PCB manufacturer), board_place all parts by signal flow, add planes (e.g. GND) with 'edit', board_route the remaining traces and vias (board_status shows remaining air wires). Use run_checks 'drc' with 'quick' after a group of routes.
 4. Full run_checks 'drc' (slow on big boards, rebuilds planes) once the board is done, render the board to review it visually, output_jobs_run, project_save.
 5. Ordering: when the design is finished, ask the user whether to order the PCB now. Call board_order only when the user asks for it (it uploads the project to the order service and opens the web browser).

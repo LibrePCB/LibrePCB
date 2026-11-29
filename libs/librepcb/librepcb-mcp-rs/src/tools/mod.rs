@@ -5,6 +5,7 @@ mod clearance;
 mod general;
 mod libcreate;
 mod library;
+mod partinfo;
 mod project;
 mod schematic;
 mod schlayout;
@@ -48,6 +49,7 @@ pub fn all() -> Vec<Tool> {
   library::register(&mut tools);
   libcreate::register(&mut tools);
   project::register(&mut tools);
+  partinfo::register(&mut tools);
   schematic::register(&mut tools);
   board::register(&mut tools);
   general::register_last(&mut tools);

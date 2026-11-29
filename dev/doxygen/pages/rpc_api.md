@@ -724,6 +724,38 @@ Get information about a remote library.
 
 ---
 
+## Class PartInformation {#doc_rpc_api_class_PartInformation}
+
+Access to the live parts information (lifecycle status, availability, prices, datasheets, ...) provided by the configured API server. Received information is cached by the application for a few hours, so cached parts can be queried without any limits. However, fetching parts which are not cached yet requests them from the API server, which is rate limited. Thus the number of parts to fetch is limited per call and by a global quota shared by all RPC clients.
+
+### PartInformation/query {#doc_rpc_api_method_PartInformation_query}
+
+Get the information about the given parts. Cached parts are returned immediately. If `fetch` is true, up to 10 parts which are not cached yet are fetched from the API server (limited by the remaining quota); then an (empty) notification is sent immediately and the response follows once the parts are received (or after a timeout). Parts which could not be fetched due to these limits are not scheduled for fetching, they are returned in `skipped`.
+
+**Params:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `parts` | `array` of [`Part`](@ref doc_rpc_api_type_Part) | The parts to query. MPN and manufacturer must not be empty. Duplicates are ignored. |
+| `fetch` | `bool` (default: `false`) | If true, parts which are not cached are fetched from the API server. If false, only cached information is returned. Note that this argument is independent of the `autofetch` workspace setting (it's up to the client to respect that setting). |
+
+**Result:**
+
+**Fields:**
+
+| Name | Type | Description |
+|------|------|-------------|
+| `content` | `SExpr` | All available information of the requested parts, as a `(parts (part ...) ...)` node in the format of the parts cache file. Parts without information (not cached and not fetched, or fetching failed) are not contained. A `(results 0)` child means the API server does not know the part. |
+| `skipped` | `array` of [`Part`](@ref doc_rpc_api_type_Part) | The requested parts which are not cached and were not fetched due to `fetch` being false, the per-call limit or the quota. |
+| `available` | `bool` | Whether the API server is available, i.e. an API endpoint for parts information is configured and (if parts were to be fetched) the service became operational. If false, no parts were fetched (they are not contained in `skipped` either). |
+| `autofetch` | `bool` | The workspace setting whether live parts information shall be fetched automatically. If disabled, clients should fetch parts only on explicit user request. |
+| `quota_remaining` | `int` | The number of parts which can still be fetched (global rolling window of 24 hours). |
+
+
+**Since:** 2.2.0
+
+---
+
 ## Class Library {#doc_rpc_api_class_Library}
 
 Create local libraries. Existing libraries are listed by `WorkspaceDb.query_sql`, library elements are created and modified with the library element editors (e.g. `SymbolEditor`).
