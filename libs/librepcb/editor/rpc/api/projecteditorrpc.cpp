@@ -23,11 +23,15 @@
 #include "projecteditorrpc.h"
 
 #include "../../guiapplication.h"
+#include "../../mainwindow.h"
+#include "../../project/board/board2dtab.h"
+#include "../../project/board/board3dtab.h"
 #include "../../project/board/boardeditor.h"
 #include "../../project/cmd/cmdprojectedit.h"
 #include "../../project/newprojectwizard/newprojectwizard.h"
 #include "../../project/projecteditor.h"
 #include "../../project/schematic/schematiceditor.h"
+#include "../../project/schematic/schematictab.h"
 #include "../../undostack.h"
 #include "../rpcobjectregistry.h"
 #include "../rpcrequest.h"
@@ -57,12 +61,24 @@ namespace rpc {
  *  Helper Functions
  ******************************************************************************/
 
+template <typename T, typename U>
+static bool isCurrentTab(T& obj) {
+  if (auto window = obj.getProjectEditor().getApp().getCurrentWindow()) {
+    if (auto t = dynamic_cast<U*>(window->getCurrentTab().get())) {
+      return (t->getProjectIndex() == obj.getProjectEditor().getUiIndex()) &&
+          (t->getProjectObjectIndex() == obj.getUiIndex());
+    }
+  }
+  return false;
+}
+
 static QVariantMap summary(SchematicEditor& obj, RpcObjectRegistry& registry) {
   Schematic& schematic = obj.getSchematic();
   return {
       {"obj", registry.getHandle(obj)},
       {"uuid", toVariant(schematic.getUuid())},
       {"name", *schematic.getName()},
+      {"current", isCurrentTab<SchematicEditor, SchematicTab>(obj)},
   };
 }
 
@@ -72,16 +88,22 @@ static QVariantMap summary(BoardEditor& obj, RpcObjectRegistry& registry) {
       {"obj", registry.getHandle(obj)},
       {"uuid", toVariant(board.getUuid())},
       {"name", *board.getName()},
+      {"current", isCurrentTab<BoardEditor, Board2dTab>(obj)},
   };
 }
 
 static QVariantMap summary(ProjectEditor& obj, RpcObjectRegistry& registry) {
   const Project& project = obj.getProject();
+  bool current = false;
+  if (auto window = obj.getApp().getCurrentWindow()) {
+    current = window->getCurrentProjectIndex() == obj.getUiIndex();
+  }
   return {
       {"obj", registry.getHandle(obj)},
       {"name", *project.getName()},
       {"path", toVariant(project.getFilepath())},
       {"dirty", obj.hasUnsavedChanges()},
+      {"current", current},
   };
 }
 

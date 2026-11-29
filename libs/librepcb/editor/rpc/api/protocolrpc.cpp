@@ -25,6 +25,7 @@
 #include "../../guiapplication.h"
 #include "../../notification.h"
 #include "../../notificationsmodel.h"
+#include "../rpcnotification.h"
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
 #include "rpchelpers.h"
@@ -206,6 +207,7 @@ void ProtocolRpc::authenticate(GuiApplication& app, RpcObjectRegistry& registry,
                      &Notification::dismiss);
     app.getNotifications().push(notification);
     request.makeAsync(*qApp);
+    request.send(RpcNotification().message("Waiting for user confirmation..."));
     return;
   }
 

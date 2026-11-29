@@ -556,6 +556,11 @@ void MainWindow::setCurrentProject(int index) noexcept {
   d.invoke_set_current_project(index);
 }
 
+int MainWindow::getCurrentProjectIndex() const noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  return d.get_current_project_index();
+}
+
 void MainWindow::openLibraryTab(const FilePath& fp, bool wizardMode) noexcept {
   if (auto editor = mApp.openLibrary(fp)) {
     if (!switchToLibraryElementTab<LibraryTab>(fp)) {

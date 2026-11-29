@@ -175,7 +175,7 @@ void RuleCheckRpc::set(GuiApplication& app, RpcObjectRegistry& registry,
       editor->getBoard().setDrcMessageApproved(*approval, approved);
     }
     editor->getProjectEditor().setManualModificationsMade();
-    request.send(RpcInternalError());
+    request.send();
   } else if (auto tab =
                  tryGetLibraryElementTab(registry, request.getArg("obj"))) {
     // Library element checks
