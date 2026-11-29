@@ -12,7 +12,8 @@ Placeholders (resolved before sending):
 - `$net:<name>` net UUID (created automatically in schematics).
 - `$part:<designator>` component instance = board device UUID.
 - `$symbol:<name>` schematic symbol UUID (e.g. `$symbol:U1A`, or `$symbol:R1`).
-- `$pin:<symbol>.<pin>` library pin UUID (e.g. `$pin:U1A.OUT`).
+- `$pin:<designator>.<signal>` library pin UUID of the symbol pin of a
+  component signal (e.g. `$pin:U1.OUT`, or `$pin:U1A.OUT` to choose a gate).
 - `$pad:<designator>.<pad>` board footprint pad UUID; in packages
   `$pad:<name>` the package pad UUID.
 - `$signal:<name>`, `$footprint:<name>`, `$variant:<name>` in library
@@ -63,7 +64,10 @@ the same call. Remove accepts symbols, segments, lines, labels, junctions.
   bottom layers need `(mirror true)`).
 - Device texts (name/value of a part): `edit` with `device` = designator,
   items `stroke_text` (update the existing ones from `get_content`).
-- Traces/vias: prefer `board_route`. To move a trace, update its segment.
+- Traces/vias: prefer `board_route` (it merges segments automatically).
+  All traces at one pad must be in the same net segment, so to add traces
+  to a routed pad (or to move a trace), `update` the complete segment
+  (with its existing UUIDs and the new items).
 - Remove accepts devices (`$part:R1`, only removed from the board),
   segments, traces, vias, junctions, planes, zones, polygons, texts, holes.
 

@@ -80,7 +80,7 @@ Connection: The first tool call may wait for the user to accept the connection r
 
 Conventions:
 - Lengths in millimeters, angles in degrees (counter-clockwise), Y axis points up. Schematic parts, pins and wires use a 2.54 mm grid.
-- Parts are addressed by designator ('U1'), schematic pins as '<symbol>.<pin>' ('U1.VCC', or 'U1A.OUT' for gate A), board pads as '<designator>.<pad>' ('U1.3'). Projects, sheets, boards and library editors by name; defaults: the one the user currently looks at (or the only/first one).
+- Parts are addressed by designator ('U1'), schematic pins by their component signal as '<designator>.<signal>' ('U1.VCC', 'R1.1', 'D1.A'; signal names are unique per part, 'U1A.VCC' selects the symbol of gate A if a signal has pins in several gates), board pads as '<designator>.<pad>' ('U1.3'). Projects, sheets, boards and library editors by name; defaults: the one the user currently looks at (or the only/first one).
 - Copper layers: 'top', 'bottom', 'inner1'..'innerN'.
 - Library elements: symbol (schematic graphics with pins) -> component (logical part with signals, one or more symbol gates) -> device (component + package with pad-to-signal pinout and part numbers); package (footprint with pads). Parts in a project are components with a chosen device.
 
@@ -101,7 +101,7 @@ Help topics (tool `help`, also MCP resources `librepcb://help/<topic>`), in `lib
 
 ## 3. Tools
 
-Generated from `tools/list` (35 tools, 50462 bytes of JSON).
+Generated from `tools/list` (35 tools, 48741 bytes of JSON).
 
 ### `status` *(read-only)*
 
@@ -186,8 +186,8 @@ Create a package with one footprint ('default') in a local library: pads, packag
 - `keep_open` (boolean): Keep the editor tab open in LibrePCB for further editing (with 'edit'), default false
 - `keepouts` (array of objects): Keep-out zones, e.g. below an antenna
   - `layers` (`top` \| `bottom` \| `inner` \| `all`): Copper layers, default top
-  - `rules` (array of string): Default ['no_copper', 'no_planes']
-  - `vertices` (array of array, **required**): Area (closed automatically): vertices [x, y] in mm, or [x, y, angle] for an arc with this angle in degrees (counter-clockwise positive) to the next vertex
+  - `rules` (array of `no_copper` \| `no_planes` \| `no_exposure` \| `no_devices`): Default ['no_copper', 'no_planes']
+  - `vertices` (array of array of number, **required**): Area (closed automatically): vertices [x, y] in mm, or [x, y, angle] for an arc with this angle in degrees (counter-clockwise positive) to the next vertex
 - `keywords` (string): Optional comma-separated keywords
 - `legend` (boolean): Draw the body outline and a pin 1 marker on the top silkscreen, default false
 - `library` (string, **required**): Name or path of the local library (see library_create)
@@ -202,7 +202,7 @@ Create a package with one footprint ('default') in a local library: pads, packag
   - `side` (`top` \| `bottom`): Side of an SMT pad, default top
   - `size` (array of number, **required**): Pad size [width, height] ([x, y] in mm)
   - `slot_length` (number): Total length of a slotted drill along the pad's x axis ('drill' is its width)
-  - `vertices` (array of array): Outline of a 'custom' pad relative to the pad center: vertices [x, y] in mm, or [x, y, angle] for an arc with this angle in degrees (counter-clockwise positive) to the next vertex
+  - `vertices` (array of array of number): Outline of a 'custom' pad relative to the pad center: vertices [x, y] in mm, or [x, y, angle] for an arc with this angle in degrees (counter-clockwise positive) to the next vertex
 
 ### `component_create`
 
@@ -301,7 +301,7 @@ List the parts of a project: designator, value, component, device/MPN, the sheet
 
 ### `netlist_get` *(read-only)*
 
-Get the nets of a project with their connected pins ('<symbol>.<pin>', e.g. 'U1A.OUT'), and the pins which are not connected to any net.
+Get the nets of a project with their connected pins ('<designator>.<signal>', e.g. 'U1.OUT'), and the pins which are not connected to any net.
 
 - `nets` (array of string): Only these nets
 - `project` (string|integer): Project name, path or index; default: the current or only open project
@@ -325,8 +325,9 @@ Add parts (components from the workspace libraries) to a schematic sheet. Choose
   - `designator` (string): Optional designator, e.g. 'R1' (default: next free one)
   - `device` (string): Optional name or UUID of the library device (defines footprint and part; can also be chosen later)
   - `gates` (array of string): Suffixes of the gates to place, default: all gates (placed relative to 'position' as defined in the component)
+  - `manufacturer` (string): Manufacturer of a custom 'mpn' which is not a part of the device
   - `mirror` (boolean): Mirror the symbol(s), default false
-  - `mpn` (string): Optional part number of the device to order (required if the device has several parts)
+  - `mpn` (string): Optional manufacturer part number to order (needs 'device'): one of the device's parts (required if it has several), or any other MPN (e.g. for generic resistors, together with 'manufacturer')
   - `position` (array of number, **required**): Position of the (first) symbol, on the 2.54 mm grid ([x, y] in mm)
   - `rotation` (number): Rotation in degrees (multiple of 90), default 0
   - `value` (string): Optional value text (default: from the component, e.g. '{{RESISTANCE}}')
@@ -343,8 +344,9 @@ Modify parts: designator, value, attributes, device/part number, move, rotate or
   - `designator` (string, **required**): Designator of the part, e.g. 'R1'
   - `device` (string|null): Change the device (name or UUID), null for none. The board footprint is not changed (use board_place)
   - `gate` (string): Gate suffix of the symbol to move (multi-gate parts), default: the first symbol
+  - `manufacturer` (string): Manufacturer of a custom 'mpn' which is not a part of the device
   - `mirror` (boolean): Mirror the symbol
-  - `mpn` (string): Part number of the device to order
+  - `mpn` (string): Manufacturer part number to order: one of the device's parts, or any other MPN (e.g. for generic resistors, together with 'manufacturer')
   - `new_designator` (string): Change the designator
   - `position` (array of number): Move the symbol to this position ([x, y] in mm)
   - `remove` (boolean): Remove the part from schematics and boards (with its wires and traces)
@@ -358,8 +360,8 @@ Connect pins to nets in a schematic sheet, several connections in one call (one 
 
 - `connections` (array of objects): The connections
   - `net` (string): Net name, e.g. 'GND' (created if needed). Default: the existing net of the pins, else a new net with automatic name
-  - `pins` (array of string, **required**): Pins to connect, as '<designator>.<pin>' (e.g. 'U1.VCC', 'U1A.OUT' for a gate)
-  - `points` (array of array): 'wire' with 2 pins only: corner points of the wire
+  - `pins` (array of string, **required**): Pins to connect, as '<designator>.<signal>' with the component signal name (e.g. 'U1.VCC', 'R1.2', 'D1.A')
+  - `points` (array of array of number): 'wire' with 2 pins only: corner points of the wire
   - `style` (`label` \| `wire`): 'label' (default): a short wire with a net label at each pin (pins with the same label are connected, also across sheets); 'wire': wires from pin to pin (pins on the same sheet)
 - `disconnect` (array of string): Pins to disconnect (all wires at the pin are removed)
 - `merge` (boolean): Allow merging different named nets, default false
@@ -374,14 +376,14 @@ Get and change the board setup: outline (rectangle from (0, 0) to [width, height
 - `design_rules` (object): Design rule values to change (mm or ratio), keys as returned, e.g. {"default_trace_width": 0.25, "default_via_drill_diameter": 0.3}. Nested values as object, e.g. {"stopmask_clearance": {"min": 0.05}}
 - `drc` (object): DRC settings to change (mm), keys as returned, e.g. {"min_copper_copper_clearance": 0.15, "min_copper_width": 0.15}
 - `inner_layers` (integer): Number of inner copper layers (0 = 2-layer board, 2 = 4-layer board)
-- `outline` (array of array): Replace the outline by a polygon (closed automatically): vertices [x, y] in mm, or [x, y, angle] for an arc with this angle in degrees (counter-clockwise positive) to the next vertex
+- `outline` (array of array of number): Replace the outline by a polygon (closed automatically): vertices [x, y] in mm, or [x, y, angle] for an arc with this angle in degrees (counter-clockwise positive) to the next vertex
 - `outline_size` (array of number): Replace the outline by a rectangle from (0, 0) to [width, height] ([x, y] in mm)
 - `project` (string|integer): Project name, path or index; default: the current or only open project
 - `thickness` (number): PCB thickness in mm
 
 ### `board_place`
 
-Place devices (footprints) of parts on a board, or move/rotate/flip already placed ones (attached traces stay connected). Several devices per call. Returns the courtyard box of each device in board coordinates. Check free space with board_items first; keep devices inside the outline and courtyards apart.
+Place devices (footprints) of parts on a board, or move/rotate/flip already placed ones (attached traces stay connected). Several devices per call. Returns the courtyard box of each device in board coordinates, and warnings for courtyards outside the board outline or overlapping other ones (fix them). Check free space with board_items first.
 
 - `board` (string|integer): Board name or index; default: the current or first one
 - `devices` (array of objects, **required**): The devices
@@ -396,7 +398,7 @@ Place devices (footprints) of parts on a board, or move/rotate/flip already plac
 
 ### `board_route`
 
-Add traces (on one copper layer each, optionally through corners) and through-hole vias (connecting all copper layers) of nets. To change the layer, end a trace at a via and continue from it. Vias are added first, so traces of the same call can start/end at their positions. Returns the new item ids and clearance violations of a quick DRC around the new copper (the copper is kept; use undo or edit to change it). Use board_status for the remaining air wires.
+Add traces (on one copper layer each, optionally through corners) and through-hole vias (connecting all copper layers) of nets. To change the layer, end a trace at a via and continue from it. Vias are added first, so traces of the same call can start/end at their positions. Returns the new item ids and clearance violations of a quick DRC around the new copper (the copper is kept; use undo or edit to change it). Ends are pads ('R1.2', or the signal name if it has only one pad), existing vias/junctions, points on traces (T-junction) or free positions; traces at already routed pads are merged into their net segment. Use board_status for the remaining air wires.
 
 - `board` (string|integer): Board name or index; default: the current or first one
 - `check` (boolean): Run a quick DRC around the new copper, default true
@@ -405,7 +407,7 @@ Add traces (on one copper layer each, optionally through corners) and through-ho
   - `from` (string|array, **required**): A pad ('U1.3'), a via or junction id ('via:<uuid>', 'junction:<uuid>'), or a position [x, y] (mm) on a pad, via, junction or trace of the net (traces are split for a T-junction), or anywhere (free trace end)
   - `layer` (string, **required**): Copper layer: 'top', 'bottom', or 'inner1'... 'innerN'
   - `net` (string): Net name (only needed if no end determines it)
-  - `points` (array of array): Corner points in between
+  - `points` (array of array of number): Corner points in between
   - `to` (string|array, **required**): A pad ('U1.3'), a via or junction id ('via:<uuid>', 'junction:<uuid>'), or a position [x, y] (mm) on a pad, via, junction or trace of the net (traces are split for a T-junction), or anywhere (free trace end)
   - `width` (number): Trace width in mm, default: the board's default trace width
 - `vias` (array of objects): Vias to add
@@ -416,9 +418,9 @@ Add traces (on one copper layer each, optionally through corners) and through-ho
 
 ### `board_items` *(read-only)*
 
-List board items with their ids (UUIDs for 'edit' remove/update) and geometry: devices (with courtyard box), pads, traces (from/to positions), vias, planes, zones, polygons (e.g. outline), texts and holes. Filter by a rectangle 'area' (items whose bounding box overlaps it; then also reports for each copper layer whether the area is free of copper of other nets, and whether it lies inside the outline), by 'net', 'layer' and 'types'. Keep the area small, a whole board gives a long answer.
+List board items with their ids (UUIDs for 'edit' remove/update) and geometry: devices (with courtyard box), pads, traces (from/to positions), vias, planes, zones, polygons (e.g. outline), texts and holes. Filter by a rectangle 'area' (items whose bounding box overlaps it; then also reports for each copper layer whether the area is free of copper of other nets, and whether it lies inside the outline), by 'net', 'layer' and 'types'. Pads are only listed with 'area', 'net' or types ['pad']. Keep the area small, a whole board gives a long answer.
 
-- `area` (array of array): Rectangle as two corners [[x1, y1], [x2, y2]]
+- `area` (array of array of number): Rectangle as two corners [[x1, y1], [x2, y2]]
 - `board` (string|integer): Board name or index; default: the current or first one
 - `layer` (string): Only items on this layer, e.g. 'top', 'bottom', 'top_legend'
 - `limit` (integer): Maximum number of items, default 200
@@ -428,7 +430,7 @@ List board items with their ids (UUIDs for 'edit' remove/update) and geometry: d
 
 ### `board_status` *(read-only)*
 
-Get the routing status of a board: unplaced parts and the unrouted connections (air wires) per net, with example from/to positions.
+Get the routing status of a board: unplaced parts and the unrouted connections (air wires) per net, with examples (pad references like 'R1.2' or positions, usable as board_route ends). Also lists air wires between pads of the same part, which need traces too.
 
 - `board` (string|integer): Board name or index; default: the current or first one
 - `project` (string|integer): Project name, path or index; default: the current or only open project
@@ -449,7 +451,7 @@ Get the raw content of a document as S-expression text (LibrePCB file format, mm
 
 ### `edit`
 
-Generic editing of a schematic, board or open library element editor with S-expressions in the LibrePCB file format (mm, degrees), as one undo step: 'add' new items, 'update' existing items (replaced in place by UUID), 'remove' items by UUID (applied in this order; all or nothing). Use it for everything without a dedicated tool: e.g. planes, keep-out zones, board/schematic texts, polygons, holes, cutouts, device name/value texts (with 'device'), custom wires, and any symbol/package/component item. Placeholders avoid UUID handling: '$new' or '$new:<name>' (new UUID), '$net:GND', '$part:U1', '$symbol:U1A', '$pin:U1A.VCC', '$pad:U1.3' (board) or '$pad:3' (package), '$signal:VCC', '$footprint:default', '$variant:default'. See help('sexpr') for templates of all item types. For library elements, 'set' changes properties/metadata (and for devices the pinout and parts), and the library element check runs afterwards.
+Generic editing of a schematic, board or open library element editor with S-expressions in the LibrePCB file format (mm, degrees), as one undo step: 'add' new items, 'update' existing items (replaced in place by UUID), 'remove' items by UUID (applied in this order; all or nothing). Use it for everything without a dedicated tool: e.g. planes, keep-out zones, board/schematic texts, polygons, holes, cutouts, device name/value texts (with 'device'), custom wires, and any symbol/package/component item. Placeholders avoid UUID handling: '$new' or '$new:<name>' (new UUID), '$net:GND', '$part:U1', '$symbol:U1A', '$pin:U1.VCC', '$pad:U1.3' (board) or '$pad:3' (package), '$signal:VCC', '$footprint:default', '$variant:default'. See help('sexpr') for templates of all item types. For library elements, 'set' changes properties/metadata (and for devices the pinout and parts), and the library element check runs afterwards.
 
 - `add` (string): New items as S-expression text, e.g. '(text $new (layer sch_documentation) ...)'
 - `board` (string|integer): Board name or index; default: the current or first one
@@ -476,9 +478,8 @@ Undo (or redo) the last change(s) of a project (including all its schematics and
 
 ### `run_checks`
 
-Run the electrical rule check of a project ('erc'), the design rule check of a board ('drc', rebuilds planes first; 'quick' for only the most important checks) or the check of a library element editor ('library'). Returns the messages with severity, location (center and size in mm) and an 'id'. Approved messages are hidden unless 'include_approved'. 'approve'/'unapprove' take message ids, but NOTE: approving does not take effect yet in the current LibrePCB version (the result reports the real state) - explain intended messages to the user instead of retrying.
+Run the electrical rule check of a project ('erc'), the design rule check of a board ('drc', rebuilds planes first; 'quick' for only the most important checks) or the check of a library element editor ('library'). Returns the messages with severity and location (center and size in mm). Approved messages are hidden unless 'include_approved'. Messages can not be approved through this tool: fix them, or explain intended ones to the user.
 
-- `approve` (array of values): Ids of messages to approve
 - `board` (string|integer): Board name or index; default: the current or first one
 - `check` (`erc` \| `drc` \| `library`, **required**): Which check
 - `details` (boolean): Include the detailed description of each message, default false
@@ -487,7 +488,6 @@ Run the electrical rule check of a project ('erc'), the design rule check of a b
 - `project` (string|integer): Project name, path or index; default: the current or only open project
 - `quick` (boolean): DRC only: run only the most important checks (faster), default false
 - `type` (`symbol` \| `package` \| `component` \| `device`): Type of the library element, to open it if it is not open yet
-- `unapprove` (array of values): Ids of messages to unapprove
 
 ### `render` *(read-only)*
 
@@ -503,7 +503,7 @@ Render a schematic sheet, a board (top or bottom side, optionally realistic) or 
 - `max_size` (integer): Maximum size of the longest image side in pixels, default 1500 (max. 4000). Render a 'region' to see details at a higher resolution
 - `project` (string|integer): Project name, path or index; default: the current or only open project
 - `realistic` (boolean): Boards: realistic rendering (solder resist, silkscreen, copper finish), default false
-- `region` (array of array): Two opposite corners [[x1, y1], [x2, y2]] in mm; default: everything
+- `region` (array of array of number): Two opposite corners [[x1, y1], [x2, y2]] in mm; default: everything
 - `sheet` (string|integer): Schematic sheet name or index; default: the current or first one
 - `target` (`schematic` \| `board` \| `library_element`, **required**): What to render
 - `type` (`symbol` \| `package` \| `component` \| `device`): Type of the library element, to open it if it is not open yet
@@ -521,7 +521,6 @@ Last resort: call a low-level LibrePCB RPC method directly, for functionality no
 
 - `method` (string, **required**): Method, e.g. 'ProjectEditor.list'
 - `params` (object): Named parameters
-
 
 ## 4. Testing status and known gaps
 
@@ -546,7 +545,7 @@ application:
   were written after the current file format, but never parsed by the
   real C++ code.
 - `board_route` segment merging (remove + add in two edit calls) and
-  T-junction splitting.
+  T-junction splitting; the net segment removal fix in C++.
 - Pin direction of label stubs (assumes `SymbolPinInstance.rotation`
   points from the connection point into the symbol, as in symbols).
 - Device courtyards via `ProjectEditor.get_library_element` and the
@@ -557,6 +556,28 @@ application:
   to be stored as `''`).
 - MCP clients' behaviour with the 30 s wait (Claude Desktop's timeout is
   larger, others may be shorter) and with image results.
+
+Findings of a first test with a real GUI and a small free LLM (battery,
+SMD button, two LEDs), fixed since:
+
+- Pins are addressed by their component signal (`<designator>.<signal>`,
+  unique per component; library pin names are only informative), since
+  `SymbolPinInstance.name` was the *displayed* pin text (often empty).
+  `BoardPad.name` was the displayed pad text (with the net name); now the
+  package pad name, plus `signal_name`. Pad geometries only list layers
+  the pad exists on (were all layers, partly empty).
+- Removing/updating a whole board net segment did nothing ("item exists
+  already" on update): `CmdRemoveBoardItems::removeNetSegments()` was
+  never implemented. Fixed in C++.
+- `board_route` panicked on traces without existing segment at both ends,
+  and created a second segment at already routed pads; fixed.
+- Over-precise numbers in S-expression text (`26.669999999999998` from
+  JavaScript) are rounded; nets created for `$net:` are removed again if
+  the edit fails; `mpn` accepts custom part numbers (generic parts had no
+  way to get an MPN into the BOM); `board_place` warns about courtyards
+  outside the outline or overlapping; `board_status` returns pad
+  references and lists air wires between pads of the same part; message
+  ids (not usable) were dropped from `run_checks`; several hints.
 
 Gaps / simplifications:
 
@@ -575,7 +596,8 @@ Gaps / simplifications:
   without `preserve_order`, to avoid the `indexmap` dependency).
 - The tool list is ~50 KB of JSON (old: ~52 KB for 58 tools); the
   composite library tools are the largest (package_create ~4.7 KB).
-- The rule check approvals do not work yet (reported to the agent).
+- The rule check approvals do not work yet; `run_checks` does not offer
+  them at all (no message ids).
 - Pre-existing, unrelated: `cargo clippy --features "ffi fail-on-warnings"`
   of `rust-core` fails on `renumber_components_ffi.rs` (new clippy lint
   `chunks_exact_to_as_chunks`).
@@ -595,9 +617,11 @@ Gaps / simplifications:
    i.e. two undo steps (accepted for now). Suggestion: allow `update` to
    take over items of segments removed in the same call (apply removes of
    segments before updates), or a `BoardEditor.merge_segments`.
-4. **`SymbolPinInstance`** has no signal name and no direction semantics
-   documented for `rotation`. Suggestion: document the direction, add the
-   signal name (saves the bridge a library lookup).
+4. ~~**`SymbolPinInstance`** has no signal name~~ — fixed: `name` is the
+   library pin name now (was the displayed text), plus `signal_name`;
+   `BoardPad.name` is the package pad name (was the displayed text), plus
+   `signal_name`. Still open: the direction semantics of `rotation` are
+   not documented.
 5. **`BoardPad` has no pad function/shape and devices have no courtyard**
    in `BoardEditor.get`; solved via `get_library_element`, but a
    `BoardEditor.get_devices` with transformed courtyard/outline would be

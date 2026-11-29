@@ -58,8 +58,9 @@ pub fn register(tools: &mut Vec<Tool>) {
     name: "board_place",
     description: "Place devices (footprints) of parts on a board, or move/rotate/flip \
       already placed ones (attached traces stay connected). Several devices per call. \
-      Returns the courtyard box of each device in board coordinates. Check free space \
-      with board_items first; keep devices inside the outline and courtyards apart.",
+      Returns the courtyard box of each device in board coordinates, and warnings for \
+      courtyards outside the board outline or overlapping other ones (fix them). Check \
+      free space with board_items first.",
     schema: obj(vec![("project", project_sel()), ("board", board_sel()), ("devices", a(dev, "The devices"))], &["devices"]),
     read_only: false,
     handler: place,
@@ -84,7 +85,10 @@ pub fn register(tools: &mut Vec<Tool>) {
       a trace at a via and continue from it. Vias are added first, so traces of the same \
       call can start/end at their positions. Returns the new item ids and clearance \
       violations of a quick DRC around the new copper (the copper is kept; use undo or \
-      edit to change it). Use board_status for the remaining air wires.",
+      edit to change it). Ends are pads ('R1.2', or the signal name if it has only one \
+      pad), existing vias/junctions, points on traces (T-junction) or free positions; \
+      traces at already routed pads are merged into their net segment. Use board_status \
+      for the remaining air wires.",
     schema: obj(
       vec![
         ("project", project_sel()),
@@ -105,8 +109,8 @@ pub fn register(tools: &mut Vec<Tool>) {
       planes, zones, polygons (e.g. outline), texts and holes. Filter by a rectangle \
       'area' (items whose bounding box overlaps it; then also reports for each copper \
       layer whether the area is free of copper of other nets, and whether it lies inside \
-      the outline), by 'net', 'layer' and 'types'. Keep the area small, a whole board \
-      gives a long answer.",
+      the outline), by 'net', 'layer' and 'types'. Pads are only listed with 'area', \
+      'net' or types ['pad']. Keep the area small, a whole board gives a long answer.",
     schema: obj(
       vec![
         ("project", project_sel()),
@@ -126,7 +130,9 @@ pub fn register(tools: &mut Vec<Tool>) {
     name: "board_status",
     description:
       "Get the routing status of a board: unplaced parts and the unrouted \
-      connections (air wires) per net, with example from/to positions.",
+      connections (air wires) per net, with examples (pad references like 'R1.2' or \
+      positions, usable as board_route ends). Also lists air wires between pads of the \
+      same part, which need traces too.",
     schema: obj(
       vec![("project", project_sel()), ("board", board_sel())],
       &[],
@@ -497,14 +503,50 @@ fn place(ctx: &Ctx, args: &J) -> R<Out> {
     prj: prj.obj.clone(),
     cache: HashMap::new(),
   };
+  // Courtyards of all devices (with side), to check the placement.
+  let boxes: Vec<(&S, bool, Option<BBox>)> = root
+    .all("device")
+    .map(|d| (d, d.flag("flip"), cy.bbox(d, &pads)))
+    .collect();
+  let outline = outline_bbox(&root);
   let mut result = Vec::new();
+  let mut warnings = Vec::new();
   for (des, uuid) in &placed {
-    if let Some(dev) = root.all("device").find(|x| x.uuid() == uuid) {
-      result.push(json!({
-        "designator": des, "position": dev.point("position"), "rotation": dev.num("rotation"),
-        "side": if dev.flag("flip") { "bottom" } else { "top" },
-        "courtyard": rbox(cy.bbox(dev, &pads)),
-      }));
+    let Some((dev, flip, b)) = boxes.iter().find(|(d, _, _)| d.uuid() == uuid)
+    else {
+      continue;
+    };
+    result.push(json!({
+      "designator": des, "position": dev.point("position"), "rotation": dev.num("rotation"),
+      "side": if *flip { "bottom" } else { "top" },
+      "courtyard": rbox(*b),
+    }));
+    let Some(b) = b else {
+      continue;
+    };
+    if let Some(o) = outline {
+      if b[0][0] < o[0][0]
+        || b[0][1] < o[0][1]
+        || b[1][0] > o[1][0]
+        || b[1][1] > o[1][1]
+      {
+        warnings.push(format!(
+          "{des}: the courtyard {} is not inside the board outline {}.",
+          rbox(Some(*b)),
+          rbox(Some(o))
+        ));
+      }
+    }
+    for (other, other_flip, ob) in &boxes {
+      if other.uuid() != uuid.as_str()
+        && other_flip == flip
+        && ob.is_some_and(|ob| overlaps_strictly(*b, ob))
+      {
+        warnings.push(format!(
+          "{des}: the courtyard overlaps the one of {}.",
+          circuit.designator(other.uuid())
+        ));
+      }
     }
   }
   let unplaced = circuit
@@ -514,9 +556,34 @@ fn place(ctx: &Ctx, args: &J) -> R<Out> {
       c.device.is_some() && !root.all("device").any(|d| d.uuid() == c.uuid)
     })
     .count();
-  Ok(Out::Json(
-    json!({"placed": result, "remaining_unplaced_with_device": unplaced}),
-  ))
+  let mut result =
+    json!({"placed": result, "remaining_unplaced_with_device": unplaced});
+  if !warnings.is_empty() {
+    result["warnings"] = json!(warnings);
+  }
+  Ok(Out::Json(result))
+}
+
+/// A bounding box (min and max corner).
+type BBox = [[f64; 2]; 2];
+
+/// The bounding box of the board outline.
+fn outline_bbox(root: &S) -> Option<[[f64; 2]; 2]> {
+  bbox(
+    root
+      .all("polygon")
+      .filter(|p| p.val("layer") == Some("brd_outlines"))
+      .flat_map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]])),
+  )
+}
+
+/// Whether two boxes overlap with a non-zero area (touching is fine).
+fn overlaps_strictly(a: [[f64; 2]; 2], b: [[f64; 2]; 2]) -> bool {
+  const EPS: f64 = 1e-6;
+  a[0][0] < b[1][0] - EPS
+    && b[0][0] < a[1][0] - EPS
+    && a[0][1] < b[1][1] - EPS
+    && b[0][1] < a[1][1] - EPS
 }
 
 /// A net segment in the routing model.
@@ -583,6 +650,22 @@ struct Router<'a> {
 }
 
 impl Router<'_> {
+  /// The segment which already has traces attached to a device pad (all
+  /// traces at a pad must be in the same segment).
+  fn pad_seg(&self, pad: &J) -> Option<usize> {
+    let (dev, uuid) = (pad["device"].as_str()?, pad["uuid"].as_str()?);
+    self.segs.iter().position(|s| {
+      !s.removed
+        && s.node.all("trace").any(|t| {
+          ["from", "to"].iter().any(|k| {
+            t.child(k).is_some_and(|e| {
+              e.val("device") == Some(dev) && e.val("pad") == Some(uuid)
+            })
+          })
+        })
+    })
+  }
+
   /// Position of a trace end anchor (`from`/`to` node).
   fn end_pos(&self, seg: &Seg, end: &S) -> Option<[f64; 2]> {
     if let Some(dev) = end.val("device") {
@@ -626,7 +709,7 @@ impl Router<'_> {
           pad["uuid"].as_str().unwrap_or("")
         ),
         pos: util::pt(&pad["position"]),
-        seg: None,
+        seg: self.pad_seg(pad),
         net: pad["net"].as_str().map(str::to_string),
         split: None,
         new_junction: None,
@@ -673,7 +756,7 @@ impl Router<'_> {
           pad["uuid"].as_str().unwrap_or("")
         ),
         pos,
-        seg: None,
+        seg: self.pad_seg(pad),
         net: pad["net"].as_str().map(str::to_string),
         split: None,
         new_junction: None,
@@ -917,7 +1000,7 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
         router.segs.len() - 1
       }
     };
-    for &s in &segs[1..] {
+    for &s in segs.iter().skip(1) {
       if s != target {
         router.merge(target, s);
         merged_into.insert(s, target);
@@ -1197,8 +1280,9 @@ fn items(ctx: &Ctx, args: &J) -> R<Out> {
         .flat_map(|o| o.as_array().cloned().unwrap_or_default())
         .map(|v| util::pt(&v)),
     );
+    // Pads only if asked for explicitly or filtered (there are many).
     if want("pad")
-      && (area.is_some() || net_filter.is_some())
+      && (area.is_some() || net_filter.is_some() || types.contains(&"pad"))
       && in_area(pb)
       && net_ok(net)
       && layer_filter.as_deref().is_none_or(|f| layers.contains(&f))
@@ -1391,12 +1475,7 @@ fn items(ctx: &Ctx, args: &J) -> R<Out> {
       );
     }
     result["free"] = J::Object(free);
-    let outline = bbox(
-      root
-        .all("polygon")
-        .filter(|p| p.val("layer") == Some("brd_outlines"))
-        .flat_map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]])),
-    );
+    let outline = outline_bbox(&root);
     let in_cutout = root
       .all("polygon")
       .filter(|p| p.val("layer") == Some("brd_cutouts"))
@@ -1438,7 +1517,25 @@ fn status(ctx: &Ctx, args: &J) -> R<Out> {
   }
   unplaced.sort_by_key(|a| natural_key(a["designator"].as_str().unwrap_or("")));
   let r = ctx.rpc("BoardEditor/get_airwires", json!({"obj": board["obj"]}))?;
+  let pads = model::pads(ctx, &board["obj"])?;
+  // The device pad at an air wire end, if any.
+  let pad_at = |p: [f64; 2]| {
+    pads.iter().find(|x| {
+      let q = util::pt(&x["position"]);
+      !x["device"].is_null()
+        && (q[0] - p[0]).abs() < TOL
+        && (q[1] - p[1]).abs() < TOL
+    })
+  };
+  let pad_ref = |pad: &J| {
+    format!(
+      "{}.{}",
+      circuit.designator(pad["device"].as_str().unwrap_or("")),
+      pad["name"].as_str().unwrap_or("")
+    )
+  };
   let mut by_net: HashMap<String, Vec<J>> = HashMap::new();
+  let mut same_part = Vec::new();
   let wires = r["airwires"].as_array().cloned().unwrap_or_default();
   for w in &wires {
     let name = w["net"]
@@ -1446,19 +1543,39 @@ fn status(ctx: &Ctx, args: &J) -> R<Out> {
       .and_then(|n| circuit.net_name(n))
       .unwrap_or("?")
       .to_string();
+    let (from, to) = (util::pt(&w["from"]), util::pt(&w["to"]));
+    let (pf, pt) = (pad_at(from), pad_at(to));
+    // Pad references where possible (usable as board_route ends).
+    let end = |pos: [f64; 2], pad: Option<&J>| match pad {
+      Some(p) => json!(pad_ref(p)),
+      None => json!(pos),
+    };
+    if let (Some(a), Some(b)) = (pf, pt) {
+      if a["device"] == b["device"] {
+        same_part.push(json!(format!("{} - {}", pad_ref(a), pad_ref(b))));
+      }
+    }
     by_net
       .entry(name)
       .or_default()
-      .push(json!([util::pt(&w["from"]), util::pt(&w["to"])]));
+      .push(json!([end(from, pf), end(to, pt)]));
   }
   let mut nets: Vec<J> = by_net
     .into_iter()
     .map(|(net, list)| json!({"net": net, "count": list.len(), "examples": list.into_iter().take(3).collect::<Vec<_>>()}))
     .collect();
   nets.sort_by(|a, b| a["net"].as_str().cmp(&b["net"].as_str()));
-  Ok(Out::Json(json!({
+  let mut result = json!({
     "board": board["name"], "placed_devices": root.all("device").count(),
     "unplaced_parts": unplaced, "airwires_total": wires.len(), "airwires_by_net": nets,
     "complete": unplaced.is_empty() && wires.is_empty(),
-  })))
+  });
+  if !same_part.is_empty() {
+    result["same_part_airwires"] = json!(same_part);
+    result["same_part_note"] = json!(
+      "Pads of the same signal of one part (e.g. the 4 pads of a tactile switch) \
+       are not connected inside the part for LibrePCB: route traces between them too."
+    );
+  }
+  Ok(Out::Json(result))
 }

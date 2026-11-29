@@ -16,8 +16,11 @@
 4. **Schematic:**
    - `parts_add` all parts with their devices (and attribute values, e.g.
      `{"RESISTANCE": "10k"}`). Group them by function, 15-25 mm apart, on the
-     2.54 mm grid; the result contains the pin positions.
-   - `schematic_connect`: one connection per net (`pins` + `net`).
+     2.54 mm grid; the result contains the pins (signal names) and their
+     positions. For the BOM, `mpn` (+ `manufacturer`) can be any orderable
+     part number, also for generic devices without library parts.
+   - `schematic_connect`: one connection per net (`pins` + `net`), pins
+     as `<designator>.<signal>` (e.g. 'R1.1', 'D1.A').
      Style 'label' (default) adds a short wire and a net label at each pin,
      which keeps the schematic readable; 'wire' draws pin-to-pin wires for
      close pins. Supply symbols (GND, VCC parts) are connected like any part.
@@ -33,13 +36,17 @@
    connectors at the edge, decoupling capacitors close to their IC pins,
    keep antenna areas free (add a keep-out zone with `edit`). Check space
    with `board_items` (area), check the result with `render` target 'board'.
-   `board_status` lists unplaced parts.
+   `board_status` lists unplaced parts. Fix all `warnings` of
+   `board_place` (outside the outline, overlapping courtyards).
 7. **Routing:** `board_status` shows the air wires per net. `board_route`
    traces pad to pad (e.g. from 'U1.3' to 'C1.1'), through corner `points`
    (use 45/90 degree angles), vias to change the layer. Power traces wider
    (e.g. 0.5 mm). Ground: add a plane on both layers with `edit` target
    'board' (see `help('sexpr')`, plane), it connects all GND pads
-   automatically (thermals). Repeat until `board_status` shows no air wires.
+   automatically (thermals). Pads of one signal of a part (e.g. the 4 pads
+   of a tactile switch) need traces between them too. Check the DRC
+   messages returned by `board_route` and fix them right away. Repeat until
+   `board_status` shows no air wires.
 8. **Check:** `run_checks` 'drc' (rebuilds planes), fix violations (move
    traces/devices with `edit` update or `board_place`, `undo`), `render` to
    review (also `bottom` and `realistic`).

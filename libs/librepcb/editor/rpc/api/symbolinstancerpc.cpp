@@ -67,11 +67,13 @@ namespace rpc {
 
 static QVariantMap details(SI_SymbolPin& obj) {
   const NetSignal* ns = obj.getCompSigInstNetSignal();
+  const ComponentSignal& signal =
+      obj.getComponentSignalInstance().getCompSignal();
   return {
       {"uuid", toVariant(obj.getLibPin().getUuid())},
-      {"name", obj.getName()},
-      {"signal",
-       toVariant(obj.getComponentSignalInstance().getCompSignal().getUuid())},
+      {"name", *obj.getLibPin().getName()},
+      {"signal", toVariant(signal.getUuid())},
+      {"signal_name", *signal.getName()},
       {"net", ns ? toVariant(ns->getUuid()) : QVariant()},
       {"wired", obj.isUsed()},
       {"position", toVariant(obj.getPosition())},

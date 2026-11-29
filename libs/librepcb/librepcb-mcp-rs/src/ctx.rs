@@ -120,6 +120,15 @@ pub fn rpc_error(method: &str, e: Error) -> ToolError {
     99 => "The operation was cancelled.",
     _ => "",
   };
+  // Hints for specific, common mistakes.
+  let hint = if e.message.contains("traces from multiple net segments") {
+    "All traces at a pad must be in one net segment: 'update' the existing \
+     segment with the new traces, or use board_route (merges automatically)."
+  } else if e.message.contains("already contains a LibrePCB project") {
+    "Open it with project_open, or choose another name or path."
+  } else {
+    hint
+  };
   let method = method.replace('/', ".");
   ToolError(
     format!("LibrePCB error in {method}: {} {hint}", e.message)

@@ -16,12 +16,17 @@ structs:
         description: The UUID of the library symbol pin.
       - name: name
         type: string
-        description: The pin name, e.g. "VCC".
-      - name: signal
-        type: uuid?
         description: >-
-          The UUID of the component signal which the pin is mapped to (nil if
-          the pin is not mapped to any signal).
+          The name of the library symbol pin, e.g. "1" (only informative,
+          symbol pins of generic symbols are often just numbered).
+      - name: signal
+        type: uuid
+        description: The UUID of the component signal which the pin is mapped to.
+      - name: signal_name
+        type: string
+        description: >-
+          The name of the component signal which the pin is mapped to, e.g.
+          "VCC" (unique within the component).
       - name: net
         type: uuid?
         description: The UUID of the connected net, or nil if unconnected.

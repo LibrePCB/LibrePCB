@@ -18,6 +18,7 @@
   drawing a wire), modifications fail; ask them to finish (Esc).
 - **Saving:** changes are not saved automatically, use `project_save` /
   `library_element_save` (ask the user when working on their files).
-- **Rule check approvals** are not working yet in this LibrePCB version.
+- **Rule check approvals** are not available: fix the messages, or explain
+  intended ones to the user.
 - **Courtyards** of placed devices come from the project's library copy of
   the package; devices without courtyard use the pad area.

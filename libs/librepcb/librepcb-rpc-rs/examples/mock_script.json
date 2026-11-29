@@ -22,24 +22,24 @@
   "SymbolInstance/list": {"symbols": [
     {"uuid": "50000000-0000-4000-8000-000000000001", "component": "20000000-0000-4000-8000-000000000001", "gate": "g", "name": "R1", "value": "10k", "position": [20320000, 20320000], "rotation": 0, "mirror": false,
      "pins": [
-       {"uuid": "60000000-0000-4000-8000-000000000001", "name": "1", "signal": "s1", "net": "10000000-0000-4000-8000-000000000001", "wired": true, "position": [15240000, 20320000], "rotation": 0},
-       {"uuid": "60000000-0000-4000-8000-000000000002", "name": "2", "signal": "s2", "net": "10000000-0000-4000-8000-000000000003", "wired": true, "position": [25400000, 20320000], "rotation": 180000000}]},
+       {"uuid": "60000000-0000-4000-8000-000000000001", "name": "1", "signal": "s1", "signal_name": "1", "net": "10000000-0000-4000-8000-000000000001", "wired": true, "position": [15240000, 20320000], "rotation": 0},
+       {"uuid": "60000000-0000-4000-8000-000000000002", "name": "2", "signal": "s2", "signal_name": "2", "net": "10000000-0000-4000-8000-000000000003", "wired": true, "position": [25400000, 20320000], "rotation": 180000000}]},
     {"uuid": "50000000-0000-4000-8000-000000000002", "component": "20000000-0000-4000-8000-000000000002", "gate": "g", "name": "C1", "value": "100n", "position": [40640000, 20320000], "rotation": 0, "mirror": false,
      "pins": [
-       {"uuid": "60000000-0000-4000-8000-000000000003", "name": "1", "signal": "s3", "net": "10000000-0000-4000-8000-000000000003", "wired": true, "position": [35560000, 20320000], "rotation": 0},
-       {"uuid": "60000000-0000-4000-8000-000000000004", "name": "2", "signal": "s4", "net": null, "wired": false, "position": [45720000, 20320000], "rotation": 180000000}]}
+       {"uuid": "60000000-0000-4000-8000-000000000003", "name": "1", "signal": "s3", "signal_name": "+", "net": "10000000-0000-4000-8000-000000000003", "wired": true, "position": [35560000, 20320000], "rotation": 0},
+       {"uuid": "60000000-0000-4000-8000-000000000004", "name": "2", "signal": "s4", "signal_name": "-", "net": null, "wired": false, "position": [45720000, 20320000], "rotation": 180000000}]}
   ]},
   "SymbolInstance/set": {"uuid": "50000000-0000-4000-8000-000000000002", "name": "C1", "position": [50800000, 20320000], "rotation": 0, "mirror": false,
      "pins": [
-       {"uuid": "60000000-0000-4000-8000-000000000003", "name": "1", "net": null, "wired": false, "position": [45720000, 20320000], "rotation": 0},
-       {"uuid": "60000000-0000-4000-8000-000000000004", "name": "2", "net": null, "wired": false, "position": [55880000, 20320000], "rotation": 180000000}]},
+       {"uuid": "60000000-0000-4000-8000-000000000003", "name": "1", "signal": "s3", "signal_name": "+", "net": null, "wired": false, "position": [45720000, 20320000], "rotation": 0},
+       {"uuid": "60000000-0000-4000-8000-000000000004", "name": "2", "signal": "s4", "signal_name": "-", "net": null, "wired": false, "position": [55880000, 20320000], "rotation": 180000000}]},
   "SchematicEditor/get": {"obj": 2, "uuid": "s", "name": "Main", "content": {"$sexpr": "(librepcb_schematic s (name \"Main\") (netsegment 70000000-0000-4000-8000-000000000001 (net 10000000-0000-4000-8000-000000000003) (junction 71000000-0000-4000-8000-000000000001 (position 30.48 20.32)) (line 72000000-0000-4000-8000-000000000001 (width 0.15875) (from (symbol 50000000-0000-4000-8000-000000000001) (pin 60000000-0000-4000-8000-000000000002)) (to (junction 71000000-0000-4000-8000-000000000001))) (line 72000000-0000-4000-8000-000000000002 (width 0.15875) (from (junction 71000000-0000-4000-8000-000000000001)) (to (symbol 50000000-0000-4000-8000-000000000002) (pin 60000000-0000-4000-8000-000000000003)))))"}},
   "Net/add": {"uuid": "10000000-0000-4000-8000-000000000009", "name": "N9", "auto_name": true},
   "BoardEditor/get": {"obj": 3, "uuid": "b", "name": "default", "content": {"$sexpr": "(librepcb_board b (name \"default\") (layers (inner 0)) (thickness 1.6) (design_rules (default_trace_width 0.5) (default_via_drill_diameter 0.3) (stopmask_clearance (ratio 0.0) (min 0.1) (max 0.1))) (design_rule_check (min_copper_copper_clearance 0.2) (min_copper_width 0.2) (approved foo)) (device 20000000-0000-4000-8000-000000000001 (lib_device 40000000-0000-4000-8000-000000000001) (lib_footprint f) (position 10.0 10.0) (rotation 0.0) (flip false) (lock false)) (netsegment 80000000-0000-4000-8000-000000000001 (net 10000000-0000-4000-8000-000000000003) (junction 81000000-0000-4000-8000-000000000001 (position 15.0 10.0)) (trace 82000000-0000-4000-8000-000000000001 (layer top_cu) (width 0.5) (from (device 20000000-0000-4000-8000-000000000001) (pad 90000000-0000-4000-8000-000000000002)) (to (junction 81000000-0000-4000-8000-000000000001)))) (polygon 83000000-0000-4000-8000-000000000001 (layer brd_outlines) (width 0.0) (fill false) (grab_area false) (lock false) (vertex (position 0 0) (angle 0)) (vertex (position 50 0) (angle 0)) (vertex (position 50 40) (angle 0)) (vertex (position 0 40) (angle 0)) (vertex (position 0 0) (angle 0))))"}},
   "BoardEditor/get_pads": {"pads": [
-    {"uuid": "90000000-0000-4000-8000-000000000001", "device": "20000000-0000-4000-8000-000000000001", "package_pad": "p1", "name": "1", "net": "10000000-0000-4000-8000-000000000001", "position": [9200000, 10000000], "rotation": 0, "mirror": false,
+    {"uuid": "90000000-0000-4000-8000-000000000001", "device": "20000000-0000-4000-8000-000000000001", "package_pad": "p1", "name": "1", "signal_name": "1", "net": "10000000-0000-4000-8000-000000000001", "position": [9200000, 10000000], "rotation": 0, "mirror": false,
      "geometries": [{"layer": "top_cu", "outlines": [[[8800000, 9600000, 0], [9600000, 9600000, 0], [9600000, 10400000, 0], [8800000, 10400000, 0]]], "holes": []}]},
-    {"uuid": "90000000-0000-4000-8000-000000000002", "device": "20000000-0000-4000-8000-000000000001", "package_pad": "p2", "name": "2", "net": "10000000-0000-4000-8000-000000000003", "position": [10800000, 10000000], "rotation": 0, "mirror": false,
+    {"uuid": "90000000-0000-4000-8000-000000000002", "device": "20000000-0000-4000-8000-000000000001", "package_pad": "p2", "name": "2", "signal_name": "2", "net": "10000000-0000-4000-8000-000000000003", "position": [10800000, 10000000], "rotation": 0, "mirror": false,
      "geometries": [{"layer": "top_cu", "outlines": [[[10400000, 9600000, 0], [11200000, 9600000, 0], [11200000, 10400000, 0], [10400000, 10400000, 0]]], "holes": []}]}
   ]},
   "BoardEditor/get_airwires": {"airwires": [
@@ -53,8 +53,8 @@
     "content": {"$sexpr": "(librepcb_component 30000000-0000-4000-8000-000000000001 (name \"Resistor\") (description \"A generic resistor\") (schematic_only false) (default_value \"{{RESISTANCE}}\") (prefix \"R\") (attribute \"RESISTANCE\" (type resistance) (unit ohm) (value \"\")) (signal s1 (name \"1\") (role passive) (required false)) (signal s2 (name \"2\") (role passive) (required false)) (variant 31000000-0000-4000-8000-000000000001 (norm \"\") (name \"default\") (gate 32000000-0000-4000-8000-000000000001 (symbol 33000000-0000-4000-8000-000000000001) (position 0 0) (rotation 0) (required true) (suffix \"\") (pin 60000000-0000-4000-8000-000000000001 (signal s1) (text none)) (pin 60000000-0000-4000-8000-000000000002 (signal s2) (text none)))))"}},
   "SymbolInstance/add": {"uuid": "50000000-0000-4000-8000-000000000003", "component": "20000000-0000-4000-8000-000000000003", "gate": "g", "name": "R2", "value": "100k", "position": [60960000, 20320000], "rotation": 0, "mirror": false,
      "pins": [
-       {"uuid": "60000000-0000-4000-8000-000000000001", "name": "1", "net": null, "wired": false, "position": [55880000, 20320000], "rotation": 0},
-       {"uuid": "60000000-0000-4000-8000-000000000002", "name": "2", "net": null, "wired": false, "position": [66040000, 20320000], "rotation": 180000000}]},
+       {"uuid": "60000000-0000-4000-8000-000000000001", "name": "1", "signal": "s1", "signal_name": "1", "net": null, "wired": false, "position": [55880000, 20320000], "rotation": 0},
+       {"uuid": "60000000-0000-4000-8000-000000000002", "name": "2", "signal": "s2", "signal_name": "2", "net": null, "wired": false, "position": [66040000, 20320000], "rotation": 180000000}]},
   "RuleCheck/run": {"messages": [
     {"obj": "h1", "severity": "warning", "message": "Unconnected pin C1.2", "description": "A pin is not connected.", "approved": false,
      "locations": [[[45000000, 19800000, 0], [46400000, 19800000, 0], [46400000, 20800000, 0]]]},

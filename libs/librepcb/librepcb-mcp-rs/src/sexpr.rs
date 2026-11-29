@@ -362,15 +362,49 @@ impl Parser {
           }
           self.pos += 1;
         }
-        Ok(S::A(self.chars[start..self.pos].iter().collect()))
+        let token: String = self.chars[start..self.pos].iter().collect();
+        Ok(S::A(normalize_number(token)))
       }
     }
+  }
+}
+
+/// Round over-precise numbers (e.g. "26.669999999999998" from floating
+/// point arithmetic, or "1e-7") to the precision of the file format (nm and
+/// µdeg), since LibrePCB rejects them. Other tokens are kept as they are.
+fn normalize_number(token: String) -> String {
+  let numeric = token.starts_with(|c: char| c.is_ascii_digit() || c == '-')
+    && token.contains(|c: char| c.is_ascii_digit())
+    && token.chars().all(|c| "0123456789.-+eE".contains(c));
+  let over_precise = token
+    .split_once('.')
+    .is_some_and(|(_, frac)| frac.len() > 6)
+    || token.contains(['e', 'E']);
+  match token.parse::<f64>() {
+    Ok(v) if numeric && over_precise && v.is_finite() => crate::util::fmt(v),
+    _ => token,
   }
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn test_normalize_number() {
+    let n = |s: &str| normalize_number(s.to_string());
+    assert_eq!(n("26.669999999999998"), "26.67");
+    assert_eq!(n("-0.1000000001"), "-0.1");
+    assert_eq!(n("1e-7"), "0.0");
+    assert_eq!(n("2.54"), "2.54");
+    assert_eq!(n("0.000001"), "0.000001");
+    assert_eq!(
+      n("2e4f8b10-ad5a-443e-b408-e183efaa4758"),
+      "2e4f8b10-ad5a-443e-b408-e183efaa4758"
+    );
+    assert_eq!(n("1.2.3"), "1.2.3");
+    assert_eq!(n("inf"), "inf");
+  }
 
   #[test]
   fn test_roundtrip() {

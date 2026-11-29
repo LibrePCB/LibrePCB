@@ -238,71 +238,95 @@ pub fn symbols(ctx: &Ctx, sheet: &J) -> R<Vec<J>> {
   Ok(r["symbols"].as_array().cloned().unwrap_or_default())
 }
 
-/// Find a pin `<symbol>.<pin>` (e.g. "U1A.OUT", or "U1.VCC" which searches
-/// all gates of U1) among the symbols. Returns (symbol, pin).
+/// The reference of a symbol pin, `<designator>.<signal>` (e.g. "U1.VCC").
+pub fn pin_ref(circuit: &Circuit, sym: &J, pin: &J) -> String {
+  let comp = sym["component"].as_str().unwrap_or("");
+  format!(
+    "{}.{}",
+    circuit.designator(comp),
+    pin["signal_name"].as_str().unwrap_or("")
+  )
+}
+
+/// A symbol pin for results: its signal, the position, and the library pin
+/// name if it differs from the signal (only informative).
+pub fn pin_json(pin: &J) -> J {
+  let mut j = json!({
+    "signal": pin["signal_name"],
+    "position": crate::util::pt(&pin["position"]),
+  });
+  if pin["name"] != pin["signal_name"] {
+    j["pin"] = pin["name"].clone();
+  }
+  j
+}
+
+/// Find a pin by its component signal: `<designator>.<signal>` (e.g.
+/// "U1.VCC"), or `<symbol>.<signal>` to choose a gate (e.g. "U1A.OUT").
+/// As a fallback, a unique library pin name matches too. Returns
+/// (symbol, pin).
 pub fn find_pin<'a>(
   symbols: &'a [J],
   circuit: &Circuit,
   r: &str,
 ) -> R<(&'a J, &'a J)> {
-  let Some((sym, pin)) = r.split_once('.') else {
+  let Some((sym, sig)) = r.split_once('.') else {
     bail!(
-      "Invalid pin '{r}', expected '<designator>.<pin name>' (e.g. 'U1.VCC')."
+      "Invalid pin '{r}', expected '<designator>.<signal>' (e.g. 'U1.VCC')."
     );
   };
-  let pins_of = |s: &'a J| -> Vec<(&'a J, &'a J)> {
-    s["pins"]
-      .as_array()
-      .map(|ps| {
-        ps.iter()
-          .filter(|p| p["name"] == pin)
-          .map(|p| (s, p))
-          .collect()
-      })
-      .unwrap_or_default()
-  };
-  let mut found: Vec<(&J, &J)> = symbols
-    .iter()
-    .filter(|s| s["name"] == sym)
-    .flat_map(pins_of)
-    .collect();
-  if found.is_empty() {
+  let mut syms: Vec<&J> = symbols.iter().filter(|s| s["name"] == sym).collect();
+  if syms.is_empty() {
     if let Ok(comp) = circuit.comp(sym) {
-      found = symbols
+      syms = symbols
         .iter()
         .filter(|s| s["component"] == comp.uuid.as_str())
-        .flat_map(pins_of)
         .collect();
+    }
+  }
+  if syms.is_empty() {
+    bail!("No symbol of '{sym}' on this schematic sheet.");
+  }
+  let pins = || {
+    syms.iter().flat_map(|s| {
+      s["pins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(move |p| (*s, p))
+    })
+  };
+  let mut found: Vec<(&J, &J)> =
+    pins().filter(|(_, p)| p["signal_name"] == sig).collect();
+  if found.is_empty() {
+    found = pins().filter(|(_, p)| p["name"] == sig).collect();
+    if found.len() > 1 {
+      found.clear(); // Pin names are not unique, only signals count.
     }
   }
   match found.len() {
     1 => Ok(found[0]),
     0 => {
-      let syms: Vec<&J> = symbols
-        .iter()
-        .filter(|s| {
-          s["name"] == sym
-            || circuit
-              .comp(sym)
-              .is_ok_and(|c| s["component"] == c.uuid.as_str())
-        })
-        .collect();
-      if syms.is_empty() {
-        bail!("No symbol '{sym}' on this schematic sheet.");
-      }
-      let names: Vec<String> = syms
-        .iter()
-        .flat_map(|s| {
-          s["pins"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(move |p| format!("{}.{}", s["name"].as_str().unwrap_or(""), p["name"].as_str().unwrap_or("")))
-        })
-        .collect();
-      bail!("Symbol '{sym}' has no pin '{pin}'. Pins: {}", names.join(", "))
+      let mut names: Vec<String> =
+        pins().map(|(s, p)| pin_ref(circuit, s, p)).collect();
+      names.dedup();
+      bail!(
+        "'{sym}' has no signal '{sig}'. Signals: {}",
+        names.join(", ")
+      )
     }
-    _ => bail!("Pin '{r}' is ambiguous (several gates have it), use the gate symbol name, e.g. 'U1A.{pin}'."),
+    _ => {
+      let gates: Vec<&str> = found
+        .iter()
+        .filter_map(|(s, _)| s["name"].as_str())
+        .collect();
+      bail!(
+        "Signal '{sig}' of '{sym}' has pins in several symbols ({}), use the \
+         symbol name, e.g. '{}.{sig}'.",
+        gates.join(", "),
+        gates[0]
+      )
+    }
   }
 }
 
@@ -327,18 +351,44 @@ pub fn find_pad<'a>(pads: &'a [J], circuit: &Circuit, r: &str) -> R<&'a J> {
   if of_dev.is_empty() {
     bail!("Part '{des}' is not placed on this board (use board_place).");
   }
-  of_dev
+  if let Some(p) = of_dev.iter().find(|p| p["name"] == pad) {
+    return Ok(p);
+  }
+  // Fallback: the component signal, if only one pad is connected to it.
+  let by_signal: Vec<&J> = of_dev
     .iter()
-    .find(|p| p["name"] == pad)
+    .filter(|p| p["signal_name"] == pad)
     .copied()
-    .ok_or_else(|| {
-      let names: Vec<&str> =
-        of_dev.iter().filter_map(|p| p["name"].as_str()).collect();
-      ToolError(format!(
+    .collect();
+  match by_signal.len() {
+    1 => Ok(by_signal[0]),
+    0 => {
+      let names: Vec<String> = of_dev.iter().map(|p| pad_label(p)).collect();
+      bail!(
         "Part '{des}' has no pad '{pad}'. Pads: {}",
         names.join(", ")
-      ))
-    })
+      )
+    }
+    _ => {
+      let names: Vec<&str> = by_signal
+        .iter()
+        .filter_map(|p| p["name"].as_str())
+        .collect();
+      bail!(
+        "Signal '{pad}' of '{des}' has several pads ({}), use the pad name.",
+        names.join(", ")
+      )
+    }
+  }
+}
+
+/// A pad name with its signal, e.g. "1 (C)".
+fn pad_label(pad: &J) -> String {
+  let name = pad["name"].as_str().unwrap_or("");
+  match pad["signal_name"].as_str() {
+    Some(sig) if sig != name => format!("{name} ({sig})"),
+    _ => name.to_string(),
+  }
 }
 
 /// Open library element editors (`LibraryElementEditor.list`).

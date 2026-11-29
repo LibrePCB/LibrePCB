@@ -44,6 +44,7 @@
 #include "rpchelpers.h"
 
 #include <librepcb/core/geometry/padgeometry.h>
+#include <librepcb/core/library/cmp/componentsignal.h>
 #include <librepcb/core/library/pkg/packagepad.h>
 #include <librepcb/core/project/board/board.h>
 #include <librepcb/core/project/board/boarddesignrules.h>
@@ -64,6 +65,7 @@
 #include <librepcb/core/project/board/items/bi_stroketext.h>
 #include <librepcb/core/project/board/items/bi_via.h>
 #include <librepcb/core/project/board/items/bi_zone.h>
+#include <librepcb/core/project/circuit/componentsignalinstance.h>
 #include <librepcb/core/project/circuit/netsignal.h>
 #include <librepcb/core/project/project.h>
 #include <librepcb/core/project/projectloader.h>
@@ -110,6 +112,9 @@ static QVariantMap details(const BI_Pad& pad) {
         });
       }
     }
+    if (outlines.isEmpty() && holes.isEmpty()) {
+      continue;  // Pad does not exist on this layer.
+    }
     geometries.append(QVariantMap{
         {"layer", it.key()->getId()},
         {"outlines", outlines},
@@ -118,13 +123,16 @@ static QVariantMap details(const BI_Pad& pad) {
   }
   const NetSignal* net = pad.getNetSignal();
   const PackagePad* pkgPad = pad.getLibPackagePad();
+  const ComponentSignalInstance* cmpSig = pad.getComponentSignalInstance();
   return {
       {"uuid", toVariant(pad.getUuid())},
       {"device",
        pad.getDevice() ? toVariant(pad.getDevice()->getComponentInstanceUuid())
                        : QVariant()},
       {"package_pad", pkgPad ? toVariant(pkgPad->getUuid()) : QVariant()},
-      {"name", pad.getText()},
+      {"name", pkgPad ? *pkgPad->getName() : QString()},
+      {"signal_name",
+       cmpSig ? QVariant(*cmpSig->getCompSignal().getName()) : QVariant()},
       {"net", net ? toVariant(net->getUuid()) : QVariant()},
       {"position", toVariant(pad.getPosition())},
       {"rotation", toVariant(pad.getRotation())},

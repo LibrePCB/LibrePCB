@@ -4,7 +4,7 @@ Connection: The first tool call may wait for the user to accept the connection r
 
 Conventions:
 - Lengths in millimeters, angles in degrees (counter-clockwise), Y axis points up. Schematic parts, pins and wires use a 2.54 mm grid.
-- Parts are addressed by designator ('U1'), schematic pins as '<symbol>.<pin>' ('U1.VCC', or 'U1A.OUT' for gate A), board pads as '<designator>.<pad>' ('U1.3'). Projects, sheets, boards and library editors by name; defaults: the one the user currently looks at (or the only/first one).
+- Parts are addressed by designator ('U1'), schematic pins by their component signal as '<designator>.<signal>' ('U1.VCC', 'R1.1', 'D1.A'; signal names are unique per part, 'U1A.VCC' selects the symbol of gate A if a signal has pins in several gates), board pads as '<designator>.<pad>' ('U1.3'). Projects, sheets, boards and library editors by name; defaults: the one the user currently looks at (or the only/first one).
 - Copper layers: 'top', 'bottom', 'inner1'..'innerN'.
 - Library elements: symbol (schematic graphics with pins) -> component (logical part with signals, one or more symbol gates) -> device (component + package with pad-to-signal pinout and part numbers); package (footprint with pads). Parts in a project are components with a chosen device.
 

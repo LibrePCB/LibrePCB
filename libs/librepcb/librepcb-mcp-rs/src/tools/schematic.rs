@@ -21,7 +21,8 @@ pub fn register(tools: &mut Vec<Tool>) {
   let part = json!({"type": "object", "properties": {
     "component": s("Name or UUID of the library component, e.g. 'Resistor'"),
     "device": s("Optional name or UUID of the library device (defines footprint and part; can also be chosen later)"),
-    "mpn": s("Optional part number of the device to order (required if the device has several parts)"),
+    "mpn": s("Optional manufacturer part number to order (needs 'device'): one of the device's parts (required if it has several), or any other MPN (e.g. for generic resistors, together with 'manufacturer')"),
+    "manufacturer": s("Manufacturer of a custom 'mpn' which is not a part of the device"),
     "designator": s("Optional designator, e.g. 'R1' (default: next free one)"),
     "value": s("Optional value text (default: from the component, e.g. '{{RESISTANCE}}')"),
     "attributes": {"type": "object", "description": "Attribute values, with SI prefix/unit, e.g. {\"RESISTANCE\": \"100k\"}, {\"CAPACITANCE\": \"4.7u\"}, {\"VOLTAGE\": \"16V\"}", "additionalProperties": {"type": "string"}},
@@ -47,7 +48,8 @@ pub fn register(tools: &mut Vec<Tool>) {
     "value": s("Change the value"),
     "attributes": {"type": "object", "description": "Set attributes (replaces all), e.g. {\"RESISTANCE\": \"10k\"}", "additionalProperties": {"type": "string"}},
     "device": {"type": ["string", "null"], "description": "Change the device (name or UUID), null for none. The board footprint is not changed (use board_place)"},
-    "mpn": s("Part number of the device to order"),
+    "mpn": s("Manufacturer part number to order: one of the device's parts, or any other MPN (e.g. for generic resistors, together with 'manufacturer')"),
+    "manufacturer": s("Manufacturer of a custom 'mpn' which is not a part of the device"),
     "gate": s("Gate suffix of the symbol to move (multi-gate parts), default: the first symbol"),
     "position": pt("Move the symbol to this position"),
     "rotation": n("Rotate the symbol (degrees)"),
@@ -65,7 +67,7 @@ pub fn register(tools: &mut Vec<Tool>) {
     handler: parts_modify,
   });
   let conn = json!({"type": "object", "properties": {
-    "pins": a(s(""), "Pins to connect, as '<designator>.<pin>' (e.g. 'U1.VCC', 'U1A.OUT' for a gate)"),
+    "pins": a(s(""), "Pins to connect, as '<designator>.<signal>' with the component signal name (e.g. 'U1.VCC', 'R1.2', 'D1.A')"),
     "net": s("Net name, e.g. 'GND' (created if needed). Default: the existing net of the pins, else a new net with automatic name"),
     "style": e(&["label", "wire"], "'label' (default): a short wire with a net label at each pin (pins with the same label are connected, also across sheets); 'wire': wires from pin to pin (pins on the same sheet)"),
     "points": a(pt(""), "'wire' with 2 pins only: corner points of the wire"),
@@ -177,40 +179,46 @@ fn attributes(lib_cmp: Option<&S>, values: &J) -> R<Vec<J>> {
   )
 }
 
-/// Find the part (MPN) of a device.
-fn device_part(dev: &S, mpn: Option<&str>) -> R<Option<J>> {
+/// The part (MPN) to order for a device: one of its library parts, or a
+/// custom part if the MPN is not one of them. Returns the part and whether
+/// it is a custom one.
+fn device_part(dev: &S, args: &J) -> R<(Option<J>, bool)> {
+  let mpn = opt_str(args, "mpn")?;
+  let manufacturer = opt_str(args, "manufacturer")?;
   let parts: Vec<&S> = dev.all("part").collect();
-  let part = match mpn {
-    Some(m) => Some(
-      *parts
-        .iter()
-        .find(|p| p.first().is_some_and(|x| util::eq_ci(x, m)))
-        .ok_or_else(|| {
-          let all: Vec<&str> = parts.iter().filter_map(|p| p.first()).collect();
-          ToolError(format!(
-            "The device has no part '{m}'. Parts: {}",
-            all.join(", ")
-          ))
-        })?,
-    ),
-    None if parts.len() == 1 => Some(parts[0]),
-    None => None,
-  };
-  Ok(part.map(|p| json!({"mpn": p.first(), "manufacturer": p.val("manufacturer").unwrap_or("")})))
+  let lib_part = |p: &S| json!({"mpn": p.first(), "manufacturer": p.val("manufacturer").unwrap_or("")});
+  Ok(match mpn {
+    Some(m) => match parts
+      .iter()
+      .find(|p| p.first().is_some_and(|x| util::eq_ci(x, m)))
+    {
+      Some(p) => (Some(lib_part(p)), false),
+      None => (
+        Some(json!({"mpn": m, "manufacturer": manufacturer.unwrap_or("")})),
+        true,
+      ),
+    },
+    None if parts.len() == 1 => (Some(lib_part(parts[0])), false),
+    None => (None, false),
+  })
 }
 
-/// Compact symbol info for results: name -> {pin: [x, y]}.
+/// Note for a custom part.
+fn custom_part_note(des: &str, args: &J) -> String {
+  format!(
+    "{des}: '{}' is not a part of the library device, added as custom part \
+     (make sure it matches the footprint)",
+    opt_str(args, "mpn").ok().flatten().unwrap_or("")
+  )
+}
+
+/// Compact symbol info for results: position and pins.
 fn symbol_pins(sym: &J) -> J {
-  let pins: Map<String, J> = sym["pins"]
+  let pins: Vec<J> = sym["pins"]
     .as_array()
     .into_iter()
     .flatten()
-    .map(|p| {
-      (
-        p["name"].as_str().unwrap_or("").to_string(),
-        json!(util::pt(&p["position"])),
-      )
-    })
+    .map(model::pin_json)
     .collect();
   json!({"position": util::pt(&sym["position"]), "pins": pins})
 }
@@ -220,6 +228,7 @@ fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
   let prj = model::project(ctx, args)?;
   let sheet = prj.sheet(args)?;
   let mut results = Vec::new();
+  let mut notes = Vec::new();
   for p in util::arr(args, "parts")? {
     let (cmp_uuid, cmp_name) =
       lib_find(ctx, "component", req_str(p, "component")?)?;
@@ -269,6 +278,7 @@ fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
       "gate": gates[0].uuid(), "position": [nm(pos[0]), nm(pos[1])],
       "rotation": udeg(rot), "mirror": mirror,
     });
+    let mut custom_part = false;
     if let Some(d) = opt_str(p, "device")? {
       let (dev_uuid, _) = lib_find(ctx, "device", d)?;
       let dev = lib_get(ctx, "device", &dev_uuid)?;
@@ -276,9 +286,13 @@ fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
         bail!("Device '{d}' is not a device of component '{cmp_name}' (see library_get of the component).");
       }
       params["device"] = json!(dev_uuid);
-      if let Some(part) = device_part(&dev, opt_str(p, "mpn")?)? {
+      let (part, custom) = device_part(&dev, p)?;
+      if let Some(part) = part {
         params["part"] = part;
       }
+      custom_part = custom;
+    } else if opt_str(p, "mpn")?.is_some() {
+      bail!("'mpn' needs a 'device' (the footprint to order the part for).");
     }
     for key in ["designator", "value"] {
       if let Some(v) = opt_str(p, key)? {
@@ -294,7 +308,7 @@ fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
       first["name"].as_str().unwrap_or("").to_string(),
       symbol_pins(&first),
     );
-    for g in &gates[1..] {
+    for g in gates.iter().skip(1) {
       let gp = gate_pos(g);
       let r = ctx.rpc(
         "SymbolInstance/add_gate",
@@ -313,9 +327,16 @@ fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
       .unwrap_or("")
       .trim_end_matches(gates[0].val("suffix").unwrap_or(""))
       .to_string();
+    if custom_part {
+      notes.push(custom_part_note(&designator, p));
+    }
     results.push(json!({"designator": designator, "value": first["value"], "symbols": symbols}));
   }
-  Ok(Out::Json(json!({"added": results})))
+  let mut result = json!({"added": results});
+  if !notes.is_empty() {
+    result["notes"] = json!(notes);
+  }
+  Ok(Out::Json(result))
 }
 
 /// The `parts_modify` tool.
@@ -363,17 +384,29 @@ fn parts_modify(ctx: &Ctx, args: &J) -> R<Out> {
           bail!("Device '{d}' does not belong to the component of {des}.");
         }
         set["device"] = json!(dev_uuid);
-        if let Some(part) = device_part(&dev, opt_str(p, "mpn")?)? {
+        let (part, custom) = device_part(&dev, p)?;
+        if let Some(part) = part {
           set["part"] = part;
+        }
+        if custom {
+          done.push(json!(custom_part_note(des, p)));
         }
         changed = true;
       }
       _ => {
-        if let (Some(mpn), Some(dev_uuid)) = (opt_str(p, "mpn")?, &comp.device)
-        {
+        if opt_str(p, "mpn")?.is_some() {
+          let Some(dev_uuid) = &comp.device else {
+            bail!(
+              "{des} has no device yet, pass 'device' together with 'mpn'."
+            );
+          };
           let dev = model::prj_lib_get(ctx, &prj.obj, "device", dev_uuid)?;
           set["device"] = json!(dev_uuid);
-          set["part"] = device_part(&dev, Some(mpn))?.unwrap_or(J::Null);
+          let (part, custom) = device_part(&dev, p)?;
+          set["part"] = part.unwrap_or(J::Null);
+          if custom {
+            done.push(json!(custom_part_note(des, p)));
+          }
           changed = true;
         }
       }

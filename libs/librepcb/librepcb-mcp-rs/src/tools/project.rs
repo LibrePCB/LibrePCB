@@ -119,8 +119,8 @@ pub fn register(tools: &mut Vec<Tool>) {
   tools.push(Tool {
     name: "netlist_get",
     description:
-      "Get the nets of a project with their connected pins ('<symbol>.<pin>', \
-      e.g. 'U1A.OUT'), and the pins which are not connected to any net.",
+      "Get the nets of a project with their connected pins ('<designator>.<signal>', \
+      e.g. 'U1.OUT'), and the pins which are not connected to any net.",
     schema: obj(
       vec![
         ("project", project_sel()),
@@ -290,7 +290,13 @@ fn close(ctx: &Ctx, args: &J) -> R<Out> {
     bail!("The project has unsaved changes. Pass 'save': true to save them, or 'discard': true to lose them (ask the user).");
   }
   ctx.rpc("ProjectEditor/close", json!({"obj": prj.obj}))?;
-  Ok(Out::Json(json!({"closed": true})))
+  Ok(Out::Json(json!({
+    "closed": true,
+    "note": format!(
+      "The project files remain on disk ({}); project_open opens it again.",
+      prj.details["path"].as_str().unwrap_or("?")
+    ),
+  })))
 }
 
 /// The `project_set` tool.
@@ -490,10 +496,9 @@ fn parts_list(ctx: &Ctx, args: &J) -> R<Out> {
               .into_iter()
               .flatten()
               .map(|p| {
-                json!({
-                  "name": p["name"], "position": util::pt(&p["position"]),
-                  "net": p["net"].as_str().and_then(|n| circuit.net_name(n)),
-                })
+                let mut j = model::pin_json(p);
+                j["net"] = json!(p["net"].as_str().and_then(|n| circuit.net_name(n)));
+                j
               })
               .collect();
             json!({
@@ -514,7 +519,7 @@ fn parts_list(ctx: &Ctx, args: &J) -> R<Out> {
               .filter(|p| p["device"] == c.uuid.as_str())
               .map(|p| {
                 json!({
-                  "name": p["name"], "position": util::pt(&p["position"]),
+                  "name": p["name"], "signal": p["signal_name"], "position": util::pt(&p["position"]),
                   "net": p["net"].as_str().and_then(|n| circuit.net_name(n)),
                   "layers": p["geometries"].as_array().into_iter().flatten().map(|g| g["layer"].clone()).collect::<Vec<_>>(),
                 })
@@ -565,18 +570,20 @@ fn netlist(ctx: &Ctx, args: &J) -> R<Out> {
   let mut unconnected = Vec::new();
   for (_, sym) in all_symbols(ctx, &prj)? {
     for pin in sym["pins"].as_array().into_iter().flatten() {
-      let r = format!(
-        "{}.{}",
-        sym["name"].as_str().unwrap_or(""),
-        pin["name"].as_str().unwrap_or("")
-      );
+      let r = model::pin_ref(&circuit, &sym, pin);
       match pin["net"].as_str().and_then(|n| circuit.net_name(n)) {
         Some(net) => {
           if let Some(list) = nets.get_mut(net) {
-            list.push(r);
+            if !list.contains(&r) {
+              list.push(r);
+            }
           }
         }
-        None => unconnected.push(r),
+        None => {
+          if !unconnected.contains(&r) {
+            unconnected.push(r)
+          }
+        }
       }
     }
   }

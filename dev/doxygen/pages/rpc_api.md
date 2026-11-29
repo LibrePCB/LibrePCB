@@ -260,8 +260,9 @@ A pin of a symbol in a schematic.
 | Name | Type | Description |
 |------|------|-------------|
 | `uuid` | `uuid` | The UUID of the library symbol pin. |
-| `name` | `string` | The pin name, e.g. "VCC". |
-| `signal` | `uuid?` | The UUID of the component signal which the pin is mapped to (nil if the pin is not mapped to any signal). |
+| `name` | `string` | The name of the library symbol pin, e.g. "1" (only informative, symbol pins of generic symbols are often just numbered). |
+| `signal` | `uuid` | The UUID of the component signal which the pin is mapped to. |
+| `signal_name` | `string` | The name of the component signal which the pin is mapped to, e.g. "VCC" (unique within the component). |
 | `net` | `uuid?` | The UUID of the connected net, or nil if unconnected. |
 | `wired` | `bool` | Whether any wire is attached to the pin. |
 | `position` | `Point` | The position of the pin's connection point in schematic coordinates. |
@@ -329,7 +330,8 @@ A pad on a board (of a device or of a net segment).
 | `uuid` | `uuid` | The UUID of the pad (the footprint pad UUID for device pads). |
 | `device` | `uuid?` | The UUID of the device (i.e. of its component instance), or nil for pads of net segments. |
 | `package_pad` | `uuid?` | The UUID of the package pad which the pad belongs to (nil if not connected to a package pad). |
-| `name` | `string` | The pad name, e.g. "1". |
+| `name` | `string` | The name of the package pad, e.g. "1" (empty if not connected to a package pad). |
+| `signal_name` | `string?` | The name of the component signal which the pad is connected to, or nil if not connected to any signal. |
 | `net` | `uuid?` | The UUID of the connected net, or nil if unconnected. |
 | `position` | `Point` | The pad position in board coordinates. |
 | `rotation` | `Angle` | The pad rotation in board coordinates. |

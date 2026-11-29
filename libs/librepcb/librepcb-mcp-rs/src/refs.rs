@@ -7,7 +7,7 @@
 //!   in schematics).
 //! - `$part:<designator>`: component instance UUID (= board device UUID).
 //! - `$symbol:<name>`: symbol instance UUID (e.g. `$symbol:U1A`).
-//! - `$pin:<symbol>.<pin>`: library pin UUID of a symbol pin.
+//! - `$pin:<designator>.<signal>`: library pin UUID of a symbol pin.
 //! - `$pad:<designator>.<pad>` (boards): footprint pad UUID.
 //! - `$pad:<name>` (package editor): package pad UUID.
 //! - `$signal:<name>` (component editor): component signal UUID.
@@ -53,8 +53,8 @@ pub struct Refs<'a> {
   scope: Scope,
   /// Named new UUIDs.
   new: BTreeMap<String, String>,
-  /// Nets created on the fly.
-  created_nets: Vec<String>,
+  /// Nets created on the fly (name, UUID).
+  created_nets: Vec<(String, String)>,
   /// Lazily loaded circuit.
   circuit: Option<Circuit>,
   /// Lazily loaded symbols of the schematic.
@@ -177,7 +177,7 @@ impl<'a> Refs<'a> {
     };
     let r = self.ctx.rpc("Net/add", json!({"obj": prj, "name": name}))?;
     let uuid = r["uuid"].as_str().unwrap_or("").to_string();
-    self.created_nets.push(name.to_string());
+    self.created_nets.push((name.to_string(), uuid.clone()));
     self.circuit = None; // reload on next use
     Ok(uuid)
   }
@@ -239,7 +239,21 @@ impl<'a> Refs<'a> {
       result.insert("new_uuids".into(), json!(self.new));
     }
     if !self.created_nets.is_empty() {
-      result.insert("created_nets".into(), json!(self.created_nets));
+      let names: Vec<&str> =
+        self.created_nets.iter().map(|(n, _)| n.as_str()).collect();
+      result.insert("created_nets".into(), json!(names));
+    }
+  }
+
+  /// Remove the nets created on the fly again (after a failed edit).
+  pub fn rollback(&mut self) {
+    let Scope::Schematic { prj, .. } = &self.scope else {
+      return;
+    };
+    for (_, uuid) in self.created_nets.drain(..) {
+      let _ = self
+        .ctx
+        .rpc("Net/remove", json!({"obj": prj, "uuid": uuid}));
     }
   }
 }

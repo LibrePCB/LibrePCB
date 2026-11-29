@@ -68,7 +68,14 @@ structs:
           connected to a package pad).
       - name: name
         type: string
-        description: The pad name, e.g. "1".
+        description: >-
+          The name of the package pad, e.g. "1" (empty if not connected to a
+          package pad).
+      - name: signal_name
+        type: string?
+        description: >-
+          The name of the component signal which the pad is connected to, or
+          nil if not connected to any signal.
       - name: net
         type: uuid?
         description: The UUID of the connected net, or nil if unconnected.

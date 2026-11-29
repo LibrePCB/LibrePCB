@@ -81,7 +81,7 @@ pub fn register_last(tools: &mut Vec<Tool>) {
       polygons, holes, cutouts, device name/value texts (with 'device'), custom wires, \
       and any symbol/package/component item. Placeholders avoid UUID handling: '$new' \
       or '$new:<name>' (new UUID), '$net:GND', '$part:U1', '$symbol:U1A', \
-      '$pin:U1A.VCC', '$pad:U1.3' (board) or '$pad:3' (package), '$signal:VCC', \
+      '$pin:U1.VCC', '$pad:U1.3' (board) or '$pad:3' (package), '$signal:VCC', \
       '$footprint:default', '$variant:default'. See help('sexpr') for templates of all \
       item types. For library elements, 'set' changes properties/metadata (and for \
       devices the pinout and parts), and the library element check runs afterwards.",
@@ -128,11 +128,9 @@ pub fn register_last(tools: &mut Vec<Tool>) {
     description: "Run the electrical rule check of a project ('erc'), the design rule \
       check of a board ('drc', rebuilds planes first; 'quick' for only the most important \
       checks) or the check of a library element editor ('library'). Returns the \
-      messages with severity, location (center and size in mm) and an 'id'. Approved \
-      messages are hidden unless 'include_approved'. 'approve'/'unapprove' take message \
-      ids, but NOTE: approving does not take effect yet in the current LibrePCB version \
-      (the result reports the real state) - explain intended messages to the user \
-      instead of retrying.",
+      messages with severity and location (center and size in mm). Approved \
+      messages are hidden unless 'include_approved'. Messages can not be approved \
+      through this tool: fix them, or explain intended ones to the user.",
     schema: obj(
       vec![
         ("check", e(&["erc", "drc", "library"], "Which check")),
@@ -143,8 +141,6 @@ pub fn register_last(tools: &mut Vec<Tool>) {
         ("quick", b("DRC only: run only the most important checks (faster), default false")),
         ("include_approved", b("Include approved messages, default false")),
         ("details", b("Include the detailed description of each message, default false")),
-        ("approve", a(json!({}), "Ids of messages to approve")),
-        ("unapprove", a(json!({}), "Ids of messages to unapprove")),
       ],
       &["check"],
     ),
@@ -340,6 +336,20 @@ fn get_content(ctx: &Ctx, args: &J) -> R<Out> {
     _ => bail!("Invalid 'what'."),
   };
   let items = filter(&root, args)?;
+  if items.is_empty() {
+    let mut available: Vec<&str> = root
+      .children()
+      .iter()
+      .filter(|c| matches!(c, S::L(..)))
+      .map(S::name)
+      .collect();
+    available.sort();
+    available.dedup();
+    return Ok(Out::Text(format!(
+      "No items of the requested types exist. Item types present: {}.",
+      available.join(", ")
+    )));
+  }
   let mut text = items.iter().map(S::to_text).collect::<Vec<_>>().join("\n");
   let max = args["max_chars"].as_u64().unwrap_or(30000) as usize;
   if text.len() > max {
@@ -475,34 +485,32 @@ fn edit(ctx: &Ctx, args: &J) -> R<Out> {
       bail!("Devices have no items, use 'set' (pinout, parts) instead.");
     }
     let mut refs = Refs::new(ctx, scope);
-    refs.substitute(&mut add)?;
-    refs.substitute(&mut update)?;
-    refs.substitute(&mut remove)?;
-    let mut params: Vec<(Mp, Mp)> = vec![
-      ("obj".into(), to_mp(&obj_handle)),
-      ("add".into(), Mp::Array(add.iter().map(S::to_mp).collect())),
-      (
-        "update".into(),
-        Mp::Array(update.iter().map(S::to_mp).collect()),
-      ),
-      (
-        "remove".into(),
-        Mp::Array(remove.iter().map(S::to_mp).collect()),
-      ),
-    ];
-    for (k, v) in &extra {
-      params.push((k.as_str().into(), to_mp(v)));
-    }
-    let r = ctx.rpc_mp(method, Mp::Map(params));
-    if let Err(e) = r {
-      // Report created nets even on failure, they are not rolled back.
-      let mut m = Map::new();
-      refs.report(&mut m);
-      m.remove("new_uuids");
-      if m.is_empty() {
-        return Err(e);
+    let r = (|| -> R<()> {
+      refs.substitute(&mut add)?;
+      refs.substitute(&mut update)?;
+      refs.substitute(&mut remove)?;
+      let mut params: Vec<(Mp, Mp)> = vec![
+        ("obj".into(), to_mp(&obj_handle)),
+        ("add".into(), Mp::Array(add.iter().map(S::to_mp).collect())),
+        (
+          "update".into(),
+          Mp::Array(update.iter().map(S::to_mp).collect()),
+        ),
+        (
+          "remove".into(),
+          Mp::Array(remove.iter().map(S::to_mp).collect()),
+        ),
+      ];
+      for (k, v) in &extra {
+        params.push((k.as_str().into(), to_mp(v)));
       }
-      bail!("{} (Note: {})", e.0, J::Object(m));
+      ctx.rpc_mp(method, Mp::Map(params))?;
+      Ok(())
+    })();
+    if let Err(e) = r {
+      // Nothing was changed, so remove the nets created for it.
+      refs.rollback();
+      return Err(e);
     }
     result.insert("ok".into(), json!(true));
     result.insert(
@@ -535,6 +543,18 @@ pub fn check_summary(ctx: &Ctx, handle: &J) -> R<J> {
       ))
     })
     .collect();
+  let mut msgs = msgs;
+  if msgs
+    .iter()
+    .any(|m| m.as_str().is_some_and(|m| m.contains("No categories set")))
+  {
+    msgs.push(json!(
+      "hint: set categories with the 'categories' argument of the *_create tools, \
+       or with edit target 'library_element' ('type', 'element') and set \
+       {\"categories\": [...]} plus library_element_save; find categories with \
+       library_search type 'component_category' / 'package_category'"
+    ));
+  }
   Ok(if msgs.is_empty() {
     json!("no issues")
   } else {
@@ -619,16 +639,6 @@ fn location(locations: &J) -> J {
 fn run_checks(ctx: &Ctx, args: &J) -> R<Out> {
   let check = req_str(args, "check")?;
   let handle = target_handle(ctx, args, check)?;
-  let approve = util::arr(args, "approve")?;
-  let unapprove = util::arr(args, "unapprove")?;
-  for (ids, approved) in [(approve, true), (unapprove, false)] {
-    if !ids.is_empty() {
-      ctx.rpc(
-        "RuleCheck/set",
-        json!({"obj": handle, "messages": ids, "approved": approved}),
-      )?;
-    }
-  }
   let mut params = json!({"obj": handle});
   if check == "drc" && opt_bool(args, "quick")?.unwrap_or(false) {
     params["quick"] = json!(true);
@@ -650,8 +660,7 @@ fn run_checks(ctx: &Ctx, args: &J) -> R<Out> {
     let sev = m["severity"].as_str().unwrap_or("?").to_string();
     *counts.entry(sev.clone()).or_insert(json!(0)) =
       json!(counts.get(&sev).and_then(J::as_u64).unwrap_or(0) + 1);
-    let mut msg =
-      json!({"id": m["obj"], "severity": sev, "message": m["message"]});
+    let mut msg = json!({"severity": sev, "message": m["message"]});
     let loc = location(&m["locations"]);
     if !loc.is_null() {
       msg["location"] = loc;
@@ -664,20 +673,7 @@ fn run_checks(ctx: &Ctx, args: &J) -> R<Out> {
     }
     messages.push(msg);
   }
-  let mut result = json!({"counts": counts, "approved_hidden": if include_approved { 0 } else { approved_count }, "messages": messages});
-  if !approve.is_empty() || !unapprove.is_empty() {
-    let state_ok = all.iter().all(|m| {
-      let id = &m["obj"];
-      !(approve.contains(id) && m["approved"] != json!(true))
-        && !(unapprove.contains(id) && m["approved"] == json!(true))
-    });
-    result["approval_note"] = json!(if state_ok {
-      "The approvals were applied."
-    } else {
-      "Approving/unapproving did not take effect (not supported yet by this LibrePCB \
-       version). Explain the remaining messages to the user instead."
-    });
-  }
+  let result = json!({"counts": counts, "approved_hidden": if include_approved { 0 } else { approved_count }, "messages": messages});
   Ok(Out::Json(result))
 }
 
