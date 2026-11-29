@@ -261,3 +261,6 @@ R1: (a) - minimal refactor.
 R2: Agree - the whole tree.
 R3: Combined edit() is fine.
 Go ahead.
+
+claude --resume 7c92d3ca-a9f3-4e78-bd9c-c83d25e58991
+"LibrePCB RPC API for MCP"
