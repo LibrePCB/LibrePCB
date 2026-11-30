@@ -654,7 +654,7 @@ fn net_rename(ctx: &Ctx, args: &J) -> R<Out> {
   }
   if !super::lint::net_shown(ctx, &prj, &net.uuid)? {
     bail!(
-      "Net '{name}' has no net label or supply symbol, so a manual name would not        be visible in the schematic. Add a net label first (schematic_connect with        'net': '{new_name}' and style 'label' at one of its pins renames it too)."
+      "Net '{name}' has no net label or supply symbol, so a manual name would not be visible in the schematic. Add a net label first (schematic_connect with 'net': '{new_name}' and style 'label' at one of its pins renames it too)."
     );
   }
   let r = ctx.rpc(

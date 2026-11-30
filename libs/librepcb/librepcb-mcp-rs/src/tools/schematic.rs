@@ -61,7 +61,8 @@ pub fn register(tools: &mut Vec<Tool>) {
     name: "parts_modify",
     description: "Modify parts: designator, value, attributes, device/part number, move, \
       rotate or mirror a symbol, or remove parts. Wires attached to moved pins stay \
-      attached (net label stubs created by schematic_connect move along); re-check long \
+      attached (net label stubs and supply symbols created by schematic_connect move \
+      along); re-check long \
       wires with render.",
     schema: obj(vec![("project", project_sel()), ("parts", a(modify, "The modifications"))], &["parts"]),
     read_only: false,
@@ -547,6 +548,66 @@ fn move_symbol(ctx: &Ctx, prj: &model::Project, comp: &str, p: &J) -> R<J> {
       add.push(stub(net, circuit.net_name(net).unwrap_or(""), &after, pin));
       remove.push(S::A(seg.uuid().to_string()));
     }
+    // Move supply symbols directly attached to a pin along (one wire).
+    let supply_cmps: Vec<(String, bool)> = ["Supply GND", "Supply VCC"]
+      .iter()
+      .filter_map(|c| {
+        lib_find(ctx, "component", c)
+          .ok()
+          .map(|x| (x.0, *c == "Supply GND"))
+      })
+      .collect();
+    let symbols = model::symbols(ctx, &sheet["obj"])?;
+    let mut supplies_moved = 0;
+    for seg in root.all("netsegment") {
+      let lines: Vec<&S> = seg.all("line").collect();
+      if lines.len() != 1 || seg.all("label").count() != 0 {
+        continue;
+      }
+      let ends: Vec<&S> = [lines[0].child("from"), lines[0].child("to")]
+        .into_iter()
+        .flatten()
+        .collect();
+      let Some(own) = ends.iter().find(|e| e.val("symbol") == Some(sym_uuid))
+      else {
+        continue;
+      };
+      let Some(other) = ends
+        .iter()
+        .filter_map(|e| e.val("symbol"))
+        .find(|s| *s != sym_uuid)
+      else {
+        continue;
+      };
+      let Some(gnd) = symbols
+        .iter()
+        .find(|x| x["uuid"] == other)
+        .and_then(|x| {
+          circuit.comp_by_uuid(x["component"].as_str().unwrap_or(""))
+        })
+        .and_then(|c| supply_cmps.iter().find(|s| s.0 == c.lib_component))
+        .map(|s| s.1)
+      else {
+        continue;
+      };
+      let Some(pin) = after["pins"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|x| Some(x["uuid"].as_str().unwrap_or("")) == own.val("pin"))
+      else {
+        continue;
+      };
+      let (origin, rotation) = supply_placement(pin, gnd);
+      ctx.rpc(
+        "SymbolInstance/set",
+        json!({
+          "obj": sheet["obj"], "uuid": other,
+          "position": [nm(origin[0]), nm(origin[1])], "rotation": udeg(rotation),
+        }),
+      )?;
+      supplies_moved += 1;
+    }
     if !add.is_empty() {
       let add: Vec<S> =
         add.iter().map(|t| sexpr::parse_one(t)).collect::<R<_>>()?;
@@ -565,6 +626,9 @@ fn move_symbol(ctx: &Ctx, prj: &model::Project, comp: &str, p: &J) -> R<J> {
     }
     return Ok({
       let mut r = json!({"moved": after["name"], "symbol": symbol_pins(&after), "stubs_moved": add.len()});
+      if supplies_moved > 0 {
+        r["supply_symbols_moved"] = json!(supplies_moved);
+      }
       if let Some(n) = snapped {
         r["snapped"] = json!(n);
       }
@@ -628,30 +692,7 @@ fn supply(
     .next()
     .ok_or_else(|| ToolError(format!("'{component}' has no gate.")))?;
   let gnd = component == "Supply GND";
-  let d = out_dir(pin);
-  let p = util::pt(&pin["position"]);
-  // The connection point of the supply symbol.
-  let sp = [
-    util::round(p[0] + 2.54 * d[0]),
-    util::round(p[1] + 2.54 * d[1]),
-  ];
-  // Direction of the supply symbol graphics.
-  let graphics = if d[1] != 0.0 {
-    d
-  } else if gnd {
-    [0.0, -1.0]
-  } else {
-    [0.0, 1.0]
-  };
-  // The supply pin is 2.54 mm from the symbol origin, opposite of the
-  // graphics (GND graphics point down, VCC graphics up by default).
-  let origin = [
-    util::round(sp[0] + 2.54 * graphics[0]),
-    util::round(sp[1] + 2.54 * graphics[1]),
-  ];
-  let angle = graphics[1].atan2(graphics[0]).to_degrees();
-  let default_dir = if gnd { -90.0 } else { 90.0 };
-  let rotation = (angle - default_dir).rem_euclid(360.0).round();
+  let (origin, rotation) = supply_placement(pin, gnd);
   let mut params = json!({
     "obj": sheet, "component": cmp_uuid, "representation": variant.uuid(),
     "gate": gate.uuid(), "position": [nm(origin[0]), nm(origin[1])],
@@ -675,6 +716,34 @@ fn supply(
     added["uuid"].as_str().unwrap_or(""),
     supply_pin["uuid"].as_str().unwrap_or("")
   ))
+}
+
+/// Position and rotation of a supply symbol at a pin (see `supply()`).
+fn supply_placement(pin: &J, gnd: bool) -> ([f64; 2], f64) {
+  let d = out_dir(pin);
+  let p = util::pt(&pin["position"]);
+  // The connection point of the supply symbol.
+  let sp = [
+    util::round(p[0] + 2.54 * d[0]),
+    util::round(p[1] + 2.54 * d[1]),
+  ];
+  // Direction of the supply symbol graphics.
+  let graphics = if d[1] != 0.0 {
+    d
+  } else if gnd {
+    [0.0, -1.0]
+  } else {
+    [0.0, 1.0]
+  };
+  // The supply pin is 2.54 mm from the symbol origin, opposite of the
+  // graphics (GND graphics point down, VCC graphics up by default).
+  let origin = [
+    util::round(sp[0] + 2.54 * graphics[0]),
+    util::round(sp[1] + 2.54 * graphics[1]),
+  ];
+  let angle = graphics[1].atan2(graphics[0]).to_degrees();
+  let default_dir = if gnd { -90.0 } else { 90.0 };
+  (origin, (angle - default_dir).rem_euclid(360.0).round())
 }
 
 /// The direction from a pin away from its part, as unit vector (the pin
@@ -1089,9 +1158,12 @@ fn connect_impl(ctx: &Ctx, prj: &model::Project, args: &J) -> R<Out> {
       r["merged_nets"] = json!(merged);
     }
     report.push(r);
-  }
-  if !add.is_empty() {
-    sheet_edit(ctx, &sheet_obj, &add, &[])?;
+    // Apply each connection separately, so the next ones see its result
+    // (e.g. a wire and a supply symbol at the same pin).
+    if !add.is_empty() {
+      sheet_edit(ctx, &sheet_obj, &add, &[])?;
+      add.clear();
+    }
   }
   let mut result =
     json!({"result": report, "erc": erc_summary(ctx, &prj.obj)?});

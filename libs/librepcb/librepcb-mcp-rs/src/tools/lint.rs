@@ -14,31 +14,41 @@ use crate::model::{self, content, Circuit, Project};
 use crate::sexpr::S;
 use crate::util::{self, R};
 
-/// The nets which are connected to a symbol forcing the net name (supply
-/// symbols like GND or VCC).
-fn supply_nets(ctx: &Ctx, prj: &Project) -> R<HashSet<String>> {
-  let root =
-    content(&ctx.rpc("ProjectEditor/get_circuit", json!({"obj": prj.obj}))?)?;
+/// The library components (UUIDs) of the project which force a net name
+/// (supply symbols like GND or VCC).
+fn forced_components(ctx: &Ctx, prj: &Project, root: &S) -> HashSet<String> {
   let mut forced: HashMap<String, bool> = HashMap::new();
-  let mut nets = HashSet::new();
   for c in root.all("component") {
     let lib = c.val("lib_component").unwrap_or("").to_string();
-    let is_forced = *forced.entry(lib.clone()).or_insert_with(|| {
+    forced.entry(lib.clone()).or_insert_with(|| {
       model::prj_lib_get(ctx, &prj.obj, "component", &lib).is_ok_and(|l| {
         l.all("signal")
           .any(|s| s.val("forced_net").is_some_and(|n| !n.is_empty()))
       })
     });
-    if is_forced {
-      nets.extend(
-        c.all("signal")
-          .filter_map(|s| s.val("net"))
-          .filter(|n| *n != "none")
-          .map(str::to_string),
-      );
-    }
   }
-  Ok(nets)
+  forced.into_iter().filter(|x| x.1).map(|x| x.0).collect()
+}
+
+/// The circuit of a project as S-expression.
+fn circuit_root(ctx: &Ctx, prj: &Project) -> R<S> {
+  content(&ctx.rpc("ProjectEditor/get_circuit", json!({"obj": prj.obj}))?)
+}
+
+/// The nets which are connected to a symbol forcing the net name (supply
+/// symbols like GND or VCC).
+fn supply_nets(ctx: &Ctx, prj: &Project) -> R<HashSet<String>> {
+  let root = circuit_root(ctx, prj)?;
+  let forced = forced_components(ctx, prj, &root);
+  Ok(
+    root
+      .all("component")
+      .filter(|c| forced.contains(c.val("lib_component").unwrap_or("")))
+      .flat_map(|c| c.all("signal").filter_map(|s| s.val("net")))
+      .filter(|n| *n != "none")
+      .map(str::to_string)
+      .collect(),
+  )
 }
 
 /// The nets whose name is visible in the schematics: with a net label or a
@@ -68,8 +78,9 @@ fn p(v: [f64; 2]) -> String {
   format!("[{}, {}]", util::round(v[0]), util::round(v[1]))
 }
 
-/// Warnings for the net labels of a sheet: vertical labels, labels of
-/// supply nets and labels overlapping symbols.
+/// Warnings for the net labels and supply symbols of a sheet: vertical
+/// labels, labels of supply nets, labels and supply symbols overlapping
+/// symbols.
 pub fn label_warnings(ctx: &Ctx, prj: &Project, sheet: &J) -> R<Vec<String>> {
   let circuit = Circuit::load(ctx, &prj.obj)?;
   let root = content(&ctx.rpc("SchematicEditor/get", json!({"obj": sheet}))?)?;
@@ -115,6 +126,31 @@ pub fn label_warnings(ctx: &Ctx, prj: &Project, sheet: &J) -> R<Vec<String>> {
       }
     }
   }
+  // Overlapping supply symbols (e.g. at neighbouring pins).
+  let croot = circuit_root(ctx, prj)?;
+  let forced = forced_components(ctx, prj, &croot);
+  let supply_symbols: Vec<String> = model::symbols(ctx, sheet)?
+    .iter()
+    .filter(|s| {
+      circuit
+        .comp_by_uuid(s["component"].as_str().unwrap_or(""))
+        .is_some_and(|c| forced.contains(&c.lib_component))
+    })
+    .filter_map(|s| s["uuid"].as_str().map(str::to_string))
+    .collect();
+  for sb in boxes.iter().filter(|b| supply_symbols.contains(&b.uuid)) {
+    for ob in boxes.iter().filter(|o| !o.frame && o.uuid != sb.uuid) {
+      let both = supply_symbols.contains(&ob.uuid);
+      if (!both || sb.uuid < ob.uuid) && schlayout::overlap(sb.bbox, ob.bbox) {
+        out.push(format!(
+          "Supply symbol {} overlaps {}: place the parts so it fits (accept \
+           only a slight, unavoidable overlap).",
+          sb.name, ob.name
+        ));
+      }
+    }
+  }
+  out.dedup();
   Ok(out)
 }
 
