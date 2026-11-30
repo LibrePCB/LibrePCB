@@ -70,9 +70,9 @@ DesktopIntegration::Status DesktopIntegration::getStatus() noexcept {
 }
 
 FilePath DesktopIntegration::getExecutable() noexcept {
-  static const QString appimage = qgetenv("APPIMAGE").trimmed();
-  if (!appimage.isEmpty()) {
-    return FilePath(appimage);
+  static const QString sAppimage = qgetenv("APPIMAGE").trimmed();
+  if (!sAppimage.isEmpty()) {
+    return FilePath(sAppimage);
   } else {
     return FilePath(qApp->applicationFilePath());
   }

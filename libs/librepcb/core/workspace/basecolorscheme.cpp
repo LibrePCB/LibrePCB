@@ -96,7 +96,7 @@ BaseColorScheme BaseColorScheme::create(
  ******************************************************************************/
 
 const BaseColorScheme& BaseColorScheme::schematicLibrePcbLight() noexcept {
-  static const BaseColorScheme instance = create(  //
+  static const BaseColorScheme sObj = create(  //
       "9121eabe-55b3-4a7c-bffe-20115b8ad314",  // UUID
       "LibrePCB Light",  // Name
       {
@@ -126,11 +126,11 @@ const BaseColorScheme& BaseColorScheme::schematicLibrePcbLight() noexcept {
           {"#ff404040", "#ffa0a0a4", &ColorRole::schematicPinNames()},
           {"#ff404040", "#ffa0a0a4", &ColorRole::schematicPinNumbers()},
       });
-  return instance;
+  return sObj;
 }
 
 const BaseColorScheme& BaseColorScheme::schematicLibrePcbDark() noexcept {
-  static const BaseColorScheme instance = create(  //
+  static const BaseColorScheme sObj = create(  //
       "e761ed45-b99d-4309-aa07-04bba9a80443",  // UUID
       "LibrePCB Dark",  // Name
       {
@@ -160,11 +160,11 @@ const BaseColorScheme& BaseColorScheme::schematicLibrePcbDark() noexcept {
           {"#ffe3e3e3", "#ffffffff", &ColorRole::schematicPinNames()},
           {"#ff9e0000", "#ffff0000", &ColorRole::schematicPinNumbers()},
       });
-  return instance;
+  return sObj;
 }
 
 const BaseColorScheme& BaseColorScheme::schematicSolarizedDark() noexcept {
-  static const BaseColorScheme instance = create(  //
+  static const BaseColorScheme sObj = create(  //
       "63bb162f-032d-4aeb-bef9-9546d8e15eaa",  // UUID
       "Solarized Dark",  // Name
       {
@@ -194,7 +194,7 @@ const BaseColorScheme& BaseColorScheme::schematicSolarizedDark() noexcept {
           {"#ffb58900", "#fffcff69", &ColorRole::schematicPinNames()},
           {"#ff93a1a1", "#fffdf6e3", &ColorRole::schematicPinNumbers()},
       });
-  return instance;
+  return sObj;
 }
 
 /*******************************************************************************
@@ -213,7 +213,7 @@ static QVector<BaseColorScheme::Colors> repeatedInnerCopperLayers(
 }
 
 const BaseColorScheme& BaseColorScheme::boardLibrePcbDark() noexcept {
-  static const BaseColorScheme instance = create(  //
+  static const BaseColorScheme sObj = create(  //
       "c605f278-5210-472e-a59f-1b73a15aee2d",  // UUID
       "LibrePCB Dark",  // Name
       QVector<Colors>{
@@ -275,7 +275,7 @@ const BaseColorScheme& BaseColorScheme::boardLibrePcbDark() noexcept {
           QVector<Colors>{
               {"#964578cc", "#c00a66fc", &ColorRole::boardCopperBot()},
           });
-  return instance;
+  return sObj;
 }
 
 /*******************************************************************************
@@ -288,33 +288,33 @@ const BaseColorScheme& BaseColorScheme::boardLibrePcbDark() noexcept {
 // - The secondary background color is used e.g. for overlay buttons.
 
 const BaseColorScheme& BaseColorScheme::view3dLibrePcbLight() noexcept {
-  static const BaseColorScheme instance = create(  //
+  static const BaseColorScheme sObj = create(  //
       "b3c5c2ed-45bc-47f5-b639-3713c6db826d",  // UUID
       "LibrePCB Light",  // Name
       {
           {"#ffe6f2ff", "#ff000000", &ColorRole::board3dBackground()},
       });
-  return instance;
+  return sObj;
 }
 
 const BaseColorScheme& BaseColorScheme::view3dLibrePcbDark() noexcept {
-  static const BaseColorScheme instance = create(  //
+  static const BaseColorScheme sObj = create(  //
       "a8fa456b-bb69-4b18-b708-4c727a7d6547",  // UUID
       "LibrePCB Dark",  // Name
       {
           {"#ff24242d", "#ffa8a8a8", &ColorRole::board3dBackground()},
       });
-  return instance;
+  return sObj;
 }
 
 const BaseColorScheme& BaseColorScheme::view3dSolarizedDark() noexcept {
-  static const BaseColorScheme instance = create(  //
+  static const BaseColorScheme sObj = create(  //
       "633f0db1-9353-4fa7-9a60-9a18aae3d869",  // UUID
       "Solarized Dark",  // Name
       {
           {"#ff002b36", "#ff839496", &ColorRole::board3dBackground()},
       });
-  return instance;
+  return sObj;
 }
 
 /*******************************************************************************

@@ -68,7 +68,7 @@ const UiTheme& UiTheme::light() noexcept {
     p.setColor(QPalette::Disabled, QPalette::Light, "#b0b0b0");
     return p;
   };
-  static const UiTheme theme = {
+  static const UiTheme sTheme = {
       "light",  // theme id
       QT_TR_NOOP("Light"),  // theme name
       createQPalette(),  // QPalette
@@ -106,7 +106,7 @@ const UiTheme& UiTheme::light() noexcept {
       "#ff3b3b",  // error
       "#000000",  // error-text
   };
-  return theme;
+  return sTheme;
 }
 
 const UiTheme& UiTheme::dark() noexcept {
@@ -135,7 +135,7 @@ const UiTheme& UiTheme::dark() noexcept {
     p.setColor(QPalette::Disabled, QPalette::Light, "#707070");
     return p;
   };
-  static const UiTheme theme = {
+  static const UiTheme sTheme = {
       "dark",  // theme id
       QT_TR_NOOP("Dark"),  // theme name
       createQPalette(),  // QPalette
@@ -173,7 +173,7 @@ const UiTheme& UiTheme::dark() noexcept {
       "#ff4343",  // error
       "#000000",  // error-text
   };
-  return theme;
+  return sTheme;
 }
 
 const UiTheme* UiTheme::find(const QString& id) noexcept {

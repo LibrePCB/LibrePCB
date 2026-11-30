@@ -227,14 +227,14 @@ bool DesktopServices::openUrlFallback(const QUrl& url) const noexcept {
   // Support specifying a custom URL handler application (such as `xdg-open`)
   // since QDesktopServices::openUrl() does not work in any case (observed
   // with Snap packages). See https://bugreports.qt.io/browse/QTBUG-83939.
-  static const QString envHandler =
+  static const QString sEnvHandler =
       QString(qgetenv("LIBREPCB_OPEN_URL_HANDLER")).trimmed();
 
   QString handlerName;
   bool success = false;
-  if (!envHandler.isEmpty()) {
-    handlerName = envHandler;
-    success = QProcess::startDetached(envHandler, {url.toString()});
+  if (!sEnvHandler.isEmpty()) {
+    handlerName = sEnvHandler;
+    success = QProcess::startDetached(sEnvHandler, {url.toString()});
   } else {
     handlerName = "QDesktopServices";
     success = QDesktopServices::openUrl(url);
