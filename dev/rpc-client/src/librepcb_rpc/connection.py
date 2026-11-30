@@ -8,6 +8,7 @@ cancellation. The public API:
 
     keypair = librepcb_rpc.generate_keypair()
     conn = librepcb_rpc.connect(name="my-client", keypair=keypair)
+    # (Connects to the instance found by librepcb_rpc.find_instance().)
     result = (conn.call("UndoStack/undo", project)
               .on_progress(cb).on_data(cb).on_success(cb)
               .on_error(cb).on_finished(cb).wait(timeout=10))
@@ -19,21 +20,18 @@ handle of non-static methods is just the first positional argument.
 """
 
 import logging
+import secrets
 import socket
 import threading
 
 import umsgpack
 
 from . import api
-from .errors import error_from_response
+from .errors import RpcError, error_from_response
+from .instance import find_instance
 from .streaming import EMPTY, merge
 
 logger = logging.getLogger(__name__)
-
-# The default RPC server port (the letters "LP" interpreted as a
-# hexadecimal number: 0x4C50 = 19536). Keep in sync with DEFAULT_PORT
-# in `rust-core/src/rpc_server.rs`.
-DEFAULT_PORT = 19536
 
 # Timeout for establishing the TCP connection. Not used for the
 # handshake — the confirmation of an unknown client key is interactive
@@ -48,6 +46,13 @@ _PROGRESS_KEYS = ("progress", "step", "steps", "message")
 class ProtocolVersionError(RuntimeError):
     """The server negotiated a protocol version which this client cannot
     speak (see the negotiation rules in the RPC server documentation)."""
+
+
+class ServerVerificationError(RuntimeError):
+    """The server could not prove its identity (i.e. it is not the
+    LibrePCB instance described by the instance file). Any error response
+    received before the identity was verified is attached as __cause__,
+    but must not be trusted."""
 
 
 class Connection:
@@ -410,10 +415,10 @@ class RpcRequest:
             callback(payload["result"])
 
 
-def connect(name, keypair, *, port=DEFAULT_PORT, timeout=None):
+def connect(name, keypair, *, instance=None, timeout=None):
     """Connect to the RPC server of a running LibrePCB instance and
-    authenticate (initialize handshake + Ed25519 proof, see the RPC
-    server documentation).
+    authenticate (initialize handshake, instance proofs + Ed25519
+    signature, see the RPC server documentation).
 
     Args:
         name: The client name, shown in the connection request
@@ -421,17 +426,24 @@ def connect(name, keypair, *, port=DEFAULT_PORT, timeout=None):
         keypair: The client identity (see auth.generate_keypair()).
             Where the key is persisted is up to the caller — this
             library does not touch the filesystem.
-        port: Defaults to the server's default port.
+        instance: The instance to connect to (see instance.py). Defaults
+            to instance.find_instance(), i.e. the instance selected by
+            the LIBREPCB_INSTANCE environment variable, or the most
+            recently started one.
         timeout: Timeout (seconds) for each handshake response. The
             interactive confirmation of an unknown key takes
             arbitrarily long, so the default is to wait forever.
 
-    Returns the authenticated Connection. Raises the generated error
-    classes on authentication failures (e.g. RpcAccessDenied),
-    ProtocolVersionError when the negotiated protocol version is not
-    supported by this client, and OSError when no server listens.
+    Returns the authenticated Connection. Raises LookupError if no
+    instance was found, ServerVerificationError if the server could not
+    prove its identity, the generated error classes on authentication
+    failures (e.g. RpcAccessDenied), ProtocolVersionError when the
+    negotiated protocol version is not supported by this client, and
+    OSError when no server listens.
     """
-    sock = socket.create_connection(("127.0.0.1", port),
+    if instance is None:
+        instance = find_instance()
+    sock = socket.create_connection(("127.0.0.1", instance.port),
                                     timeout=CONNECT_TIMEOUT)
     sock.settimeout(None)
     conn = Connection(sock)
@@ -445,11 +457,37 @@ def connect(name, keypair, *, port=DEFAULT_PORT, timeout=None):
         nonce = result.get("nonce")
         if not isinstance(nonce, str) or not nonce:
             raise RuntimeError(f"invalid initialize response: {result!r}")
-        result = conn.call(
-            "authenticate", name=name, pubkey=keypair.pubkey_hex,
-            proof=keypair.sign(nonce.encode()).hex()).wait(timeout)
-        if result.get("server") != "librepcb":
-            raise RuntimeError(f"unexpected server {result.get('server')!r}")
+
+        # The server proves its identity as soon as it has verified our
+        # proof (in advance by a notification if the user has to confirm
+        # the connection), so nothing received before must be trusted.
+        client_nonce = secrets.token_hex(32)
+        verified = threading.Event()
+
+        def verify(data):
+            if isinstance(data, dict) and instance.verify_server_proof(
+                    client_nonce, data.get("proof")):
+                verified.set()
+
+        try:
+            result = conn.call(
+                "authenticate", name=name, nonce=client_nonce,
+                proof=instance.client_proof(nonce),
+                pubkey=keypair.pubkey_hex,
+                signature=keypair.sign(nonce.encode()).hex(),
+            ).on_data(verify).wait(timeout)
+        except RpcError as e:
+            if not verified.is_set():
+                raise ServerVerificationError(
+                    "the server could not prove its identity") from e
+            raise
+        verify(result)
+        if not verified.is_set():
+            raise ServerVerificationError(
+                "the server could not prove its identity")
+        if result.get("session") != instance.session:
+            raise ServerVerificationError(
+                f"unexpected session {result.get('session')!r}")
         conn.server_version = result.get("version")
         conn.session = result.get("session")
     except BaseException:

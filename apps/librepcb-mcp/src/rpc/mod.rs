@@ -2,7 +2,8 @@
 //!
 //! Implements the transport protocol documented in
 //! `dev/doxygen/pages/rpc_server.md`: MessagePack over TCP, the
-//! `initialize`/`authenticate` handshake (Ed25519 proof), pipelined
+//! `initialize`/`authenticate` handshake (instance proofs + Ed25519
+//! signature, see [instance] for the discovery), pipelined
 //! requests, notifications with the rolling result merge, and cancellation.
 //! The available methods are documented in `dev/doxygen/pages/rpc_api.md`.
 //!
@@ -11,6 +12,7 @@
 //! used from several threads at once.
 
 pub mod codec;
+pub mod instance;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -23,9 +25,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use rmpv::Value;
-
-/// The default TCP port of the RPC server ("LP" = 0x4C50).
-pub const DEFAULT_PORT: u16 = 19536;
 
 /// The protocol version spoken by this client.
 pub const PROTOCOL_VERSION: i64 = 1;
@@ -226,18 +225,25 @@ impl Client {
   /// Start the `authenticate` request. It might take a long time to
   /// complete if the user has to confirm the connection in the
   /// application first (then a notification is sent).
+  ///
+  /// `client_nonce` is the challenge for the server proof, which must be
+  /// verified by the caller (see [instance::Instance::verify_server_proof]).
   pub fn authenticate(
     &self,
     name: &str,
     key: &KeyPair,
+    instance: &instance::Instance,
     nonce: &str,
+    client_nonce: &str,
   ) -> Result<Call, Error> {
     self.request(
       "authenticate",
       Value::Map(vec![
         ("name".into(), name.into()),
+        ("nonce".into(), client_nonce.into()),
+        ("proof".into(), instance.client_proof(nonce).into()),
         ("pubkey".into(), key.pubkey_hex().into()),
-        ("proof".into(), key.sign_hex(nonce.as_bytes()).into()),
+        ("signature".into(), key.sign_hex(nonce.as_bytes()).into()),
       ]),
     )
   }

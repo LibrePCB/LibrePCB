@@ -39,7 +39,7 @@ CLASSES = [
 # Connection.call() are mapped to these names, keyword arguments by name.
 METHODS = {
     "initialize": ["protocol"],
-    "authenticate": ["name", "pubkey", "proof", "token"],
+    "authenticate": ["name", "nonce", "proof", "pubkey", "signature", "token"],
     "ping": [],
     "Workspace/get": [],
     "WorkspaceDb/wait": [],

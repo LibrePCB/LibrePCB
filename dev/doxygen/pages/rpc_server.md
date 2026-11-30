@@ -22,12 +22,11 @@ the single source of truth of the API.
 Transport & Framing {#doc_rpc_api_transport}
 -------------------
 
-The RPC server listens on a local TCP socket (`127.0.0.1`) on a fixed
-default port: 19536, which is the letters "LP" (for LibrePCB)
-interpreted as a hexadecimal number (0x4C50; unassigned in the IANA
-registry and below the ephemeral port ranges of all major platforms). If
-the port is already in use (e.g. by another LibrePCB instance), the next
-higher port is used.
+The RPC server listens on a local TCP socket (`127.0.0.1`) on a port which
+is assigned by the operating system (an ephemeral port). Clients discover
+the port through the instance file of the application, see
+@ref doc_rpc_api_discovery. There is no fixed default port, so no other
+process can squat it to impersonate the application.
 The wire format is [MessagePack](https://msgpack.org), decoded directly from
 the stream (self-delimiting, like the official MessagePack-RPC protocol,
 no length prefix). A decoder which blocks mid-value until more bytes
@@ -35,6 +34,104 @@ arrive never re-parses partial data. The size of a single message is
 limited to 32 MiB (enforced mid-parse). If the stream contains invalid
 MessagePack, the framing is broken and the connection is closed without a
 response.
+
+Endpoint Discovery {#doc_rpc_api_discovery}
+------------------
+
+Every running LibrePCB application announces itself with an *instance
+file* in a per-user directory (the `DISPLAY`/`SSH_AUTH_SOCK` pattern,
+or like the connection files of Jupyter). It is written whether the RPC
+server is enabled or not, so it also allows to detect running instances
+with disabled RPC server.
+
+**Directory:** The application writes its instance file to the first
+location of the following table which applies to it. Clients shall scan
+*all* candidate directories of their platform, since the application might
+run in a sandbox:
+
+| Platform                       | Directory |
+|--------------------------------|-----------|
+| Linux, *BSD, Solaris etc.      | `$XDG_RUNTIME_DIR/LibrePCB/instances/`, or (if `XDG_RUNTIME_DIR` is not set) `${TMPDIR:-/tmp}/runtime-$USER/LibrePCB/instances/` (the fallback of Qt) |
+| Flatpak (as seen by the host)  | `$XDG_RUNTIME_DIR/app/org.librepcb.LibrePCB/LibrePCB/instances/` |
+| Snap (as seen by the host)     | `$XDG_RUNTIME_DIR/snap.librepcb/LibrePCB/instances/` |
+| macOS                          | `$TMPDIR/LibrePCB/instances/` (a per-user directory) |
+| Windows                        | `%TEMP%\LibrePCB\instances\` (a per-user directory) |
+
+The directory is created with permissions 0700 and the files with 0600 (on
+Unix), i.e. only the current user can access them.
+
+**Files:** Every instance creates two files named after its session UUID:
+
+- `<session>.json`: The content (see below). It is replaced atomically
+  (temporary file + rename) whenever it changes, so clients never read a
+  partially written file. On Windows, keep the file open only briefly
+  (the application cannot replace it while it is open).
+- `<session>.lock`: An empty file which is locked by the application as
+  long as it is running (`flock()` on Unix, `LockFileEx()` on Windows).
+  The operating system releases the lock when the process terminates,
+  even if it crashed. So if a client *can* acquire the lock (e.g.
+  `fcntl.flock(fd, LOCK_EX | LOCK_NB)` in Python), the instance file is
+  stale and must be ignored. Clients must release the lock again
+  immediately and must not delete any files (stale files are cleaned up
+  by the next application instance).
+
+**Content:** A JSON object with the following members (clients shall
+ignore unknown members):
+
+~~~{.json}
+{
+  "format": 1,
+  "version": "2.1.0",
+  "pid": 4711,
+  "session": "783ea436-b2bc-4a1e-95a1-d5600c4a26d6",
+  "workspace": "/home/user/LibrePCB-Workspace",
+  "rpc_port": 41235,
+  "secret": "<64 hex characters>"
+}
+~~~
+
+| Member      | Description |
+|-------------|-------------|
+| `format`    | The format of this file. Incremented on incompatible changes only, so clients shall ignore files with an unknown format. |
+| `version`   | The application version. |
+| `pid`       | The process ID — informational only: Within a sandbox (e.g. Flatpak) it is the PID in the sandbox's PID namespace. |
+| `session`   | The session UUID of the process (also returned by `authenticate`). |
+| `workspace` | The path to the opened workspace (with forward slashes), e.g. to choose between several instances. |
+| `rpc_port`  | The TCP port of the RPC server, or `null` if the RPC server is disabled. |
+| `secret`    | The instance secret: 32 random bytes, hex encoded. It is never transmitted over the RPC connection, but used to prove the identity of both sides (see @ref doc_rpc_api_handshake). |
+
+**Lifetime:** The instance file is created when the application has opened
+the workspace, updated whenever the RPC server is started or stopped (the
+`rpc_port` is set to `null` *before* the server stops), and removed when
+the application exits.
+
+**Client algorithm:**
+
+1. Scan the candidate directories for `*.json` files.
+2. Skip stale files (the lock can be acquired), files with an unknown
+   `format`, and files with `rpc_port` being `null`.
+3. If several instances remain, choose one (e.g. the one with the matching
+   `workspace`, or the most recently started one: the modification time of
+   the lock file, which is never rewritten). Clients may allow to select
+   an instance by its session UUID with the environment variable
+   `LIBREPCB_INSTANCE`.
+4. Connect to `127.0.0.1:<rpc_port>` and authenticate with the instance
+   secret (see @ref doc_rpc_api_handshake), which also verifies that the
+   server is really the application which wrote the instance file.
+
+**Security considerations:**
+
+- Only processes of the same user (and the administrator) can read the
+  instance file, so only those can authenticate with the instance
+  secret. Especially processes of other users cannot even trigger a
+  connection request in the application (which a careless user might
+  accept).
+- A process of another user which binds the RPC port of a crashed (or
+  just exited) instance cannot impersonate it, since it does not know
+  the secret: The client detects that by the missing (or invalid) proof
+  of the server.
+- Processes of the same user are trusted anyway (they could read and
+  modify any file of the user, including the application's settings).
 
 Handshake {#doc_rpc_api_handshake}
 ---------
@@ -70,32 +167,64 @@ speaks:
 >    cover.
 
 The `initialize` response carries a fresh `nonce` for authenticating.
-Host verification is deliberately not part of the protocol yet — clients
-transmit nothing reusable, so a wrong server gains nothing but fabricated
-responses; a later version may add it (unknown result keys are ignored by
-old clients, so the frozen handshake stays intact).
+The verification of the server's identity is part of `authenticate` (see
+below), so the frozen handshake stays minimal.
 
 **Authentication** is a separate request, so the handshake stays minimal
 and frozen while the authentication flow may evolve:
 
-- **External clients** pass their Ed25519 `pubkey` (64 hex characters) and
-  a `proof` — the signature (128 hex characters) over the `nonce`. If the
-  user has confirmed this key before, the connection is authenticated
-  silently. If the key is unknown, the application asks the user whether
-  to accept the client (via a notification): On acceptance the key is
-  remembered and the connection is authenticated; on denial the request is
-  answered with [error code 33](@ref doc_rpc_api_errors); if the client
-  cancels it, with [error code 99](@ref doc_rpc_api_errors). The
-  application stores only *public* keys — no secrets are stored or
-  transmitted, and a signature over a per-connection nonce cannot be
-  replayed.
+- **External clients** read the instance file of the application (see
+  @ref doc_rpc_api_discovery) and pass:
+  - `proof`: The *instance proof* of the client, i.e. the HMAC-SHA256 over
+    the string `librepcb-client:` followed by the `nonce` of the
+    `initialize` response, keyed with the instance secret (the 32 bytes
+    decoded from the hex `secret`), as 64 lowercase hex characters. It
+    proves that the client could read the instance file, i.e. that it is
+    a process of the same user. It is verified before anything else, and
+    an invalid proof is answered with [error code 33]
+    (@ref doc_rpc_api_errors) — without asking the user.
+  - `pubkey` and `signature`: The client's Ed25519 public key (64 hex
+    characters) and its signature (128 hex characters) over the `nonce`.
+    If the user has confirmed this key before, the connection is
+    authenticated silently. If the key is unknown, the application asks
+    the user whether to accept the client (via a notification): On
+    acceptance the key is remembered and the connection is authenticated;
+    on denial the request is answered with [error code 33]
+    (@ref doc_rpc_api_errors); if the client cancels it, with [error code
+    99](@ref doc_rpc_api_errors). The application stores only *public*
+    keys.
+  - `nonce`: A fresh random challenge of the client (32 to 256
+    characters, at least 128 bits of randomness, e.g. 64 hex characters)
+    for the server's proof of identity, see below.
 - **Spawned processes** (e.g. plugins started by the application itself)
   simply pass the `token` they received out-of-band (e.g. by an
   environment variable). The application issued that token itself, so no
-  user interaction is needed. The token is only valid for the lifetime of
-  the issuing application instance, and this path requires no cryptography
+  instance file and no user interaction is needed (the `proof` is not
+  required then). The token is only valid for the lifetime of the
+  issuing application instance, and this path requires no cryptography
   at all in the client. *Not implemented yet: No tokens are issued, so
   this argument is currently always rejected.*
+
+**Server verification:** If the client passed a `nonce`, the server proves
+its identity with the `proof` member of the result: The HMAC-SHA256 over
+the string `librepcb-server:` followed by the client's `nonce`, keyed with
+the instance secret (64 lowercase hex characters). The different prefixes
+make sure neither proof can be reflected. The server only reveals its
+proof after it has verified the client's proof. If the user has to
+confirm the connection, the server sends its proof *in advance* as a
+result fragment of a notification (`{"result": {"proof": "..."}}`, see
+@ref doc_rpc_api_notifications), so the rolling result of the request
+always contains it. Clients must verify it before trusting anything
+received from the server:
+
+- A notification (e.g. "Waiting for user confirmation") or an error
+  response (e.g. access denied) received *before* a valid proof must not
+  be trusted: It might come from an impostor (or the client's proof was
+  wrong, e.g. due to an outdated instance file). Clients shall not report
+  such an error as a denial of the user, but re-discover the instance.
+- A successful response without a valid proof (in the response itself or
+  received in advance) means the server is not the application which
+  wrote the instance file: The client must close the connection.
 
 Connections stay open on all errors; the client closes them.
 
@@ -103,21 +232,18 @@ The `authenticate` success result is a map with application information:
 
 ~~~{.msgpack}
 [1, 2, 0, {"server": "librepcb", "session":
-"783ea436-b2bc-4a1e-95a1-d5600c4a26d6", "version": "2.1.2"}]
+"783ea436-b2bc-4a1e-95a1-d5600c4a26d6", "version": "2.1.2", "proof":
+"<64 hex characters>"}]
 ~~~
 
-- `server`: Always `"librepcb"` (so clients can verify the server).
+- `server`: Always `"librepcb"`.
 - `version`: The application version.
 - `session`: A UUID identifying the application *process*: It changes
-  whenever the application is restarted, so clients can detect that.
-
-**Endpoint discovery** *(planned, not implemented yet)*: At startup the
-server shall write `{pid, port, session}` to a file with 0600 permissions
-in `$XDG_RUNTIME_DIR` (the `DISPLAY`/`SSH_AUTH_SOCK` pattern). Clients
-shall connect to the port from that file — a process squatting the
-default port then never receives a connection — and may verify the
-`session` against the file, which confirms they reached exactly the
-process which wrote it. The file is removed when the server stops.
+  whenever the application is restarted, so clients can detect that. It
+  is identical to the `session` of the instance file.
+- `proof`: The server's proof of identity (see above), unless it was
+  already sent in advance by a notification, or the client did not pass a
+  `nonce`.
 
 Clients use `version` together with the per-method `since`
 from the specification to determine which methods the server

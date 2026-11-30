@@ -15,9 +15,11 @@ import librepcb_rpc
 # ".config.json" in their app directory).
 keypair = librepcb_rpc.generate_keypair()
 
-# Connect to the default port (19536) and authenticate. The first
-# connection with a new key pops an interactive confirmation
-# notification in the LibrePCB window.
+# Discover the running LibrePCB instance through its instance file (see
+# find_instance(), honoring the LIBREPCB_INSTANCE environment variable),
+# connect and authenticate (instance proof + Ed25519 signature, and the
+# server's identity is verified). The first connection with a new key
+# pops an interactive confirmation notification in the LibrePCB window.
 conn = librepcb_rpc.connect(name="my-client", keypair=keypair)
 
 # Positional arguments follow the specification order (the receiver

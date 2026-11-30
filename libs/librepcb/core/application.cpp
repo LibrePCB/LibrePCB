@@ -115,20 +115,14 @@ QString Application::buildFullVersionDetails() noexcept {
   return details.join("\n");
 }
 
-FilePath Application::getTempDir() noexcept {
+/// Get the per-user application directory (parent of the temporary
+/// directory and the instances directory)
+static FilePath getUserDir() noexcept {
   // Thread-safe static initialization.
   static const FilePath sValue = []() {
-    // Use different temporary directory if supplied by environment variable
-    // "LIBREPCB_TEMP_DIR" (e.g. for deployment). However, this is just a
-    // safety fallback which is not communicated publicly. If no problems occur
-    // with the default temp path, we should remove this fallback some day.
-    FilePath fp(qgetenv("LIBREPCB_TEMP_DIR"));
-    if (fp.isValid()) {
-      return fp;
-    }
-
     // Note: Temporary directory has to be per-user, see
     // https://github.com/LibrePCB/LibrePCB/issues/1871.
+    FilePath fp;
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)  // UNIX/Linux
     // QStandardPaths::RuntimeLocation is a per-user directory on UNIX systems.
     fp.setPath(
@@ -148,6 +142,22 @@ FilePath Application::getTempDir() noexcept {
   return sValue;
 }
 
+FilePath Application::getTempDir() noexcept {
+  // Thread-safe static initialization.
+  static const FilePath sValue = []() {
+    // Use different temporary directory if supplied by environment variable
+    // "LIBREPCB_TEMP_DIR" (e.g. for deployment). However, this is just a
+    // safety fallback which is not communicated publicly. If no problems occur
+    // with the default temp path, we should remove this fallback some day.
+    FilePath fp(qgetenv("LIBREPCB_TEMP_DIR"));
+    if (fp.isValid()) {
+      return fp;
+    }
+    return getUserDir().getPathTo("tmp");
+  }();
+  return sValue;
+}
+
 FilePath Application::getRandomTempPath() noexcept {
   // Attention: This pattern is assumed by
   // Application::cleanTemporaryDirectory() to detect the age of tmp files!
@@ -155,6 +165,23 @@ FilePath Application::getRandomTempPath() noexcept {
                              .arg(QDateTime::currentMSecsSinceEpoch())
                              .arg(QRandomGenerator::global()->generate());
   return getTempDir().getPathTo(random);
+}
+
+FilePath Application::getInstancesDir() noexcept {
+  // Thread-safe static initialization.
+  static const FilePath sValue = []() {
+    // Within a Flatpak sandbox, the runtime directory is private, except
+    // the app-specific subdirectory "app/$FLATPAK_ID" which is shared with
+    // the host (at the same path), so instance files must be stored there
+    // to be discoverable from outside the sandbox.
+    const QString flatpakId = qEnvironmentVariable("FLATPAK_ID");
+    const FilePath runtimeDir(qEnvironmentVariable("XDG_RUNTIME_DIR"));
+    if ((!flatpakId.isEmpty()) && runtimeDir.isValid()) {
+      return runtimeDir.getPathTo("app/" % flatpakId % "/LibrePCB/instances");
+    }
+    return getUserDir().getPathTo("instances");
+  }();
+  return sValue;
 }
 
 FilePath Application::getCacheDir() noexcept {

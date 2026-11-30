@@ -46,10 +46,12 @@ def mcp_executable(request):
 class McpClient:
     """Drives the MCP server subprocess over stdio (line-delimited JSON)."""
 
-    def __init__(self, executable, config_dir):
+    def __init__(self, executable, config_dir, env):
         # A fresh client key per test run: The connection request pops
         # up in the application and has to be confirmed interactively.
-        env = dict(os.environ, LIBREPCB_MCP_CONFIG_DIR=str(config_dir))
+        # The environment of the application is used to discover its
+        # instance file (in its isolated runtime directory).
+        env = dict(env, LIBREPCB_MCP_CONFIG_DIR=str(config_dir))
         self.proc = subprocess.Popen(
             [executable],
             stdin=subprocess.PIPE,
@@ -200,7 +202,7 @@ def test_mcp_server(librepcb, helpers, tmp_path, mcp_executable):
     with librepcb.open() as app:
         # Redirect the client key to the test's temporary directory, so
         # the developer's configuration is not touched.
-        client = McpClient(mcp_executable, tmp_path / "config")
+        client = McpClient(mcp_executable, tmp_path / "config", librepcb.env)
         try:
             # The server exposes its tools (without being connected yet).
             tools = client.request("tools/list")["tools"]
@@ -227,10 +229,10 @@ def test_mcp_server(librepcb, helpers, tmp_path, mcp_executable):
             client.close()
 
 
-def test_mcp_server_not_running(tmp_path, mcp_executable):
+def test_mcp_server_not_running(librepcb, tmp_path, mcp_executable):
     """Without a running application, the tools fail with a readable
     error instead of blocking forever."""
-    client = McpClient(mcp_executable, tmp_path / "config")
+    client = McpClient(mcp_executable, tmp_path / "config", librepcb.env)
     try:
         status = call_ok(client, "status")
         assert status["connection"] == "disconnected", status
@@ -243,7 +245,7 @@ def test_mcp_library_tools(librepcb, helpers, tmp_path, mcp_executable):
     """The library tools: Listing remote libraries, installing one from
     the (mocked) library server, searching it and uninstalling again."""
     with librepcb.open() as app:
-        client = McpClient(mcp_executable, tmp_path / "config")
+        client = McpClient(mcp_executable, tmp_path / "config", librepcb.env)
         try:
             approve_connection(client, app, helpers)
 
@@ -298,7 +300,7 @@ def test_mcp_project_tools(librepcb, helpers, tmp_path, mcp_executable):
     librepcb.set_project("Empty Project/Empty Project.lpp")
 
     with librepcb.open() as app:
-        client = McpClient(mcp_executable, tmp_path / "config")
+        client = McpClient(mcp_executable, tmp_path / "config", librepcb.env)
         try:
             approve_connection(client, app, helpers)
             project = wait_for_project(client, "Empty Project")
@@ -373,7 +375,7 @@ def test_mcp_schematic_tools(librepcb, helpers, tmp_path, mcp_executable):
     librepcb.set_project("Empty Project/Empty Project.lpp")
 
     with librepcb.open() as app:
-        client = McpClient(mcp_executable, tmp_path / "config")
+        client = McpClient(mcp_executable, tmp_path / "config", librepcb.env)
         try:
             approve_connection(client, app, helpers)
             wait_for_project(client, "Empty Project")

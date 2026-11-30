@@ -227,15 +227,15 @@ fn map_field<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 /// Create a new [RpcServer] object, which immediately starts listening on
-/// 127.0.0.1 (see `DEFAULT_PORT` / `MAX_PORT_ATTEMPTS` in
-/// `rpc_server.rs` for the port selection).
+/// 127.0.0.1 on a port assigned by the operating system (returned through
+/// `port`).
 ///
 /// - `dispatch`/`cancel`/`ctx`: The command dispatcher and cancel callback.
 ///   The `initialize` request (authentication) is dispatched through the
 ///   dispatcher as well — the C++ side validates the token, and the reply
 ///   to the request implicitly (un-)authenticates the connection.
 ///
-/// Returns null if the server could not be started (no free port / thread
+/// Returns null if the server could not be started (binding failed / thread
 /// spawning failed).
 #[no_mangle]
 extern "C" fn ffi_rpc_server_new(

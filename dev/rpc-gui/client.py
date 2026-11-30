@@ -6,13 +6,13 @@ Interpretation of the payloads is up to the pages.
 """
 
 import queue
+import secrets
 import socket
 import threading
 import time
 
 import umsgpack
-
-PORT = 19536
+from librepcb_rpc import find_instance
 
 
 def fmt_value(value):
@@ -70,7 +70,13 @@ def _detail_lines(value, indent):
 
 class RpcClient:
     def __init__(self):
-        self.sock = socket.create_connection(("127.0.0.1", PORT))
+        # The instance to connect to, from its instance file (raises
+        # LookupError if no instance is running).
+        self.instance = find_instance()
+        # The challenge for the server's proof of identity.
+        self.client_nonce = secrets.token_hex(32)
+        self.server_verified = False
+        self.sock = socket.create_connection(("127.0.0.1", self.instance.port))
         self.file = self.sock.makefile("rb")
         self.msgid = 0
         self.pending_msgid = None  # The initialize request, for cancelling.

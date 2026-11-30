@@ -7,18 +7,80 @@ Test the RPC server (msgpack protocol, async dispatch)
 Uses the `u-msgpack-python` package for the MessagePack encoding.
 """
 
+import glob
+import hashlib
+import hmac
+import json
+import os
+import re
+import secrets
 import socket
+import stat
+import sys
 import time
 
+import slint_testing
 import umsgpack
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
 )
+from slint_testing import keys
 
-# The default RPC server port (the letters "LP" interpreted as a
-# hexadecimal number: 0x4C50 = 19536). Keep in sync with DEFAULT_PORT in
-# `rust-core/src/rpc_server.rs`.
-PORT = 19536
+
+# --- Instance discovery -----------------------------------------------------
+
+
+def is_locked(lock_path):
+    """Whether the lock file of an instance is locked, i.e. the instance
+    is alive (see the endpoint discovery in the RPC server docs)."""
+    fd = os.open(lock_path, os.O_RDWR)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            try:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            except OSError:
+                return True
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+        return False
+    finally:
+        os.close(fd)
+
+
+def wait_for_instance(librepcb, timeout=30):
+    """Wait until the application has written its instance file with the
+    RPC port, and return (path, content)."""
+    deadline = time.time() + timeout
+    while True:
+        for path in glob.glob(os.path.join(librepcb.instances_dir, "*.json")):
+            try:
+                with open(path) as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue  # Not written yet.
+            if data.get("rpc_port") is not None:
+                return path, data
+        assert time.time() < deadline, "no instance file found"
+        time.sleep(0.1)
+
+
+class Instance:
+    """The data of an instance file, used to connect & authenticate."""
+
+    def __init__(self, data):
+        self.session = data["session"]
+        self.port = data["rpc_port"]
+        self.secret = bytes.fromhex(data["secret"])
+
+    def proof(self, prefix, nonce):
+        return hmac.new(self.secret, (prefix + nonce).encode(),
+                        hashlib.sha256).hexdigest()
 
 
 # --- A minimal RPC client ---------------------------------------------------
@@ -33,15 +95,25 @@ def handshake(rpc, msgid, protocol=1):
     return result
 
 
-def auth_params(key, nonce):
-    """Build the pubkey/proof arguments for an Ed25519 client key."""
+def auth_params(instance, key, nonce, client_nonce):
+    """Build the authenticate arguments: Instance proof, Ed25519 public key
+    and signature, and the nonce for the server's proof."""
     from cryptography.hazmat.primitives import serialization
     pubkey = key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     return {
+        "name": "RPC Test",
+        "nonce": client_nonce,
+        "proof": instance.proof("librepcb-client:", nonce),
         "pubkey": pubkey.hex(),
-        "proof": key.sign(str(nonce).encode()).hex(),
+        "signature": key.sign(str(nonce).encode()).hex(),
     }
+
+
+def assert_server_proof(instance, client_nonce, data):
+    """Verify the server's proof of identity."""
+    expected = instance.proof("librepcb-server:", client_nonce)
+    assert data.get("proof") == expected, data
 
 
 class RpcClient:
@@ -109,7 +181,11 @@ def test_rpc_server(librepcb, helpers):
     client_key = Ed25519PrivateKey.generate()
 
     with librepcb.open() as app:  # noqa: F841
-        rpc = RpcClient(PORT)
+        # Discover the RPC port and the instance secret through the
+        # instance file (the port is assigned by the operating system).
+        _, data = wait_for_instance(librepcb)
+        instance = Instance(data)
+        rpc = RpcClient(instance.port)
         try:
             # --- Handshake -----------------------------------------------
             nonce = handshake(rpc, 1)["nonce"]
@@ -120,11 +196,16 @@ def test_rpc_server(librepcb, helpers):
             assert status == 30, payload
 
             # The client key is unknown, so the user has to accept the
-            # connection interactively: The response is only sent after
-            # clicking the notification button.
+            # connection interactively: The server proves its identity
+            # right away in a notification, but the response is only
+            # sent after clicking the notification button.
+            client_nonce = secrets.token_hex(32)
             rpc.send([0, 2, "authenticate",
-                      {"name": "RPC Test",
-                       **auth_params(client_key, nonce)}])
+                      auth_params(instance, client_key, nonce, client_nonce)])
+            message = rpc.receive()
+            assert message[0:2] == [2, 2], message
+            assert message[2]["message"], message
+            assert_server_proof(instance, client_nonce, message[2]["result"])
             notification = helpers.wait_for_notification(
                 app, "RPC Connection Request"
             )
@@ -135,27 +216,28 @@ def test_rpc_server(librepcb, helpers):
             result = message[3]
             assert result["server"] == "librepcb", result
             assert isinstance(result["version"], str), result
-            assert isinstance(result["session"], str), result
+            assert result["session"] == instance.session, result
+            assert "proof" not in result, result  # Already sent.
 
             # Workspace/get → details about the currently opened workspace.
-            # Also verifies that we're connected to the expected application
-            # instance (the port fallback could have chosen a different port
-            # if a stale instance was still listening).
             status, result = rpc.request(30, "Workspace/get", {})
             assert status == 0, result
             workspace_path = librepcb.workspace_path.replace("\\", "/")
             assert result["path"] == workspace_path, result
 
             # A second connection with the now-known key is authenticated
-            # without any user interaction.
-            rpc2 = RpcClient(PORT)
+            # without any user interaction, and the server proves its
+            # identity in the response.
+            rpc2 = RpcClient(instance.port)
             try:
                 nonce = handshake(rpc2, 1)["nonce"]
+                client_nonce = secrets.token_hex(32)
                 status, result = rpc2.request(
                     2, "authenticate",
-                    {"name": "RPC Test", **auth_params(client_key, nonce)})
+                    auth_params(instance, client_key, nonce, client_nonce))
                 assert status == 0, f"authenticate failed: {result!r}"
                 assert result["server"] == "librepcb", result
+                assert_server_proof(instance, client_nonce, result)
             finally:
                 rpc2.close()
 
@@ -165,7 +247,7 @@ def test_rpc_server(librepcb, helpers):
             # the server detects the mismatch from the negotiated version
             # in the response and closes the connection on its own.
             for offer in (99, 0):
-                rpc_v = RpcClient(PORT)
+                rpc_v = RpcClient(instance.port)
                 try:
                     handshake(rpc_v, 1, protocol=offer)
                 finally:
@@ -174,39 +256,71 @@ def test_rpc_server(librepcb, helpers):
             # A missing, mistyped or negative protocol version is
             # rejected as invalid arguments.
             for params in ({}, {"protocol": "1"}, {"protocol": -1}):
-                rpc_v = RpcClient(PORT)
+                rpc_v = RpcClient(instance.port)
                 try:
                     rpc_v.expect_error(1, "initialize", params, 40)
                 finally:
                     rpc_v.close()
 
-            # An invalid proof is rejected, and the connection stays
+            # An invalid signature is rejected, and the connection stays
             # unauthenticated.
-            rpc3 = RpcClient(PORT)
+            rpc3 = RpcClient(instance.port)
             try:
                 nonce = handshake(rpc3, 1)["nonce"]
-                params = auth_params(client_key, nonce)
-                params["proof"] = "00" * 64
-                rpc3.expect_error(2, "authenticate",
-                                  {"name": "RPC Test", **params}, 33)
+                params = auth_params(instance, client_key, nonce,
+                                     secrets.token_hex(32))
+                params["signature"] = "00" * 64
+                rpc3.expect_error(2, "authenticate", params, 33)
                 status, payload = rpc3.request(3, "ping", None)
                 assert status == 30, payload
             finally:
                 rpc3.close()
 
+            # A client which cannot prove that it has read the instance
+            # file (e.g. a process of another user) is rejected
+            # immediately — even with an unknown key, i.e. the user is not
+            # asked for confirmation — and the server does not reveal its
+            # proof. A too short client nonce is rejected as well.
+            unknown_key = Ed25519PrivateKey.generate()
+            wrong = Instance(dict(data, secret="00" * 32))
+            for inst, client_nonce, code in [
+                (wrong, secrets.token_hex(32), 33),
+                (instance, "short", 40),
+            ]:
+                rpc_p = RpcClient(instance.port)
+                try:
+                    nonce = handshake(rpc_p, 1)["nonce"]
+                    params = auth_params(inst, unknown_key, nonce,
+                                         client_nonce)
+                    payload = rpc_p.expect_error(2, "authenticate", params,
+                                                 code)
+                    assert "proof" not in payload, payload
+                finally:
+                    rpc_p.close()
+            rpc_p = RpcClient(instance.port)
+            try:
+                nonce = handshake(rpc_p, 1)["nonce"]
+                params = auth_params(instance, unknown_key, nonce,
+                                     secrets.token_hex(32))
+                del params["proof"]
+                rpc_p.expect_error(2, "authenticate", params, 33)
+            finally:
+                rpc_p.close()
+
             # Cancelling a pending connection request denies access. This
             # needs another unknown key: The first key was confirmed above,
             # so it would be accepted silently.
-            unknown_key = Ed25519PrivateKey.generate()
-            rpc4 = RpcClient(PORT)
+            rpc4 = RpcClient(instance.port)
             try:
                 nonce = handshake(rpc4, 1)["nonce"]
                 rpc4.send([0, 2, "authenticate",
-                           {"name": "RPC Test",
-                            **auth_params(unknown_key, nonce)}])
+                           auth_params(instance, unknown_key, nonce,
+                                       secrets.token_hex(32))])
                 helpers.wait_for_notification(
                     app, "RPC Connection Request"
                 )
+                message = rpc4.receive()
+                assert message[0:2] == [2, 2], message  # Server proof.
                 rpc4.send([3, 2])
                 message = rpc4.receive()
                 assert message[0:2] == [1, 2], message
@@ -331,3 +445,59 @@ def test_rpc_server(librepcb, helpers):
                 assert message[3] is None, message
         finally:
             rpc.close()
+
+
+def test_instance_file(librepcb):
+    """
+    The instance file announcing the application (see the endpoint
+    discovery in the RPC server documentation): Its content, permissions
+    and lock, the removal on exit, and the stale detection after a crash.
+    """
+    with librepcb.open() as app:
+        path, data = wait_for_instance(librepcb)
+        lock_path = path[:-len(".json")] + ".lock"
+        assert sorted(os.listdir(librepcb.instances_dir)) == sorted([
+            os.path.basename(path), os.path.basename(lock_path)])
+        assert os.path.basename(path) == data["session"] + ".json"
+        assert data["format"] == 1, data
+        assert isinstance(data["version"], str) and data["version"], data
+        assert data["pid"] == app.process.pid, data
+        assert re.fullmatch(r"[0-9a-f-]{36}", data["session"]), data
+        workspace = librepcb.workspace_path.replace("\\", "/")
+        assert data["workspace"] == workspace, data
+        assert isinstance(data["rpc_port"], int), data
+        assert re.fullmatch(r"[0-9a-f]{64}", data["secret"]), data
+        assert set(data) == {"format", "version", "pid", "session",
+                             "workspace", "rpc_port", "secret"}, data
+
+        # The instance is alive, i.e. its lock file is locked.
+        assert is_locked(lock_path)
+
+        # Only the current user can access the files.
+        if sys.platform != "win32":
+            mode = lambda p: stat.S_IMODE(os.stat(p).st_mode)  # noqa: E731
+            assert mode(librepcb.instances_dir) == 0o700
+            assert mode(path) == 0o600
+            assert mode(lock_path) == 0o600
+
+    # The test framework terminated the application without a proper
+    # shutdown (like a crash), so the files are still there, but the
+    # operating system released the lock: Clients detect the stale file.
+    app.process.wait(10)
+    assert os.path.exists(path)
+    assert not is_locked(lock_path)
+
+    # A new instance removes the stale files, and on a proper shutdown it
+    # removes its own files too.
+    with librepcb.open() as app:
+        new_path, _ = wait_for_instance(librepcb)
+        assert new_path != path
+        assert not os.path.exists(path)
+        assert not os.path.exists(lock_path)
+        if sys.platform == "linux":  # Default shortcut of Quit: Ctrl+Q
+            try:
+                app.trigger_shortcut([keys.Control, "q"])
+            except slint_testing.RequestError:
+                pass  # The window was closed before the keys were released.
+            app.process.wait(10)
+            assert os.listdir(librepcb.instances_dir) == []

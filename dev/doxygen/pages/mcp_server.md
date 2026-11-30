@@ -16,14 +16,15 @@ Architecture {#doc_mcp_server_architecture}
 MCP client ──stdio, JSON-RPC 2.0──▶ librepcb-mcp   (apps/librepcb-mcp)
                                       │ main.rs: arguments, configuration directory
                                       │ MCP protocol, tools, conversion logic
-                                      │ rpc/: RPC client, TCP 127.0.0.1:19536, MessagePack
+                                      │ rpc/: RPC client, TCP 127.0.0.1, MessagePack
                                       ▼
                           LibrePCB GUI (RPC server)
 ```
 
 - **`src/rpc/`** is the RPC client (no MCP specifics, no `rust-core`
-  dependency): message framing, the `initialize` / `authenticate`
-  handshake with an Ed25519 key, pipelined requests with notifications
+  dependency): instance discovery (`rpc/instance.rs`), message framing,
+  the `initialize` / `authenticate` handshake (instance proofs, Ed25519
+  key, server verification), pipelined requests with notifications
   (rolling result merge) and cancellation. Plain blocking I/O with one
   reader thread per connection.
 - **The rest** is MCP-specific: a hand-written MCP stdio layer
@@ -60,8 +61,9 @@ Design principles:
 Connection Lifecycle {#doc_mcp_server_connection}
 --------------------
 
-A background thread connects to the default RPC port as soon as the MCP
-server starts (so the GUI's connection request appears early) and retries
+A background thread discovers the LibrePCB instance through its instance
+file (see @ref doc_rpc_api_discovery) and connects to its RPC port as soon
+as the MCP server starts (so the GUI's connection request appears early) and retries
 every 3 seconds while LibrePCB is not reachable. Tool calls wait up to 30
 seconds for the connection; otherwise they return an error telling the
 agent what the user has to do (start LibrePCB, enable the RPC server,
@@ -70,6 +72,12 @@ open, so a later click is not lost. Lost connections are detected and
 re-established on the next tool call; the agent is told once when the
 connection was lost or LibrePCB was restarted. A denied request is only
 retried on the next tool call (with a new request in the GUI).
+
+If several LibrePCB instances are running, the most recently started one
+is used. Another instance can be selected by its session UUID with the
+environment variable `LIBREPCB_INSTANCE`. The identity of the server is
+verified with the instance secret; errors received before (e.g. a denial)
+are not trusted and just lead to a new connection attempt.
 
 The client key (an Ed25519 seed) is stored in `rpc-client-key` in the
 configuration directory of `librepcb-mcp`, so the user has to accept the

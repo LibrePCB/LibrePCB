@@ -83,31 +83,64 @@ static void addKnownClientKey(const QString& pubkey) noexcept {
 }
 
 /// Verify an Ed25519 signature (hex encoded) over the given message.
-static bool verifyProof(const QString& pubkeyHex, const QString& proofHex,
-                        const QByteArray& message) noexcept {
+static bool verifySignature(const QString& pubkeyHex,
+                            const QString& signatureHex,
+                            const QByteArray& message) noexcept {
   static const QRegularExpression sHex64("^[0-9a-fA-F]{64}$");
   static const QRegularExpression sHex128("^[0-9a-fA-F]{128}$");
   if ((!sHex64.match(pubkeyHex).hasMatch()) ||
-      (!sHex128.match(proofHex).hasMatch())) {
+      (!sHex128.match(signatureHex).hasMatch())) {
     return false;
   }
   const QByteArray pubkey = QByteArray::fromHex(pubkeyHex.toLatin1());
-  const QByteArray proof = QByteArray::fromHex(proofHex.toLatin1());
+  const QByteArray signature = QByteArray::fromHex(signatureHex.toLatin1());
   return rs::ffi_ed25519_verify(
       reinterpret_cast<const uint8_t*>(pubkey.constData()),
       reinterpret_cast<const uint8_t*>(message.constData()),
       static_cast<std::size_t>(message.size()),
-      reinterpret_cast<const uint8_t*>(proof.constData()));
+      reinterpret_cast<const uint8_t*>(signature.constData()));
+}
+
+/// Compute an instance proof: The HMAC-SHA256 (lowercase hex) over the given
+/// nonce, keyed with the instance secret. The prefix separates the proofs
+/// of the client and the server (so neither can be reflected).
+static QString computeProof(GuiApplication& app, const QString& prefix,
+                            const QString& nonce) noexcept {
+  return QString::fromLatin1(
+      QMessageAuthenticationCode::hash((prefix % nonce).toUtf8(),
+                                       app.getInstanceSecret(),
+                                       QCryptographicHash::Sha256)
+          .toHex());
+}
+
+/// Verify the instance proof of a client in constant time.
+static bool verifyClientProof(GuiApplication& app, const QString& proof,
+                              const QString& nonce) noexcept {
+  const QByteArray expected =
+      computeProof(app, "librepcb-client:", nonce).toLatin1();
+  const QByteArray actual = proof.toLatin1();
+  if (actual.size() != expected.size()) {
+    return false;
+  }
+  char diff = 0;
+  for (int i = 0; i < expected.size(); ++i) {
+    diff |= expected.at(i) ^ actual.at(i);
+  }
+  return diff == 0;
 }
 
 /// Reply to an authenticated `authenticate` request.
-static void sendAuthenticated(RpcRequest& request) noexcept {
-  static const Uuid sSession = Uuid::createRandom();
-  request.send({
+static void sendAuthenticated(GuiApplication& app, RpcRequest& request,
+                              const QString& serverProof) noexcept {
+  QVariantMap result = {
       {"server", "librepcb"},
       {"version", Application::getVersion()},
-      {"session", sSession.toStr()},
-  });
+      {"session", app.getInstanceId().toStr()},
+  };
+  if (!serverProof.isEmpty()) {
+    result.insert("proof", serverProof);
+  }
+  request.send(result);
 }
 
 /*******************************************************************************
@@ -154,8 +187,10 @@ void ProtocolRpc::authenticate(GuiApplication& app, RpcObjectRegistry& registry,
 
   const QString clientName =
       getArg<QString>(request, "name").simplified().left(32);
-  const auto pubkey = getOptionalArg<QString>(request, "pubkey");
+  const auto clientNonce = getOptionalArg<QString>(request, "nonce");
   const auto proof = getOptionalArg<QString>(request, "proof");
+  const auto pubkey = getOptionalArg<QString>(request, "pubkey");
+  const auto signature = getOptionalArg<QString>(request, "signature");
   const auto token = getOptionalArg<QString>(request, "token");
 
   // Consume the nonce issued by `initialize` (rejects connections which
@@ -165,21 +200,40 @@ void ProtocolRpc::authenticate(GuiApplication& app, RpcObjectRegistry& registry,
     throw RpcAccessDenied("The connection was not initialized.");
   }
 
+  // The client nonce must contain enough randomness, since the server
+  // proves its identity by the proof over it.
+  if (clientNonce &&
+      ((clientNonce->size() < 32) || (clientNonce->size() > 256))) {
+    throw RpcInvalidArgs(
+        "The argument 'nonce' must have 32 to 256 characters.");
+  }
+
   if (token) {
     // TODO: The spawned-process token mechanism is not implemented yet
     // (no tokens are issued), so any token is rejected.
     throw RpcAccessDenied("Invalid token.");
   }
 
-  if (pubkey && proof) {
-    // An external client proves possession of an Ed25519 private key.
-    if (!verifyProof(*pubkey, *proof, nonce.toUtf8())) {
+  if (pubkey && signature) {
+    // An external client must prove that it has read the instance file
+    // (i.e. it is a process of the same user) *before* anything else
+    // happens. Especially other users must not be able to trigger the
+    // interactive confirmation, and the server proof is only revealed to
+    // clients knowing the secret anyway.
+    if ((!proof) || (!verifyClientProof(app, *proof, nonce))) {
       throw RpcAccessDenied("Invalid proof.");
     }
+    // The client proves possession of an Ed25519 private key.
+    if (!verifySignature(*pubkey, *signature, nonce.toUtf8())) {
+      throw RpcAccessDenied("Invalid signature.");
+    }
+    const QString serverProof = clientNonce
+        ? computeProof(app, "librepcb-server:", *clientNonce)
+        : QString();
     if (getKnownClientKeys().contains(*pubkey)) {
       // The user confirmed this key before: Authenticate silently.
       qInfo() << "RPC client" << clientName << "authenticated (known key).";
-      sendAuthenticated(request);
+      sendAuthenticated(app, request, serverProof);
       return;
     }
     // Unknown key: Ask the user whether to accept the connection. If the
@@ -193,11 +247,12 @@ void ProtocolRpc::authenticate(GuiApplication& app, RpcObjectRegistry& registry,
             .arg(clientName),
         tr("Accept Connection"), QString(), true);
     QObject::connect(notification.get(), &Notification::buttonClicked, &request,
-                     [pubkey = *pubkey, clientName, &request]() {
+                     [&app, pubkey = *pubkey, clientName, &request]() {
                        addKnownClientKey(pubkey);
                        qInfo() << "RPC client" << clientName
                                << "authenticated (key confirmed).";
-                       sendAuthenticated(request);
+                       // The proof was already sent in the notification.
+                       sendAuthenticated(app, request, QString());
                      });
     QObject::connect(notification.get(), &Notification::destroyed, &request,
                      [&request]() { request.send(RpcAccessDenied()); });
@@ -207,12 +262,19 @@ void ProtocolRpc::authenticate(GuiApplication& app, RpcObjectRegistry& registry,
                      &Notification::dismiss);
     app.getNotifications().push(notification);
     request.makeAsync(*qApp);
-    request.send(RpcNotification().message("Waiting for user confirmation..."));
+    // Send the server proof right now, so the client can verify the server
+    // before it trusts this notification or any later (error) response.
+    RpcNotification waiting;
+    waiting.message("Waiting for user confirmation...");
+    if (!serverProof.isEmpty()) {
+      waiting.result({{"proof", serverProof}});
+    }
+    request.send(waiting);
     return;
   }
 
   throw RpcInvalidArgs(
-      "Either 'pubkey'+'proof' or 'token' must be "
+      "Either 'pubkey'+'signature' or 'token' must be "
       "provided.");
 }
 

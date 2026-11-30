@@ -48,7 +48,9 @@ Options:
   -V, --version  Print the version and exit.
 
 Environment variables:
-  LIBREPCB_MCP_CONFIG_DIR  Directory where the RPC client key is stored.";
+  LIBREPCB_MCP_CONFIG_DIR  Directory where the RPC client key is stored.
+  LIBREPCB_INSTANCE        Session UUID of the LibrePCB instance to connect
+                           to (default: the most recently started one).";
 
 fn main() -> ExitCode {
   if let Some(arg) = std::env::args().nth(1) {

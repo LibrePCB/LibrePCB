@@ -13,14 +13,19 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::rpc::instance::{self, Instance};
 use crate::rpc::{
-  get, Client, Error, KeyPair, Value as Mp, DEFAULT_PORT, ERROR_ACCESS_DENIED,
+  get, to_hex, Client, Error, KeyPair, Value as Mp, ERROR_ACCESS_DENIED,
 };
 
 use crate::util::{ToolError, R};
 
 /// Name of the client as shown to the user in LibrePCB.
 const CLIENT_NAME: &str = "LibrePCB MCP Server";
+
+/// Environment variable to select the LibrePCB instance to connect to (by
+/// its session UUID), if several instances are running.
+pub const INSTANCE_ENV: &str = "LIBREPCB_INSTANCE";
 
 /// How long a tool call waits for the connection to be established.
 const CONNECT_WAIT: Duration = Duration::from_secs(30);
@@ -290,35 +295,95 @@ impl Session {
     }
   }
 
-  /// One connection attempt: connect, initialize, authenticate.
+  /// One connection attempt: discover the instance, connect, initialize,
+  /// authenticate (incl. verifying the identity of the server).
   fn connect(&self) -> Result<(Client, String, String), Error> {
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, DEFAULT_PORT));
+    let session = std::env::var(INSTANCE_ENV).ok().filter(|s| !s.is_empty());
+    let instance =
+      instance::select(session.as_deref()).map_err(Error::ConnectionLost)?;
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, instance.port));
     let client = Client::connect(addr, Duration::from_secs(2))
       .map_err(|e| Error::ConnectionLost(e.to_string()))?;
+    match self.authenticate(&client, &instance) {
+      Ok(result) => {
+        let field = |k: &str| {
+          get(&result, k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+        };
+        Ok((client, field("session"), field("version")))
+      }
+      Err(e) => {
+        client.close();
+        Err(e)
+      }
+    }
+  }
+
+  /// Run the handshake on a new connection and return the result of the
+  /// `authenticate` request.
+  fn authenticate(
+    &self,
+    client: &Client,
+    instance: &Instance,
+  ) -> Result<Mp, Error> {
     let nonce = client.initialize()?;
-    let mut call = client.authenticate(CLIENT_NAME, &self.key, &nonce)?;
-    let result = loop {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed)
+      .map_err(|e| Error::Protocol(format!("no random source: {e}")))?;
+    let client_nonce = to_hex(&seed);
+    let mut call = client.authenticate(
+      CLIENT_NAME,
+      &self.key,
+      instance,
+      &nonce,
+      &client_nonce,
+    )?;
+
+    // The server proves its identity as soon as it has verified our proof
+    // (in a notification if the user has to confirm the connection), so
+    // nothing received before must be trusted.
+    let verify = |v: &Mp| {
+      get(v, "proof")
+        .and_then(Mp::as_str)
+        .is_some_and(|p| instance.verify_server_proof(&client_nonce, p))
+    };
+    let mut verified = false;
+    let outcome = loop {
       let outcome = call.wait_timeout(Duration::from_millis(500), &mut |n| {
-        if get(n, "message").is_some() {
+        verified |= get(n, "result").is_some_and(verify);
+        if verified && get(n, "message").is_some() {
           // LibrePCB asks the user for confirmation.
           self.set_state(State::WaitingForUser);
         }
       });
       if let Some(r) = outcome {
-        break r?;
+        break r;
       }
     };
-    let field = |k: &str| {
-      get(&result, k)
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string()
+    let result = match outcome {
+      Ok(result) => result,
+      // An error from an unverified server (or a rejected proof, e.g. if
+      // the instance file was replaced meanwhile) is not trustworthy, so
+      // it must not be reported as a denial of the user.
+      Err(Error::Rpc(e)) if !verified => {
+        return Err(Error::Protocol(format!(
+          "the server could not prove its identity ({})",
+          e.message
+        )));
+      }
+      Err(e) => return Err(e),
     };
-    if field("server") != "librepcb" {
-      client.close();
-      return Err(Error::Protocol("the server is not LibrePCB".into()));
+    if !verify(&result) {
+      return Err(Error::Protocol(
+        "the server could not prove its identity".into(),
+      ));
     }
-    Ok((client, field("session"), field("version")))
+    if get(&result, "session").and_then(Mp::as_str) != Some(&instance.session) {
+      return Err(Error::Protocol("unexpected session of the server".into()));
+    }
+    Ok(result)
   }
 }
 

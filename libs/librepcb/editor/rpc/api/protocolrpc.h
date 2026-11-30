@@ -71,15 +71,18 @@ public:
                          RpcRequest& request);
 
   /**
-   * @brief Authenticate the connection. Must be called after `initialize`,
-   *        before any other request. Two mechanisms are planned: External
-   *        clients prove possession of an Ed25519 private key whose public
-   *        key the user has confirmed in the application (unknown keys are
-   *        confirmed interactively, known keys are accepted silently), and
-   *        processes spawned by the application itself simply pass the token
-   *        they received out-of-band (e.g. by an environment variable). The
-   *        spawned-process mechanism is not implemented yet, i.e. the token
-   *        argument is currently always rejected.
+   * @brief Authenticate the connection (and verify the server's identity).
+   *        Must be called after `initialize`, before any other request. Two
+   *        mechanisms are planned: External clients prove that they have read
+   *        the instance file (`proof`) and possession of an Ed25519 private
+   *        key whose public key the user has confirmed in the application
+   *        (`pubkey` + `signature`; unknown keys are confirmed interactively,
+   *        known keys are accepted silently). Processes spawned by the
+   *        application itself simply pass the token they received out-of-band
+   *        (e.g. by an environment variable). The spawned-process mechanism
+   *        is not implemented yet, i.e. the token argument is currently
+   *        always rejected. See the transport protocol documentation for
+   *        details about the instance file and the proofs.
    */
   static void authenticate(GuiApplication& app, RpcObjectRegistry& registry,
                            RpcRequest& request);

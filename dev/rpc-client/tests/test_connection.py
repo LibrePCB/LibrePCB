@@ -7,6 +7,8 @@ import pytest
 
 import librepcb_rpc
 
+from conftest import NONCE, mock_instance
+
 
 def wait_for(condition, timeout=5.0):
     """Poll a condition (with a deadline) to keep tests fast."""
@@ -24,12 +26,15 @@ def test_connect_handshake(conn, server, keypair):
     # initialize was called with our protocol version.
     initialize = server.request("initialize")
     assert initialize[3] == {"protocol": 1}
-    # authenticate with the derived pubkey and a valid proof (the mock
-    # server verifies the signature over the nonce).
+    # authenticate with the instance proof, the derived pubkey and a valid
+    # signature (the mock server verifies both over the nonce).
     authenticate = server.request("authenticate")
     assert authenticate[3]["name"] == "test-client"
     assert authenticate[3]["pubkey"] == keypair.pubkey_hex
-    assert len(authenticate[3]["proof"]) == 128
+    assert len(authenticate[3]["signature"]) == 128
+    assert authenticate[3]["proof"] == \
+        mock_instance(server.port).client_proof(NONCE)
+    assert len(authenticate[3]["nonce"]) == 64
     # The server details from the response are exposed.
     assert conn.server_version == "2.2.0-unstable"
     assert conn.session == "session-uuid"
@@ -41,6 +46,10 @@ def test_connect_access_denied(server, keypair):
 
     def deny(message):
         if message[0] == 0 and message[2] == "authenticate":
+            # The server proves its identity first (as while the user is
+            # asked for confirmation), then denies the connection.
+            proof = server.server_proof(message[3]["nonce"])
+            server.notify(message[1], {"result": {"proof": proof}})
             server.respond(message[1], 33,
                            {"message": "Access denied: nope"})
         else:
@@ -49,9 +58,55 @@ def test_connect_access_denied(server, keypair):
     server.handler = deny
     with pytest.raises(librepcb_rpc.RpcAccessDenied) as info:
         librepcb_rpc.connect(name="test-client", keypair=keypair,
-                             port=server.port, timeout=5)
+                             instance=mock_instance(server.port), timeout=5)
     assert info.value.code == 33
     assert info.value.message == "Access denied: nope"
+
+
+def test_connect_unverified_access_denied(server, keypair):
+    """An error from a server which did not prove its identity is not
+    trusted (e.g. an impostor pretending a denial of the user)."""
+    handshake = server.handler
+
+    def deny(message):
+        if message[0] == 0 and message[2] == "authenticate":
+            server.respond(message[1], 33,
+                           {"message": "Access denied: nope"})
+        else:
+            handshake(message)
+
+    server.handler = deny
+    with pytest.raises(librepcb_rpc.ServerVerificationError) as info:
+        librepcb_rpc.connect(name="test-client", keypair=keypair,
+                             instance=mock_instance(server.port), timeout=5)
+    assert isinstance(info.value.__cause__, librepcb_rpc.RpcAccessDenied)
+
+
+def test_connect_wrong_secret(server, keypair):
+    """A server which does not know the instance secret (e.g. a process
+    squatting the port) is rejected."""
+    instance = mock_instance(server.port)
+    instance.secret = bytes(32)
+    with pytest.raises(librepcb_rpc.ServerVerificationError):
+        librepcb_rpc.connect(name="test-client", keypair=keypair,
+                             instance=instance, timeout=5)
+
+
+def test_connect_missing_server_proof(server, keypair):
+    handshake = server.handler
+
+    def no_proof(message):
+        if message[0] == 0 and message[2] == "authenticate":
+            server.respond(message[1], 0, {
+                "server": "librepcb", "version": "2.2.0",
+                "session": "session-uuid"})
+        else:
+            handshake(message)
+
+    server.handler = no_proof
+    with pytest.raises(librepcb_rpc.ServerVerificationError):
+        librepcb_rpc.connect(name="test-client", keypair=keypair,
+                             instance=mock_instance(server.port), timeout=5)
 
 
 def test_connect_version_mismatch(server, keypair):
@@ -66,7 +121,7 @@ def test_connect_version_mismatch(server, keypair):
     server.handler = negotiate_higher
     with pytest.raises(librepcb_rpc.ProtocolVersionError):
         librepcb_rpc.connect(name="test-client", keypair=keypair,
-                             port=server.port, timeout=5)
+                             instance=mock_instance(server.port), timeout=5)
 
 
 def test_connect_no_server(keypair):
@@ -78,12 +133,13 @@ def test_connect_no_server(keypair):
     sock.close()
     with pytest.raises(OSError):
         librepcb_rpc.connect(name="test-client", keypair=keypair,
-                             port=port, timeout=5)
+                             instance=mock_instance(port), timeout=5)
 
 
 def test_context_manager(server, keypair):
     with librepcb_rpc.connect(name="test-client", keypair=keypair,
-                             port=server.port, timeout=5) as conn:
+                              instance=mock_instance(server.port),
+                              timeout=5) as conn:
         assert not conn.closed
     assert conn.closed
 
@@ -287,7 +343,8 @@ def test_cancel(conn, server):
 
 def test_connection_closed(server, keypair):
     conn = librepcb_rpc.connect(name="test-client", keypair=keypair,
-                                port=server.port, timeout=5)
+                                instance=mock_instance(server.port),
+                                timeout=5)
     server.handler = lambda message: None  # No response.
     req = conn.call("ping")
     server.close()

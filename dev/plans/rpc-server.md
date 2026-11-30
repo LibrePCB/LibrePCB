@@ -30,7 +30,7 @@ Build directory: `build/agent` (per CLAUDE.md). No commits unless asked.
 │                        rust-core::rpc_server (std::net, own threads)         │
 │                        msgpack envelope · auth · stream codec · QVariant FFI │
 └──────────────────────────────┬───────────────────────────────────────────────┘
-                               │ TCP 127.0.0.1:<ephemeral> + token auth
+                               │ TCP 127.0.0.1:<ephemeral> (from the instance file) + auth
         ┌──────────────────────┼──────────────────────┐
    librepcb-mcp (stdio MCP)  plugin binaries        scripts (later)
    — value translation only   (any language)        (msgpack + socket)
@@ -40,7 +40,7 @@ Build directory: `build/agent` (per CLAUDE.md). No commits unless asked.
 
 | Topic | Decision |
 |---|---|
-| Transport | TCP bound to `127.0.0.1`, fixed default port 19536 ("LP" = 0x4C50) with fallback to higher ports; WebSocket *maybe* later, as a first-class endpoint or just a proxy plugin (to be decided when web clients materialize) |
+| Transport | TCP bound to `127.0.0.1`, ephemeral port (assigned by the OS), discovered through the instance file (section 9); WebSocket *maybe* later, as a first-class endpoint or just a proxy plugin (to be decided when web clients materialize) |
 | Wire format | MessagePack (`rmp` + `rmpv` on the Rust side; no `rmp-serde`, the envelope is built manually as values) |
 | Envelope | Custom, msgpack-rpc-inspired arrays, extended with first-class request-scoped messages (progress/streaming, cancel); see section 2 |
 | Framing | Self-delimiting msgpack stream decoding (like the official msgpack-rpc spec), no length prefix |
@@ -51,7 +51,7 @@ Build directory: `build/agent` (per CLAUDE.md). No commits unless asked.
 | Domain types | Plain integers (`Length` in nm, `Angle` in µdeg, …) and f64 — **forever**, no msgpack `ext` types |
 | Enums | Strings (self-describing; clients don't need the spec to display them) |
 | Spec / discovery | YAML spec files (`rpc/api/`, dev tool, not shipped); **no `rpc.discover` method** — clients read the spec files and compare per-function `since` with the `version` from `initialize` |
-| Auth | `initialize` handshake: first-time clients are approved interactively by the user (notification); approval issues an access token which clients use for later connections (see 2.5) |
+| Auth | `initialize` handshake + `authenticate`: mutual HMAC-SHA256 proofs with the instance secret (from the instance file, section 9) + Ed25519 client keys approved interactively by the user (see 2.5) |
 | Concurrency | std threads only, reader/writer thread pair per connection (no tokio, no mio) |
 | Events | Reserved: msgid-0 requests as notifications, broadcast by the application (e.g. `project_opened`) — not yet used |
 | Scope | GUI-attached only; no headless/CLI support; no Python driver in v2 |
@@ -68,9 +68,9 @@ by debug tooling (explicitly not wanted).
 
 ### 2.1 Transport & framing
 
-TCP on 127.0.0.1 on the fixed default port 19536 ("LP" = 0x4C50); if it's
-already in use, the next higher port is tried (up to 100 attempts —
-binding is a cheap syscall, so the fallback logic is negligible). The
+TCP on 127.0.0.1 on an ephemeral port (assigned by the operating system,
+port 0); clients discover it through the instance file (section 9), so
+there is no fixed port which other processes could squat. The
 Rust server binds the port and starts listening right in its constructor,
 there is no separate start step. Messages are **msgpack values decoded
 directly from the stream** (self-delimiting, like the official msgpack-rpc
@@ -219,11 +219,12 @@ A request's `params` is a **string-keyed msgpack map**:
     to determine availability: functions added after the revision of the
     client's spec are unknown to the client, which is fine (unknown
     method → RPC error).
-- **Endpoint discovery** *(planned, not implemented yet)*: the server
-  shall write `{pid, port, session}` to a 0600 file in
-  `$XDG_RUNTIME_DIR` at startup; clients connect to the port from that
-  file and may verify the `session` to confirm they reached exactly the
-  process which wrote it.
+- **Endpoint discovery & mutual authentication:** see section 9 (instance
+  file). External clients additionally pass `nonce` (their challenge) and
+  `proof` (HMAC-SHA256 with the instance secret over the server's nonce)
+  to `authenticate`, and the Ed25519 signature as `signature`; the server
+  answers with its own `proof` over the client's nonce (in advance by a
+  notification if the user is asked for confirmation).
 - `ping` is a protocol-level method, but it is dispatched to the C++
   handler like any other command (and thus requires authentication):
   returns nil.
@@ -310,7 +311,7 @@ libs/librepcb/rust-core/src/ffi/rpc_server_ffi.rs   (rewritten: QVariant
 
 - **Kept (conceptually):** threading model (polling accept loop,
   reader/writer pair per connection, non-blocking notify), lifecycle
-  (`new` binds immediately with port fallback / `stop` / `Drop` with
+  (`new` binds immediately / `stop` / `Drop` with
 bounded thread drain),
   handshake flow, sequential-connection registration, `CppDispatch`
   Send/Sync pattern in the FFI.
@@ -579,9 +580,9 @@ fallback.
 For the system tests, the setting is enabled in the **demo workspace
 settings file** (`tests/data/workspaces/Empty Workspace/data/settings.lp`
 — note that the settings file the application reads lives in the *data*
-directory, not in the version directories). The server listens on its
-fixed default port 19536 ("LP" = 0x4C50; no test env var for the port
-anymore).
+directory, not in the version directories). The tests discover the
+(ephemeral) port through the instance file in an isolated runtime
+directory (`XDG_RUNTIME_DIR`/`TMPDIR`/`TEMP` set by the test fixture).
 
 ## 5. API spec (YAML) & documentation
 
@@ -714,8 +715,8 @@ specification. No CI stale-check.
   later if it grows.
 - **Python system test** (`tests/ui/rpc/`, *not* funq — funq tests are
   legacy): launch the app (the demo workspace settings enable the RPC
-  server), connect a msgpack socket client from the test to the fixed
-  default port (19536), `initialize`, call commands, assert
+  server), discover the port through the instance file, connect a
+  msgpack socket client from the test, `initialize`, call commands, assert
   results — and thus implicitly verify the whole msgpack↔QVariant
   conversion, the async dispatch and the GUI-thread marshalling. The test
   uses the `u-msgpack-python` package for the MessagePack encoding.
@@ -751,8 +752,10 @@ specification. No CI stale-check.
    translation (JSON ↔ msgpack), token, tool surface derived from the
    spec.
 7. **Later (additive):** WebSocket transport (first-class endpoint or a
-   proxy plugin — to be decided), Python driver, instance registry /
-   `ProcessFile` (section 9), async client libraries.
+   proxy plugin — to be decided), Python driver, async client
+   libraries.
+8. **Instance file & mutual authentication** (section 9). **Status:
+   Done.**
 
 ## 8. Risks / gotchas
 
@@ -770,17 +773,16 @@ specification. No CI stale-check.
   completion are silently dropped.
 - **msgid scoping is per connection** — C++ must store the `conn_id` with
   every pending request.
-- **Access control is user-approval based:** any local process may
-  request a connection; the user decides per Ed25519 key (and revoking a
-  confirmed key currently requires editing QSettings by hand, see
-  below). Combined with the missing server verification (section 9) this
-  is not yet safe in multi-user environments — add the instance registry
-  (section 9) before shipping.
+- **Access control:** only processes which can read the instance file
+  (i.e. of the same user) can request a connection, and the user decides
+  per Ed25519 key (revoking a confirmed key currently requires editing
+  QSettings by hand, see below).
 - **Spawned-process tokens are not implemented:** the token path of
   `authenticate` is currently always rejected, so the interactive
   confirmation is the only working authentication mechanism. Add the
-  token mechanism + instance registry (section 9) to make plugins
-  (started by the application) work without user interaction.
+  token mechanism to make plugins (started by the application) work
+  without user interaction (they get the token by an environment
+  variable and don't need the instance file).
 - **Connection limit:** at most 20 simultaneous connections are accepted
   (`MAX_CONNECTIONS`); additional connections are closed immediately.
   The limit bounds the resource usage of misbehaving clients and is
@@ -793,10 +795,10 @@ specification. No CI stale-check.
   reading its socket lets the server-side queue grow (only bounded by
   what the application emits). Add backpressure/drop behavior before
   shipping.
-- **No rate limiting:** a local process can pipeline arbitrary amounts
-  of `initialize`/`authenticate` requests (e.g. spamming
-  connection-request notifications with unknown keys). Revisit together
-  with the instance file.
+- **No rate limiting:** a local process of the same user can pipeline
+  arbitrary amounts of `initialize`/`authenticate` requests (e.g.
+  spamming connection-request notifications with unknown keys). Processes
+  of other users are rejected before any notification (instance proof).
 - **No key management UI:** confirmed Ed25519 keys are stored in
   QSettings (`rpc/known_clients`) and can neither be listed nor revoked
   from the application; concurrent confirmations of the same key can
@@ -805,10 +807,11 @@ specification. No CI stale-check.
 - **Sandboxing (Flatpak/Snap):** TCP on 127.0.0.1 works because sandboxes
   share the host network namespace — *if* network permissions are granted
   (Flatpak `share=network`; Snap `network` + `network-bind` plugs —
-  packaging note). The future instance file must live in
-  `QStandardPaths::RuntimeLocation` (the only sandbox-proof location);
-  the recorded PID is sandbox-internal and informational only; liveness =
-  connect + handshake. For web clients (if WS ever happens): browsers
+  packaging note). The instance file lives in the part of the runtime
+  directory which is visible to the host (Flatpak: `app/$FLATPAK_ID/`,
+  Snap: `snap.librepcb/`), see section 9; the recorded PID is
+  sandbox-internal and informational only. Clients *inside* another
+  sandbox cannot see the host's runtime directory (not supported). For web clients (if WS ever happens): browsers
   allow localhost WS connections from *any* website, making the
   authentication essential — and mixed content only allows it from
   `http://localhost` / `file://` pages.
@@ -820,93 +823,87 @@ specification. No CI stale-check.
 - Lost debuggability vs JSON (accepted): msgpack dumps need a decoder;
   no debug CLI will be built.
 
-## 9. Deferred design: `ProcessFile` (instance registry)
+## 9. Instance file (endpoint discovery) & mutual authentication
 
-The instance registry was deferred to keep the RPC server feature simple
-and straightforward. Interim state: **hardcoded token** (development
-only, see risks). The following is the agreed design for the follow-up.
+**Status: Implemented.** The authoritative description for client
+developers is the "Endpoint Discovery" section of
+`dev/doxygen/pages/rpc_server.md`; this section records the design
+decisions.
 
 ### Concept
 
-- A generic Rust module `ProcessFile` (or similar) in rust-core, not tied
-  to `rpc_server`:
-  - `new(...)`: Creates `<$XDG_RUNTIME_DIR>/librepcb/instances/<uuid>.json`
-    with the instance data, plus an empty lock file at the same path with
-    an additional `.lock` suffix, locked with `std::fs::File::lock()` for
-    the holder's lifetime. The JSON content comes from a Rust struct which
-    is filled from C++ and passed to `new()`.
-  - `update(data)`: Atomically replaces the JSON file (write to a
-    temporary file + rename) with the new content.
-  - `Drop`: Deletes both files. C++ calls `new()` and stores the handle in
-    a smart pointer / RAII wrapper which automatically calls drop on free.
-- Where the filename UUID comes from does not matter — possibly passed as
-    a string to `new()`, coming from C++ for now (e.g. `QUuid::createUuid()`),
-    maybe replaced by the `uuid` crate later.
-- The RPC token is part of the ProcessFile data structure, filled by C++
-  for now. The RPC server receives the token when it is started — it does
-  not need to know that the token comes from a ProcessFile. The token is
-  considered an *opaque string*; whether it is a UUID or something else
-  is an implementation detail.
-- Clients can (optionally) use the lock file for stale file detection
-  (process crashed → the OS released the lock → a client's `try_lock()`
-  succeeds). A heartbeat (updating the JSON file with a timestamp at
-  regular intervals) is an alternative — to be decided later.
-- Base directory: `$XDG_RUNTIME_DIR` on Linux (see section 8 for why this
-  is the only sandbox-proof location). *Open point:* whether `ProcessFile`
-  resolves the base directory itself (reads `XDG_RUNTIME_DIR` / temp dir)
-  or receives it from C++ (`QStandardPaths::RuntimeLocation`, matching the
-  FilePath convention and providing the Windows fallback) — to be decided
-  when implementing.
+- Every GUI application process announces itself with an *instance file*,
+  **independent of the RPC server** (it is written with `rpc_port: null`
+  if the server is disabled, so clients can also detect such instances;
+  it may be used for other purposes later).
+- Two files per instance in `<dir>/`: `<session>.json` (content, replaced
+  atomically via temp file + rename) and `<session>.lock` (locked with
+  `std::fs::File::lock()` for the process lifetime, never rewritten — so
+  updates never invalidate the lock, and Windows' mandatory locks never
+  block readers of the JSON). Stale detection = the lock can be acquired.
+  No heartbeat.
+- Directory: `<base>/LibrePCB/instances/` with `<base>` =
+  `QStandardPaths::RuntimeLocation` on Unix, `TempLocation` on
+  macOS/Windows; Flatpak: `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/LibrePCB/
+  instances/` (the only host-visible part of the sandbox's runtime
+  directory). Clients scan the native, Flatpak and Snap candidates. The
+  temporary directory moved to the sibling `<base>/LibrePCB/tmp/`, so its
+  cleanup never touches instance files.
+- Content (JSON): `format` (1), `version`, `pid` (informational),
+  `session` (UUID, also the file name and the `authenticate` result),
+  `workspace`, `rpc_port` (or null), `secret` (32 random bytes, hex).
+- Lifetime: created in the `GuiApplication` constructor (with stale
+  cleanup of the directory), updated when the RPC server is started or
+  stopped (set to null *before* stopping), removed in the destructor
+  *before* the RPC server is stopped.
 
-### Review notes
+### Implementation
 
-- **Never lock the JSON itself** — `update()` replaces it via rename, which
-  would silently invalidate a lock held on the old inode (readers of the new
-  file would see no lock). The separate, never-rewritten `.lock` file keeps
-  the lock stable across updates.
-- **Keep the locked `File` handle alive in the struct** — the lock is
-  released when the descriptor closes; dropping it early would make a live
-  instance look stale to clients.
-- `std::fs::File::lock()` / `try_lock()` were stabilized in Rust 1.89 —
-  verify the CI toolchain images provide it (local toolchain: rustc 1.99.1).
-- On Windows, `std::fs::rename` over an existing file behaves differently
-  than POSIX rename; verify the atomic-replace behavior in tests (a small
-  non-atomic window is acceptable for a discovery file).
-- Lock-based stale detection makes a heartbeat redundant for crash detection
-  (a heartbeat would only distinguish "hung but alive"). Skip the heartbeat
-  in v1; `update()` remains for content refreshes (the bound port after
-  server start, project list, ...).
-- Ordering: `ProcessFile::new()` before starting the RPC server (the token
-  is read from the instance data to configure it), then `update()` with the
-  bound port.
-- Discovery flow once implemented: scan the directory → skip entries whose
-  `.lock` file can be locked (stale) → connect + `initialize` handshake for
-  the rest. The recorded PID is informational only (Flatpak sandboxes run in
-  their own PID namespace).
-- If `new()` fails (e.g. no writable runtime directory), disable the RPC
-  server feature with a log message instead of running undiscoverable.
+- rust-core `instance_file.rs` (std only): file mechanics (private
+  directory/files, lock, atomic update with retries on Windows, removal
+  on `Drop`, stale cleanup which spares young lock files without content,
+  i.e. processes just starting up). FFI: `ffi/instance_file_ffi.rs`.
+- core `fileio/instancefile.{h,cpp}`: thin RAII wrapper;
+  `Application::getInstancesDir()`.
+- editor `GuiApplication`: owns the session UUID, the secret
+  (`QRandomGenerator::system()`) and the `InstanceFile`; builds the JSON
+  with `QJsonDocument`. If the file cannot be created, the RPC server
+  still runs, but external clients cannot authenticate (fail-closed).
+- `protocolrpc.cpp`: HMAC-SHA256 with `QMessageAuthenticationCode`.
 
-### Server verification (follow-up)
+### Mutual authentication
 
-The current design authenticates the *client* to the application, but
-not the other way around: A client connecting by port cannot verify that
-the peer is really LibrePCB. A malicious local process could squat the
-RPC port before the application starts and impersonate the application,
-or relay the handshake between a client and the real application (the
-user would then approve the client's key while the attacker sits in the
-middle). Note that Ed25519 authentication leaves no secret on the client
-side to harvest — the attacker can neither steal credentials nor replay
-a nonce-based proof — but a relayed connection can be observed and
-modified.
+- Client proof: `HMAC-SHA256(secret, "librepcb-client:" + server_nonce)`
+  in `authenticate.proof`; mandatory for the Ed25519 path, verified first
+  (before any user notification → processes of other users cannot spam
+  or social-engineer connection requests).
+- Server proof: `HMAC-SHA256(secret, "librepcb-server:" + client_nonce)`
+  in the `authenticate` result `proof`, only if the client sent a `nonce`
+  and only after the client proof was verified (no oracle). For the
+  interactive confirmation it is sent in advance as a result fragment of
+  the "waiting" notification, so clients can trust that notification and
+  a later denial.
+- Placed in `authenticate` (not `initialize`) to keep the frozen
+  `initialize` minimal. Security-wise equivalent: proofs are bound to
+  fresh nonces, and relaying is impossible since the port in a valid
+  instance file is held by the real server. The only practical
+  difference — errors before the server proof are unauthenticated — is
+  handled by the early notification and by clients not trusting such
+  errors.
+- Both proofs are optional at the API level: the (future) spawned-process
+  `token` path needs neither.
+- Clients: `librepcb-mcp` (`src/rpc/instance.rs`, `hmac` + `sha2`
+  crates), `dev/rpc-client` (`instance.py`, stdlib only), `dev/rpc-gui`.
+- Environment variable `LIBREPCB_INSTANCE=<session>` selects an instance
+  in the clients if several are running (default: the most recently
+  started one, by the lock file's mtime).
 
-To be fixed with: the instance file (see above) carries a random
-per-process `secret` (file mode 0600, so other users cannot read it),
-and `initialize` is extended to prove the server's knowledge of that
-secret with `HMAC-SHA256(secret, nonce)`. Clients disconnect on mismatch.
-Since the `initialize` structure is frozen forever, this is added
-additively as a *new result member* in a higher protocol version (old
-clients ignore unknown keys).
+### Known limitations
 
-Details (file layout, fallbacks, tests, GUI tool) to be worked out when
-implementing. Until then, clients connecting by port are unsafe in
-multi-user environments.
+- Clients in *another* sandbox (e.g. a Flatpak IDE) cannot see the host's
+  runtime directory and thus cannot connect.
+- `File::lock()` returns `Unsupported` on some exotic platforms; then the
+  instance file is written without lock (clients treat files whose lock
+  state cannot be determined as alive).
+- On Unix, clients do not verify the owner of the files (std has no
+  `getuid()`); they rely on the per-user directory permissions.

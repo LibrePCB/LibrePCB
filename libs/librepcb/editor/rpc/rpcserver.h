@@ -57,8 +57,8 @@ class ProjectEditor;
  * into the LibrePCB application:
  *
  * - It starts and stops the (Rust implemented) server, which listens on
- *   127.0.0.1 for msgpack-encoded RPC commands (see the specification
- *   in `dev/plans/rpc-server.md` and `rpc/api/`).
+ *   127.0.0.1 (on an ephemeral port) for msgpack-encoded RPC commands (see the
+ * specification in `dev/plans/rpc-server.md` and `rpc/api/`).
  * - It provides the command dispatcher which marshals incoming commands to
  *   the GUI thread (via `Qt::QueuedConnection`, asynchronously!) and
  *   dispatches them to the generated command classes (see `commands.cpp`).
@@ -67,11 +67,10 @@ class ProjectEditor;
  *   request-scoped messages (e.g. progress) in the meantime.
  * - It pushes application events (e.g. "project_opened") to all clients.
  *
- * @note The authentication of external clients (Ed25519 keys confirmed by
- *       the user) is implemented in the `authenticate` handler, see
- *       `api/protocolrpc.cpp`. The spawned-process token mechanism and the
- *       endpoint file for discovery are planned, see the RPC server
- *       documentation.
+ * @note The authentication (proofs based on the instance secret, Ed25519
+ *       keys confirmed by the user) is implemented in the `authenticate`
+ *       handler, see `api/protocolrpc.cpp`. The spawned-process token
+ *       mechanism is planned, see the RPC server documentation.
  */
 class RpcServer final : public QObject {
   Q_OBJECT
@@ -95,6 +94,14 @@ public:
    *        still fully alive, i.e. as the first step of the teardown)
    */
   ~RpcServer() noexcept override;
+
+  /**
+   * @brief Get the TCP port the server is listening on (on 127.0.0.1)
+   *
+   * The port is assigned by the operating system. Clients discover it
+   * through the instance file (see ::librepcb::editor::GuiApplication).
+   */
+  uint16_t getPort() const noexcept { return mPort; }
 
   /**
    * @brief Get the registry of RPC object handles

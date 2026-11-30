@@ -119,15 +119,16 @@ public:
   /**
    * @brief Get the path to the application's temporary directory
    *
-   * Typically returned paths:
+   * This is the subdirectory `tmp` of the per-user application directory
+   * (see #getInstancesDir() for its sibling). Typically returned paths:
    *
-   * - Windows: `C:/Users/$USER/AppData/Local/Temp/LibrePCB`
+   * - Windows: `C:/Users/$USER/AppData/Local/Temp/LibrePCB/tmp`
    * - MacOS: Random, e.g.
-   *   `/private/var/folders/g3/pffjr_y96bq06blnkf72x_hw0000gn/T/LibrePCB`
+   *   `/private/var/folders/g3/pffjr_y96bq06blnkf72x_hw0000gn/T/LibrePCB/tmp`
    * - Linux:
-   *   - `$XDG_RUNTIME_DIR/LibrePCB` -> `/run/user/$USER/LibrePCB`
-   *   - `$TMPDIR/runtime-$USER/LibrePCB` -> `/tmp/runtime-$USER/LibrePCB`
-   *   - `/tmp/runtime-$USER/LibrePCB`
+   *   - `$XDG_RUNTIME_DIR/LibrePCB/tmp` -> `/run/user/$USER/LibrePCB/tmp`
+   *   - `$TMPDIR/runtime-$USER/LibrePCB/tmp`
+   *   - `/tmp/runtime-$USER/LibrePCB/tmp`
    *
    * @note This function is thread-safe.
    *
@@ -153,6 +154,31 @@ public:
    * @return The random filepath to a non-existent file or folder.
    */
   static FilePath getRandomTempPath() noexcept;
+
+  /**
+   * @brief Get the path to the directory containing the instance files
+   *
+   * Every running application instance announces itself with an instance
+   * file in this directory, to be discovered by other processes of the
+   * same user (e.g. RPC clients). Typically returned paths:
+   *
+   * - Windows: `C:/Users/$USER/AppData/Local/Temp/LibrePCB/instances`
+   * - MacOS: Random, e.g.
+   *   `/private/var/folders/g3/pffjr_y96bq06blnkf72x_hw0000gn/T/LibrePCB/instances`
+   * - Linux (and other Unix systems):
+   *   - `$XDG_RUNTIME_DIR/LibrePCB/instances`
+   *   - `$TMPDIR/runtime-$USER/LibrePCB/instances`
+   *   - `/tmp/runtime-$USER/LibrePCB/instances`
+   * - Flatpak: `$XDG_RUNTIME_DIR/app/$FLATPAK_ID/LibrePCB/instances` (the
+   *   only part of the runtime directory which is shared with the host)
+   *
+   * @note This function is thread-safe.
+   *
+   * @return Guaranteed valid file path to a directory which is neither
+   *         shared between applications, nor shared between users.
+   *         However, the directory may not exist (yet).
+   */
+  static FilePath getInstancesDir() noexcept;
 
   /**
    * @brief Get the path to the cache directory

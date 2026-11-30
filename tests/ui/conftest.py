@@ -585,6 +585,18 @@ class LibrePcbFixture:
         # Disable desktop integration by default, since the notification
         # disturbes some tests.
         self.env["LIBREPCB_ENABLE_DESKTOP_INTEGRATION"] = "0"
+        # Use a separate runtime/temporary directory to isolate the instance
+        # files (see the RPC server documentation) from other LibrePCB
+        # processes. It must be private (0700), as required by Qt.
+        self.runtime_dir = os.path.join(self.tmpdir, "runtime")
+        os.makedirs(self.runtime_dir, mode=0o700)
+        if platform.system() == "Windows":
+            self.env["TEMP"] = self.env["TMP"] = self.runtime_dir
+        elif platform.system() == "Darwin":
+            self.env["TMPDIR"] = self.runtime_dir
+        else:
+            self.env["XDG_RUNTIME_DIR"] = self.runtime_dir
+        self.instances_dir = os.path.join(self.runtime_dir, "LibrePCB", "instances")
 
     def abspath(self, relpath):
         return os.path.join(self.tmpdir, relpath)

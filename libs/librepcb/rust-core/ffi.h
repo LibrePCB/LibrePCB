@@ -136,6 +136,12 @@ enum class InteractiveHtmlBomViewMode {
 };
 
 /**
+ * A file announcing a running process, see the documentation of the
+ * `instance_file` module for details.
+ */
+struct InstanceFile;
+
+/**
  * Interactive HTML BOM structure
  *
  * The top-level structure to build & generate a HTML BOM.
@@ -642,6 +648,28 @@ bool ffi_ibom_generate_html(const InteractiveHtmlBom * NONNULL obj,
                             QString * NONNULL err);
 
 /**
+ * Create a new [InstanceFile] object (see [InstanceFile::new])
+ *
+ * Returns null on error, with the error message written to `err`.
+ */
+InstanceFile *ffi_instance_file_new(const QString * NONNULL dir,
+                                    const QString * NONNULL name,
+                                    const QByteArray * NONNULL content,
+                                    QString * NONNULL err);
+
+/**
+ * Delete [InstanceFile] object (removes the files)
+ */
+void ffi_instance_file_delete(InstanceFile *obj);
+
+/**
+ * Replace the content of an [InstanceFile] (see [InstanceFile::update])
+ */
+bool ffi_instance_file_update(const InstanceFile * NONNULL obj,
+                              const QByteArray * NONNULL content,
+                              QString * NONNULL err);
+
+/**
  * Wrapper for [Length::from_nm_f]
  */
 bool ffi_length_from_nm_f(double val, int64_t * NONNULL out);
@@ -708,15 +736,15 @@ void ffi_renumber_components(const QStringList * NONNULL names,
 
 /**
  * Create a new [RpcServer] object, which immediately starts listening on
- * 127.0.0.1 (see `DEFAULT_PORT` / `MAX_PORT_ATTEMPTS` in
- * `rpc_server.rs` for the port selection).
+ * 127.0.0.1 on a port assigned by the operating system (returned through
+ * `port`).
  *
  * - `dispatch`/`cancel`/`ctx`: The command dispatcher and cancel callback.
  *   The `initialize` request (authentication) is dispatched through the
  *   dispatcher as well — the C++ side validates the token, and the reply
  *   to the request implicitly (un-)authenticates the connection.
  *
- * Returns null if the server could not be started (no free port / thread
+ * Returns null if the server could not be started (binding failed / thread
  * spawning failed).
  */
 RpcServer *ffi_rpc_server_new(RpcOnRequestCallback on_request,

@@ -85,21 +85,6 @@ use std::time::{Duration, Instant};
 use protocol::build_response;
 use rmpv::Value;
 
-/// The default TCP port of the RPC server: The letters "LP" (for
-/// LibrePCB) interpreted as a hexadecimal number: 0x4C50 = 19536.
-///
-/// If the port is already in use (e.g. by another LibrePCB instance), the
-/// server binds the next higher port instead (see [MAX_PORT_ATTEMPTS]).
-/// The port is in the IANA registered range, but (to the best of our
-/// knowledge) unassigned, and it's below the ephemeral port ranges of
-/// all major platforms, so it doesn't collide with outgoing connections.
-const DEFAULT_PORT: u16 = 19536; // "LP" = 0x4C50
-
-/// Maximum number of port binding attempts: The default port plus this
-/// many successors (see [DEFAULT_PORT]). Binding is a cheap syscall, so
-/// trying many ports is negligible.
-const MAX_PORT_ATTEMPTS: u16 = 100;
-
 /// Maximum number of *simultaneously active* connections. Additional
 /// connections are closed immediately (the client just sees the socket
 /// being closed). This bounds the number of connection threads and the
@@ -205,40 +190,20 @@ pub struct RpcServer {
 impl RpcServer {
   /// Create a new server, which immediately starts listening on 127.0.0.1.
   ///
-  /// The default port ([DEFAULT_PORT]) is used if possible; if it's
-  /// already in use (e.g. by another LibrePCB instance), the next higher
-  /// ports are tried ([MAX_PORT_ATTEMPTS] attempts). Binding a port is a
-  /// cheap syscall, so the fallback logic is negligible.
+  /// The port is assigned by the operating system (an ephemeral port) and
+  /// returned through `port`. Clients discover it through the instance
+  /// file of the application (see the `instance_file` module), so there is
+  /// no fixed default port which could be squatted by other processes.
   ///
-  /// Returns an error only if none of the attempted ports could be bound
-  /// (or if spawning the accept loop thread failed).
+  /// Returns an error if the port could not be bound (or if spawning the
+  /// accept loop thread failed).
   pub fn new(
     dispatch: DispatchFn,
     cancel: CancelFn,
     port: &mut u16,
   ) -> io::Result<Self> {
-    let mut listener = None;
-    let mut last_error: Option<io::Error> = None;
-    *port = DEFAULT_PORT;
-    for _ in 0..MAX_PORT_ATTEMPTS {
-      match TcpListener::bind(("127.0.0.1", *port)) {
-        Ok(l) => {
-          listener = Some(l);
-          break;
-        }
-        // The port is already in use → try the next higher one.
-        Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
-          last_error = Some(e);
-          *port += 1;
-        }
-        Err(e) => return Err(e),
-      }
-    }
-    let listener = listener.ok_or_else(|| {
-      last_error.unwrap_or_else(|| {
-        io::Error::new(io::ErrorKind::AddrInUse, "no free port available")
-      })
-    })?;
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    *port = listener.local_addr()?.port();
     listener.set_nonblocking(true)?;
 
     let inner = Arc::new(Inner {

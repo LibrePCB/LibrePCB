@@ -49,6 +49,7 @@
 #include <librepcb/core/application.h>
 #include <librepcb/core/attribute/attributetype.h>
 #include <librepcb/core/attribute/attributeunit.h>
+#include <librepcb/core/fileio/instancefile.h>
 #include <librepcb/core/fileio/transactionalfilesystem.h>
 #include <librepcb/core/library/library.h>
 #include <librepcb/core/norms.h>
@@ -98,12 +99,24 @@ struct TabDataTransfer {
  *  Constructors / Destructor
  ******************************************************************************/
 
+/// Generate the random secret of this process (see
+/// GuiApplication::getInstanceSecret()).
+static QByteArray generateInstanceSecret() noexcept {
+  QByteArray secret(32, Qt::Uninitialized);
+  QRandomGenerator::system()->fillRange(
+      reinterpret_cast<quint32*>(secret.data()),
+      secret.size() / sizeof(quint32));
+  return secret;
+}
+
 GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
                                const UiTheme* const& theme,
                                QObject* parent) noexcept
   : QObject(parent),
     mWorkspace(ws),
     mTheme(theme),
+    mInstanceId(Uuid::createRandom()),
+    mInstanceSecret(generateInstanceSecret()),
     mLibrariesContainStandardComponents(false),
     mPreviewLayers(GraphicsLayerList::previewLayers(&ws.getSettings())),
     mLibraryElementCache(new LibraryElementCache(ws.getLibraryDb())),
@@ -348,17 +361,25 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
   // To allow opening files by the MacOS Finder, install event filter.
   qApp->installEventFilter(this);
 
+  // Announce this instance to other processes (e.g. RPC clients).
+  updateInstanceFile();
+
   // Start/stop RPC server according configuration in workspace settings.
+  // The instance file is updated accordingly, and it never refers to a port
+  // which is no longer served (thus updated *before* stopping the server).
   auto updateRpcServerEnabled = [this]() {
     const bool enable = mWorkspace.getSettings().enableRpcServer.get();
     if (enable && (!mRpcServer)) {
       try {
         mRpcServer = std::make_unique<RpcServer>(*this);
+        updateInstanceFile();
       } catch (const Exception& e) {
         qCritical() << "Failed to start RPC server:" << e.getMsg();
       }
     } else if ((!enable) && mRpcServer) {
-      mRpcServer.reset();
+      std::unique_ptr<RpcServer> server = std::move(mRpcServer);
+      updateInstanceFile();
+      server.reset();
     }
   };
   updateRpcServerEnabled();
@@ -370,6 +391,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
 }
 
 GuiApplication::~GuiApplication() noexcept {
+  mInstanceFile.reset();  // Remove it before the RPC server is stopped.
   mRpcServer.reset();  // Blocks until RPC server is stopped.
   mProjectLibraryUpdater.reset();
 }
@@ -1157,6 +1179,36 @@ void GuiApplication::updateDesktopIntegrationNotification() noexcept {
     mNotifications->push(mNotificationDesktopIntegration);
   } else {
     mNotificationDesktopIntegration->dismiss();
+  }
+}
+
+void GuiApplication::updateInstanceFile() noexcept {
+  // Note: The format of this file is documented in the RPC server
+  // documentation and is considered as a public API (keep it compatible!).
+  QJsonObject obj;
+  obj["format"] = 1;
+  obj["version"] = Application::getVersion();
+  obj["pid"] = QCoreApplication::applicationPid();
+  obj["session"] = mInstanceId.toStr();
+  obj["workspace"] = mWorkspace.getPath().toStr();
+  obj["rpc_port"] = mRpcServer ? QJsonValue(mRpcServer->getPort())
+                               : QJsonValue(QJsonValue::Null);
+  obj["secret"] = QString::fromLatin1(mInstanceSecret.toHex());
+  const QByteArray content = QJsonDocument(obj).toJson();
+
+  try {
+    if (mInstanceFile) {
+      mInstanceFile->update(content);
+    } else {
+      const FilePath dir = Application::getInstancesDir();
+      mInstanceFile =
+          std::make_unique<InstanceFile>(dir, mInstanceId.toStr(), content);
+      qInfo().noquote()
+          << "Instance file:"
+          << dir.getPathTo(mInstanceId.toStr() % ".json").toNative();
+    }
+  } catch (const Exception& e) {
+    qCritical() << "Failed to write instance file:" << e.getMsg();
   }
 }
 

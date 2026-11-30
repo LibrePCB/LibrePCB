@@ -42,7 +42,7 @@ libraries, rule checks, graphics export, smoke test & docs) are done.
 ┌───────────────▽──────────────────────────────────────────────┐
 │ dev/rpc-gui  (client.py port deferred, api import switched)   │
 └───────────────────────────────────────────────────────────────┘
-                ▼ TCP, MessagePack, 127.0.0.1:19536
+                ▼ TCP, MessagePack, 127.0.0.1:<port from instance file>
          LibrePCB GUI (RPC server, protocol v2)
 ```
 
@@ -74,9 +74,11 @@ import librepcb_rpc
 # gitignored ".config.json" in their app directory).
 keypair = librepcb_rpc.generate_keypair()
 
-# connect(): TCP to the default port (19536) -> initialize (negotiated
-# protocol version is verified against the generated PROTOCOL_VERSION)
-# -> authenticate (sends the derived pubkey + the nonce proof). Raises
+# connect(): find_instance() (instance file discovery) -> TCP to its
+# port -> initialize (negotiated protocol version is verified against the
+# generated PROTOCOL_VERSION) -> authenticate (sends the instance proof,
+# the derived pubkey + the nonce signature, and verifies the server's
+# proof). Raises
 # the generated error classes on failure, e.g. RpcAccessDenied when the
 # user denies the interactive connection request.
 conn = librepcb_rpc.connect(name="librepcb-mcp", keypair=keypair)

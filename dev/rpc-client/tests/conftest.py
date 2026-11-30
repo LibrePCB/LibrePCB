@@ -18,6 +18,15 @@ import librepcb_rpc
 # The nonce which the mock server challenges every client with.
 NONCE = "mock-nonce"
 
+# The instance secret and session of the mock server.
+SECRET = bytes(range(32))
+SESSION = "session-uuid"
+
+
+def mock_instance(port):
+    """The instance file data of the mock server."""
+    return librepcb_rpc.Instance(session=SESSION, port=port, secret=SECRET)
+
 
 class MockServer:
     """A minimal RPC server for testing the client library."""
@@ -42,17 +51,26 @@ class MockServer:
             self.respond(message[1], 0, {"protocol": 1, "nonce": NONCE})
         elif message[2] == "authenticate":
             params = message[3]
+            instance = mock_instance(self.port)
             try:
+                if params["proof"] != instance.client_proof(NONCE):
+                    raise ValueError("invalid instance proof")
                 verify_key = VerifyKey(bytes.fromhex(params["pubkey"]))
                 verify_key.verify(NONCE.encode(),
-                                 bytes.fromhex(params["proof"]))
+                                 bytes.fromhex(params["signature"]))
             except Exception:
                 self.respond(message[1], 33,
                              {"message": "Access denied: invalid proof"})
                 return
             self.respond(message[1], 0, {
                 "server": "librepcb", "version": "2.2.0-unstable",
-                "session": "session-uuid"})
+                "session": SESSION,
+                "proof": self.server_proof(params["nonce"])})
+
+    def server_proof(self, client_nonce):
+        """The proof of the server over the nonce of the client."""
+        return mock_instance(self.port)._proof("librepcb-server:",
+                                               client_nonce)
 
     def handle_echo(self, message):
         """Respond with the request params as the result."""
@@ -132,6 +150,7 @@ def server():
 def conn(server, keypair):
     """An authenticated connection to the mock server."""
     connection = librepcb_rpc.connect(
-        name="test-client", keypair=keypair, port=server.port, timeout=5)
+        name="test-client", keypair=keypair,
+        instance=mock_instance(server.port), timeout=5)
     yield connection
     connection.close()

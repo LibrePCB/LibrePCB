@@ -153,7 +153,7 @@ class Gui(ns.AppWindow):
             return
         try:
             self.client = RpcClient()
-        except OSError:
+        except (OSError, LookupError):
             return  # The application is not running (yet).
         self.connected = True
         self._log("  Connected. Now authenticate.")
@@ -175,7 +175,7 @@ class Gui(ns.AppWindow):
             self.client = RpcClient()
             self.connected = True
             self._log("  Connected. Now authenticate.")
-        except OSError as e:
+        except (OSError, LookupError) as e:
             self._log(f"  Connection failed: {e}")
 
     @slint.callback
@@ -211,12 +211,15 @@ class Gui(ns.AppWindow):
             self.pending = False
             return
         key, pubkey_hex = KEYPAIR
-        proof = key.sign(str(payload["nonce"]).encode()).signature.hex()
+        nonce = str(payload["nonce"])
+        signature = key.sign(nonce.encode()).signature.hex()
         try:
             self.client.pending_msgid = self.call(
                 "authenticate",
-                {"name": "librepcb-rpc-gui", "pubkey": pubkey_hex,
-                 "proof": proof})
+                {"name": "librepcb-rpc-gui",
+                 "nonce": self.client.client_nonce,
+                 "proof": self.client.instance.client_proof(nonce),
+                 "pubkey": pubkey_hex, "signature": signature})
             self.pending = True
         except OSError as e:
             self._log(f"  Send failed: {e}")
@@ -423,6 +426,8 @@ class Gui(ns.AppWindow):
                     else:
                         self._log(f"☼ {fmt_value(msg[2])}")
                     self.progress = msg[2].get("progress", 0)
+                    if msg[1] == self.client.pending_msgid:
+                        self._verify_server(msg[2].get("result"))
                     continue
                 if isinstance(msg, list) and len(msg) == 4 and msg[0] == 1:
                     self._handle_response(received_at, msg[1], msg[2], msg[3])
@@ -446,7 +451,11 @@ class Gui(ns.AppWindow):
             # (un-)authenticates.
             self.client.pending_msgid = None
             self.pending = False
-            self.authenticated = status == 0
+            self._verify_server(payload if status == 0 else None)
+            self.authenticated = (status == 0) and self.client.server_verified
+            if not self.client.server_verified:
+                self._log("✘ The server could not prove its identity, "
+                          "do not trust its responses!")
         duration = f" ({int((received_at - sent_at) * 1000)} ms)"
         if status == 0:
             self._log(f"✔ {method}: {fmt_value(payload)}{duration}")
@@ -455,6 +464,13 @@ class Gui(ns.AppWindow):
             self._log(f"✘ {method}: {status} {message}{duration}")
         if handler:
             handler(status, payload)
+
+    def _verify_server(self, data):
+        """Verify the server's proof of identity (in the authenticate
+        result, or in advance in a notification)."""
+        if isinstance(data, dict) and self.client.instance.verify_server_proof(
+                self.client.client_nonce, data.get("proof")):
+            self.client.server_verified = True
 
     def _log(self, text):
         self._log_lines.append(f"[{time.strftime('%H:%M:%S')}] {text}")

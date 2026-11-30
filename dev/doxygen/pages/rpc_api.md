@@ -531,7 +531,7 @@ Handshake and version negotiation. The first message of a connection must be thi
 | Name | Type | Description |
 |------|------|-------------|
 | `protocol` | `int` | The negotiated protocol version of this connection. |
-| `nonce` | `string` | A fresh random challenge for this connection, to be signed in the `proof` argument of the subsequent `authenticate` request. |
+| `nonce` | `string` | A fresh random challenge for this connection: The subsequent `authenticate` request proves the identity of the client over it (see the `proof` and `signature` arguments). |
 
 
 **Since:** 2.2.0
@@ -540,15 +540,17 @@ Handshake and version negotiation. The first message of a connection must be thi
 
 ### authenticate {#doc_rpc_api_method_authenticate}
 
-Authenticate the connection. Must be called after `initialize`, before any other request. Two mechanisms are planned: External clients prove possession of an Ed25519 private key whose public key the user has confirmed in the application (unknown keys are confirmed interactively, known keys are accepted silently), and processes spawned by the application itself simply pass the token they received out-of-band (e.g. by an environment variable). The spawned-process mechanism is not implemented yet, i.e. the token argument is currently always rejected.
+Authenticate the connection (and verify the server's identity). Must be called after `initialize`, before any other request. Two mechanisms are planned: External clients prove that they have read the instance file (`proof`) and possession of an Ed25519 private key whose public key the user has confirmed in the application (`pubkey` + `signature`; unknown keys are confirmed interactively, known keys are accepted silently). Processes spawned by the application itself simply pass the token they received out-of-band (e.g. by an environment variable). The spawned-process mechanism is not implemented yet, i.e. the token argument is currently always rejected. See the transport protocol documentation for details about the instance file and the proofs.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `name` | `string` | An arbitrary name identifying the client application. |
-| `pubkey` | `string?` | The Ed25519 public key of an external client, as 64 hex characters. If provided, `proof` must contain the signature of the `nonce` from the `initialize` response (64 bytes, hex encoded). |
-| `proof` | `string?` | The Ed25519 signature (128 hex characters) over the `nonce`, proving possession of the private key belonging to `pubkey`. |
+| `nonce` | `string?` | A fresh random challenge of the client (32 to 256 characters, at least 128 bits of randomness, e.g. 64 hex characters). If provided, the server proves its identity with the `proof` member of the result. |
+| `proof` | `string?` | The instance proof of the client: HMAC-SHA256 (64 lowercase hex characters) over the string `librepcb-client:` followed by the `nonce` from the `initialize` response, keyed with the instance secret (the decoded `secret` of the instance file). Mandatory for authenticating with `pubkey`. |
+| `pubkey` | `string?` | The Ed25519 public key of an external client, as 64 hex characters. If provided, `signature` and `proof` are mandatory. |
+| `signature` | `string?` | The Ed25519 signature (128 hex characters) over the `nonce` from the `initialize` response, proving possession of the private key belonging to `pubkey`. |
 | `token` | `string?` | The token received out-of-band from the application which spawned this process. Only valid for the lifetime of the spawning application instance. Not implemented yet: The argument is currently always rejected. |
 
 **Result:**
@@ -559,7 +561,8 @@ Authenticate the connection. Must be called after `initialize`, before any other
 |------|------|-------------|
 | `server` | `string` | Always "librepcb", so clients can verify the server. |
 | `version` | `string` | The application version. |
-| `session` | `string` | A UUID identifying the running application process (changes on every application restart). |
+| `session` | `string` | A UUID identifying the running application process (changes on every application restart). Identical to the `session` of the instance file. |
+| `proof` | `string?` | The instance proof of the server (only if the client provided a `nonce`): HMAC-SHA256 (64 lowercase hex characters) over the string `librepcb-server:` followed by the client's `nonce`, keyed with the instance secret. Clients must verify it before trusting anything else received from the server. Note that it may be delivered in advance by a notification (e.g. while the user is asked for confirmation). |
 
 
 **Since:** 2.2.0

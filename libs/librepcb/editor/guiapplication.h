@@ -28,6 +28,7 @@
 
 #include <librepcb/core/fileio/filepath.h>
 #include <librepcb/core/fileio/transactionalfilesystem.h>
+#include <librepcb/core/types/uuid.h>
 
 #include <QtCore>
 
@@ -38,6 +39,7 @@
  ******************************************************************************/
 namespace librepcb {
 
+class InstanceFile;
 class RuleCheckMessage;
 class Workspace;
 struct UiTheme;
@@ -76,6 +78,26 @@ public:
                           const UiTheme* const& theme,
                           QObject* parent = nullptr) noexcept;
   ~GuiApplication() noexcept override;
+
+  // Instance
+  /**
+   * @brief Get the UUID identifying this application process
+   *
+   * Changes on every application restart. Also used as the name of the
+   * instance file (see ::librepcb::Application::getInstancesDir()).
+   */
+  const Uuid& getInstanceId() const noexcept { return mInstanceId; }
+
+  /**
+   * @brief Get the random secret of this application process
+   *
+   * Written to the instance file (which is only accessible by the current
+   * user) and used by the RPC server to prove the identity of both the
+   * server and its clients, see the RPC server documentation.
+   */
+  const QByteArray& getInstanceSecret() const noexcept {
+    return mInstanceSecret;
+  }
 
   // Workspace
   Workspace& getWorkspace() noexcept { return mWorkspace; }
@@ -165,6 +187,7 @@ private:
   void updateLibrariesContainStandardComponents() noexcept;
   void updateNoLibrariesInstalledNotification() noexcept;
   void updateDesktopIntegrationNotification() noexcept;
+  void updateInstanceFile() noexcept;
 
   void moveTab(int srcWindowId, int srcSectionIndex, int srcTabIndex,
                int dstWindowId, int dstSectionIndex, int dstTabIndex,
@@ -173,6 +196,8 @@ private:
 
   Workspace& mWorkspace;
   const UiTheme* const& mTheme;
+  const Uuid mInstanceId;
+  const QByteArray mInstanceSecret;
   bool mLibrariesContainStandardComponents;
   std::unique_ptr<GraphicsLayerList> mPreviewLayers;
   std::shared_ptr<LibraryElementCache> mLibraryElementCache;
@@ -188,6 +213,7 @@ private:
   std::unique_ptr<ProjectLibraryUpdater> mProjectLibraryUpdater;
   std::shared_ptr<UiObjectList<MainWindow, int>> mWindows;
   std::unique_ptr<RpcServer> mRpcServer;
+  std::unique_ptr<InstanceFile> mInstanceFile;
   QTimer mSaveOpenedWindowsCountdown;
 
   // Cache
