@@ -61,7 +61,7 @@
 #include <librepcb/core/project/projectloader.h>
 #include <librepcb/core/project/schematic/schematicpainter.h>
 #include <librepcb/core/utils/toolbox.h>
-#include <librepcb/rust-core/ffi.h>
+#include <librepcb/librepcb-mcp-rs/ffi.h>
 
 #include <QtCore>
 
@@ -1697,7 +1697,8 @@ int CommandLineInterface::runMcpServer() const noexcept {
   const QString configDir =
       QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
   const QString version = Application::getVersion();
-  return rs::ffi_run_mcp_server(&configDir, &version);
+  return rs::ffi_run_mcp_server(configDir.toUtf8().constData(),
+                                version.toUtf8().constData());
 }
 
 bool CommandLineInterface::openStep(const QString& filePath, bool minify,

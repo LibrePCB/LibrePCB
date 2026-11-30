@@ -46,6 +46,7 @@
 #include <librepcb/core/types/fileproofname.h>
 #include <librepcb/core/types/length.h>
 #include <librepcb/core/types/point.h>
+#include <librepcb/core/types/url.h>
 #include <librepcb/core/types/uuid.h>
 #include <librepcb/core/types/version.h>
 #include <type_traits>
@@ -181,11 +182,15 @@ inline QVariant toVariant(const Alignment& obj) noexcept {
   return (h == v) ? h : (h.toString() + "_" + v.toString());
 }
 
+inline QVariant toVariant(const Url& obj) noexcept {
+  return obj.toQUrl().toString(QUrl::FullyEncoded);
+}
+
 inline QVariant toVariant(const Resource& obj) noexcept {
   return QVariantMap({
       {"name", *obj.getName()},
       {"media_type", obj.getMediaType()},
-      {"url", obj.getUrl().toString(QUrl::FullyEncoded)},
+      {"url", toVariant(obj.getUrl())},
   });
 }
 

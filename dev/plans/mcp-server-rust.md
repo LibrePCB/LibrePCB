@@ -10,7 +10,7 @@ outdated against the new RPC API).
 | Component | Location | LoC |
 |---|---|---|
 | CLI command `mcp` | `apps/librepcb-cli/commandlineinterface.cpp` | ~25 |
-| FFI | `libs/librepcb/rust-core/src/ffi/mcp_ffi.rs` | 15 |
+| FFI (own `ffi.h`, linked only into the CLI) | `libs/librepcb/librepcb-mcp-rs/src/ffi.rs` | ~25 |
 | RPC client crate + mock server | `libs/librepcb/librepcb-rpc-rs/` | ~830 (after `cargo fmt`) |
 | MCP crate (protocol, session, tools) | `libs/librepcb/librepcb-mcp-rs/src/` | ~7600 (after `cargo fmt`) |
 | Instructions and help topics | `libs/librepcb/librepcb-mcp-rs/docs/*.md` | ~270 |

@@ -35,8 +35,10 @@ MCP client ──stdio, JSON-RPC 2.0──▶ librepcb-cli mcp
   stdio layer (`initialize`, `ping`, `tools/list`, `tools/call`,
   `resources/list`, `resources/read`, cancellation, progress), the
   connection management, the tools and all conversion/composition logic.
-  It is a dependency of `rust-core`, which exposes it through the FFI, so
-  the existing Corrosion/cbindgen integration builds it.
+  It is a separate Corrosion crate with its own cbindgen-generated
+  `ffi.h` (function `ffi_run_mcp_server()`, plain UTF-8 C strings, no Qt),
+  linked only into `librepcb-cli` (not into the GUI application, and
+  independent of `rust-core`).
 - **`librepcb-cli mcp`** only determines the configuration directory and
   calls the FFI function, which blocks until stdin is closed. stdout is
   reserved for MCP messages (the command never prints anything itself),

@@ -6,8 +6,15 @@ description = "MCP server for LibrePCB, bridging to the RPC server of the applic
 license = "GPL-3.0-or-later"
 publish = false
 
+[lib]
+crate-type = ["lib", "staticlib"]
+
 [features]
 fail-on-warnings = ["librepcb-rpc/fail-on-warnings"]
+ffi = ["dep:cbindgen"]
+
+[build-dependencies]
+cbindgen = { version = "0.27", optional = true }
 
 [dependencies]
 librepcb-rpc = { path = "../librepcb-rpc-rs" }
