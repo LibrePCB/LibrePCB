@@ -35,7 +35,8 @@ pub fn register_first(tools: &mut Vec<Tool>) {
     description: "Get reference documentation. Topics: 'strategy' (design guidelines: schematic/board layout, when to run which \
       check), 'workflow-project' (complete PCB \
       project, step by step), 'workflow-library' (creating/editing symbols, packages, \
-      components, devices), 'sexpr' (S-expression item templates for 'edit', with \
+      components, devices), 'library-conventions' (naming, symbol and package \
+      design rules), 'sexpr' (S-expression item templates for 'edit', with \
       placeholders), 'layers', 'conventions', 'rpc' (the low-level RPC API index for \
       rpc_call) and 'rpc:<Class>' (e.g. 'rpc:BoardEditor').",
     schema: obj(vec![("topic", s("The topic, e.g. 'sexpr'"))], &["topic"]),
@@ -135,7 +136,10 @@ pub fn register_last(tools: &mut Vec<Tool>) {
       checks) or the check of a library element editor ('library'). Returns the \
       messages with severity and location (center and size in mm). Approved \
       messages are hidden unless 'include_approved'. Messages can not be approved \
-      through this tool: fix them, or explain intended ones to the user.",
+      through this tool: fix them, or explain intended ones to the user. Also returns \
+      'guideline_warnings' (design conventions not covered by LibrePCB, e.g. net \
+      labels, grid, trace angles, silkscreen visibility): fix them too before \
+      finishing.",
     schema: obj(
       vec![
         ("check", e(&["erc", "drc", "library"], "Which check")),
@@ -768,7 +772,20 @@ fn run_checks(ctx: &Ctx, args: &J) -> R<Out> {
     }
     messages.push(msg);
   }
-  let result = json!({"counts": counts, "approved_hidden": if include_approved { 0 } else { approved_count }, "messages": messages});
+  let mut result = json!({"counts": counts, "approved_hidden": if include_approved { 0 } else { approved_count }, "messages": messages});
+  // Guideline checks of the MCP server (conventions not covered by LibrePCB).
+  let guidelines = match check {
+    "erc" => super::lint::schematic(ctx, &model::project(ctx, args)?)?,
+    "drc" => {
+      let prj = model::project(ctx, args)?;
+      let board = prj.board(args)?;
+      super::board::lint(ctx, &prj, &board)?
+    }
+    _ => super::lint::library(ctx, &handle)?,
+  };
+  if !guidelines.is_empty() {
+    result["guideline_warnings"] = json!(guidelines);
+  }
   Ok(Out::Json(result))
 }
 

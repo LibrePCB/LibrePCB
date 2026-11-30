@@ -135,6 +135,23 @@ pub struct Comp {
   pub mpn: Option<String>,
   /// Manufacturer of the first part of the first assembly option.
   pub manufacturer: Option<String>,
+  /// Attributes (as RPC `Attribute` objects).
+  pub attributes: Vec<J>,
+}
+
+/// The attributes of a library component or component instance as RPC
+/// `Attribute` objects.
+pub fn attributes(item: &S) -> Vec<J> {
+  item
+    .all("attribute")
+    .map(|a| {
+      let unit = a.val("unit").filter(|u| *u != "none");
+      json!({
+        "name": a.first().unwrap_or(""), "type": a.val("type").unwrap_or("string"),
+        "value": a.val("value").unwrap_or(""), "unit": unit,
+      })
+    })
+    .collect()
 }
 
 /// A net of the circuit.
@@ -180,6 +197,7 @@ impl Circuit {
             .and_then(|p| p.val("manufacturer"))
             .filter(|m| !m.is_empty())
             .map(str::to_string),
+          attributes: attributes(c),
         }
       })
       .collect();
@@ -516,5 +534,34 @@ pub fn prj_lib_get(ctx: &Ctx, prj: &J, ty: &str, uuid: &str) -> R<S> {
   ) {
     Ok(r) => content(&r),
     Err(_) => lib_get(ctx, ty, uuid),
+  }
+}
+
+/// Run a composite modification of a project as one unit: if it fails,
+/// all undo steps it made are reverted (so nothing is left behind).
+pub fn with_rollback<T>(ctx: &Ctx, prj: &J, f: impl FnOnce() -> R<T>) -> R<T> {
+  let state = |ctx: &Ctx| -> R<J> {
+    Ok(ctx.rpc("UndoStack/get", json!({"obj": prj}))?["id"].clone())
+  };
+  let before = state(ctx)?;
+  match f() {
+    Ok(v) => Ok(v),
+    Err(e) => {
+      let mut undone = 0;
+      while undone < 500 && state(ctx).is_ok_and(|s| s != before) {
+        if ctx.rpc("UndoStack/undo", json!({"obj": prj})).is_err() {
+          break;
+        }
+        undone += 1;
+      }
+      if undone > 0 {
+        Err(crate::util::ToolError(format!(
+          "{} (The partial changes of this call were undone, nothing changed.)",
+          e.0
+        )))
+      } else {
+        Err(e)
+      }
+    }
   }
 }

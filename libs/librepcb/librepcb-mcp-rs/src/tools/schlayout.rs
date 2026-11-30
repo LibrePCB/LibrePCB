@@ -56,7 +56,7 @@ fn symbol_points(sym: &S) -> Vec<[f64; 2]> {
 }
 
 /// The approximate box of a text (stroke font, ~0.7 * height per char).
-fn text_box(t: &S, name: &str, value: &str) -> Option<BBox> {
+pub fn text_box(t: &S, name: &str, value: &str) -> Option<BBox> {
   let p = t.point("position")?;
   let h = t.num("height").unwrap_or(2.5);
   let text = t
@@ -165,7 +165,7 @@ pub fn symbol_boxes(ctx: &Ctx, prj: &J, sheet: &J) -> R<Vec<SymBox>> {
 }
 
 /// Whether two boxes overlap by more than a small tolerance.
-fn overlap(a: BBox, b: BBox) -> bool {
+pub fn overlap(a: BBox, b: BBox) -> bool {
   const TOL: f64 = 0.3;
   a[0][0] < b[1][0] - TOL
     && b[0][0] < a[1][0] - TOL

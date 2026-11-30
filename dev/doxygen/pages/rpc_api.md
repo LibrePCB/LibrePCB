@@ -1484,8 +1484,8 @@ Remove the schematic sheet from the project, including all its content. Componen
 ### SchematicEditor/edit {#doc_rpc_api_method_SchematicEditor_edit}
 
 Add, update and remove items of the schematic, as one undo command (see "Item editing" in the API conventions). The items are exactly as within the `schematic.lp` file (see `get`).
-Supported S-expression types for `add`: `netsegment`, `polygon` and `text`. For `update`: `polygon` and `text` (net segments can not be updated in place: to modify one, add the new one with a new UUID and remove the old one in the same call; pins which stay connected keep their net and their board traces).
-Net segments: Each segment belongs to one existing net (see `Net.add`), and contains junctions, lines and labels. Line ends refer to a junction of the same segment or to a symbol pin (`(symbol <symbol-uuid>) (pin <lib-pin-uuid>)`), which allows to draw any kind of wire, from pin to pin or between many pins. Pins which are not connected to any net yet are connected to the net of the segment automatically. Pins which are connected to another net cause an error (use `Net.merge` first). All lines of a segment must be connected to each other (this is not checked).
+Supported S-expression types for `add`: `netsegment`, `polygon` and `text`. For `update`: `polygon` and `text` (net segments can not be updated in place: to modify one, add the new one with a new UUID and remove the old one in the same call; the new one must connect all pins of the old one, and these pins keep their net and their board traces).
+Net segments: Each segment belongs to one existing net (see `Net.add`), and contains junctions, lines and labels. Line ends refer to a junction of the same segment or to a symbol pin (`(symbol <symbol-uuid>) (pin <lib-pin-uuid>)`), which allows to draw any kind of wire, from pin to pin or between many pins. Pins which are not connected to any net yet are connected to the net of the segment automatically. Pins which are connected to another net cause an error (use `Net.merge` first). All lines at a pin must be in the same segment: existing segments (of the same net) with lines at pins of a new segment are merged into the new segment, so wires, labels or supply symbols can be added to already wired pins. All lines of a segment must be connected to each other (this is not checked).
 `remove` accepts UUIDs of symbols (the symbol and the wires attached to its pins are removed; the component is removed when its last symbol is removed), net segments, lines, labels and junctions within net segments (remaining wires are split into separate net segments automatically), polygons and texts. Pins which lose their last wire are disconnected from their net, which also removes the board traces attached to the corresponding pads.
 
 **Params:**
@@ -1600,7 +1600,7 @@ Add a new component to the circuit, and its first gate as symbol to the schemati
 | `part` | `Part?` | The part to add (only relevant together with `device`). |
 | `name` | `string` | The designator, e.g. "R1". If omitted, the next free designator is assigned automatically. |
 | `value` | `string` | The value. If omitted, the default value of the component is used. |
-| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) (default: `[]`) | The attributes of the component instance. |
+| `attributes` | `array` of [`Attribute`](@ref doc_rpc_api_type_Attribute) | The attributes of the component instance (replaces all of them). If omitted, the default attributes of the component are used. |
 | `position` | `Point` | The symbol position. |
 | `rotation` | `Angle` (default: `0`) | The symbol rotation. |
 | `mirror` | `bool` (default: `false`) | Whether the symbol is mirrored. |

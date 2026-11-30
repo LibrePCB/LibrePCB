@@ -13,11 +13,16 @@ something else, follow the user.
   other with 10-20 mm space between parts and groups, so names, values
   and wires do not overlap. Supply on top, ground at the bottom.
 - **Connections:**
-  - Supply nets (GND, VCC, +3V3, VBAT, ...): supply symbols at the pins
-    (`schematic_connect` does it by default), never long supply wires.
+  - Supply nets (GND, VCC, +3V3, VBAT, ...): always supply symbols at the
+    pins (`schematic_connect` does it by default), never net labels and
+    never long supply wires. A slight overlap is better than a label.
   - Neighbouring parts (e.g. resistor to LED): direct wires (style
     'wire'), place the parts so the pins line up (same x or y).
   - Nets between distant groups or sheets: net labels (style 'label').
+    Labels are horizontal and lie on their wire (`schematic_connect`
+    places them so); they must not overlap symbols.
+  - Name a net only if it gets a net label (otherwise the name is not
+    visible); other nets keep their automatic name.
   - Avoid wires crossing symbols or other wires.
 - **Review:** fix all `warnings` of `parts_add`/`parts_modify`
   (overlapping parts, outside the frame), check the ERC messages returned
@@ -27,6 +32,9 @@ something else, follow the user.
 
 - **Setup first:** outline, layer count and DRC settings of the
   manufacturer (`board_setup`).
+- **Grid:** place all devices on the board grid (`board_place` snaps to
+  it; default 0.635 mm, fine for SMD; 1.27/2.54 mm only for very simple
+  THT boards). Deviate (`off_grid`) only as exception for single devices.
 - **Placement:** all parts inside the outline (fix the `warnings` of
   `board_place`), connectors at the edge, by signal flow so nets do not
   need to cross, decoupling capacitors next to their IC pins, keep
@@ -40,6 +48,11 @@ something else, follow the user.
   Pads of one signal of a part (e.g. 4-pin tactile switches) need traces
   between them. `board_route` rejects traces violating clearances: then
   choose other corner points (go around obstacles) instead of forcing it.
+- **Texts last:** ignore name/value texts while placing and routing (the
+  package defaults are fine). When the board is routed, move only the
+  texts which collide (`board_place` 'texts'): silkscreen must stay
+  visible after assembly, so never over package outlines (courtyards do
+  not matter) or pads, and inside the board.
 - **Rip-up:** if the routing gets messy, remove it with `board_unroute`
   (by net, area or all) and redo it with a better plan; do not patch.
 

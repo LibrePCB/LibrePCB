@@ -5,6 +5,7 @@ mod clearance;
 mod general;
 mod libcreate;
 mod library;
+mod lint;
 mod partinfo;
 mod project;
 mod schematic;

@@ -32,6 +32,11 @@ pub fn topics() -> Vec<(&'static str, &'static str, &'static str)> {
       "S-expression item templates for 'edit'",
       include_str!("../docs/sexpr.md"),
     ),
+    (
+      "library-conventions",
+      "Library conventions: naming, symbol pins/texts, package layers",
+      include_str!("../docs/library-conventions.md"),
+    ),
     ("layers", "Layer names", include_str!("../docs/layers.md")),
     (
       "conventions",

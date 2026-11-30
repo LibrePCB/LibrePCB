@@ -52,10 +52,12 @@ pub fn register(tools: &mut Vec<Tool>) {
   tools.push(Tool {
     name: "symbol_create",
     description: "Create a schematic symbol in a local library: pins and a rectangular \
-      body, with name ({{NAME}}) and value ({{VALUE}}) texts above and below the body. \
-      Use a 2.54 mm grid (pins and body corners), origin near the body center, inputs \
-      left, outputs right, supply top/bottom. The symbol is saved (needed before using \
-      it in a component). Returns the library check result.",
+      body, with name ({{NAME}}) and value ({{VALUE}}) texts on the top-left and \
+      bottom-left body corners. Use a 2.54 mm grid (pins and body corners), origin \
+      near the body center, ICs with pins on the left and right side only (inputs \
+      left, outputs right, grouped by function; see help('library-conventions')). \
+      The symbol is saved (needed before using it in a component). Returns the \
+      library check result.",
     schema: obj(props, &["name", "pins", "body_from", "body_to"]),
     read_only: false,
     handler: symbol_create,
@@ -82,7 +84,7 @@ pub fn register(tools: &mut Vec<Tool>) {
       ),
     ),
     ("body", pt("Size [width, height] of the package body, centered at the origin; default: around the pads")),
-    ("courtyard_margin", n("Courtyard distance to body and pads, default 0.25")),
+    ("courtyard_margin", n("Courtyard distance to body and pads, default 0.2 (SMT) or 0.4 (THT)")),
     ("legend", b("Draw the body outline and a pin 1 marker on the top silkscreen, default false")),
     ("assembly_type", e(&["smt", "tht", "mixed", "none", "other"], "Default: derived from the pads; 'none' for footprints without part to mount (e.g. test pads, logos)")),
     (
@@ -356,8 +358,9 @@ fn symbol_create(ctx: &Ctx, args: &J) -> R<Out> {
     vertices_sexpr(&rect_path(p1, p2))
   ));
   for (layer, value, y, valign) in [
-    ("sym_names", "{{NAME}}", y1 + 1.27, "bottom"),
-    ("sym_values", "{{VALUE}}", y0 - 1.27, "top"),
+    // Library conventions: exactly on the top-left / bottom-left corner.
+    ("sym_names", "{{NAME}}", y1, "bottom"),
+    ("sym_values", "{{VALUE}}", y0, "top"),
   ] {
     items.push(format!(
       "(text {} (layer {layer}) (value {}) (align left {valign}) (height 2.5) (position {} {}) \
@@ -498,7 +501,12 @@ fn package_create(ctx: &Ctx, args: &J) -> R<Out> {
     Some(sz) => [[-sz[0] / 2.0, -sz[1] / 2.0], [sz[0] / 2.0, sz[1] / 2.0]],
     None => pad_bounds,
   };
-  let margin = opt_f64(args, "courtyard_margin")?.unwrap_or(0.25);
+  // Library conventions: 0.2 mm for SMT, 0.4 mm for THT packages.
+  let margin = opt_f64(args, "courtyard_margin")?.unwrap_or(if has_tht {
+    0.4
+  } else {
+    0.2
+  });
   let cy = [
     [
       body[0][0].min(pad_bounds[0][0]) - margin,

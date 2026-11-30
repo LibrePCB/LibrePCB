@@ -5,8 +5,8 @@
   rendered images it points down, see the corner coordinates in the result).
 - **Grid:** schematics and symbols always use 2.54 mm (symbols, pins,
   wires, labels): the composite tools snap positions, `edit` rejects
-  off-grid positions. Boards are free, but keep values tidy (e.g. 0.1 mm
-  steps).
+  off-grid positions. Boards: devices on the board grid (`board_place`
+  snaps to it).
 - **Clean-up:** after each change of wires/traces, the modified net
   segments are simplified like in the GUI (redundant junctions merged,
   collinear lines joined, segments sharing a pad joined), so junction

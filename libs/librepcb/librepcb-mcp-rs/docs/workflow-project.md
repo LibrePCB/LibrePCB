@@ -26,10 +26,12 @@ Layout guidelines and when to run which check: `help('strategy')`.
      devices without library parts.
    - `schematic_connect`: one connection per net (`pins` + `net`), pins
      as `<designator>.<signal>` (e.g. 'R1.1', 'D1.A'). Supply nets (GND,
-     VCC, +3V3, VBAT, ...) get supply symbols automatically; use style
-     'wire' for neighbouring parts (place them so the pins line up) and
-     labels (default for other nets) between distant groups. The result
-     contains the ERC messages: fix them.
+     VCC, +3V3, VBAT, ...) get supply symbols automatically (never labels);
+     use style 'wire' for neighbouring parts (place them so the pins line
+     up) and labels (default for other nets) between distant groups. Give
+     'net' names only where the name matters (a 'wire' with a name gets a
+     label). Calls are atomic (nothing changes on errors). The result
+     contains the ERC messages and warnings: fix them.
    - **Availability:** once the devices/MPNs of the parts (or a group of
      them) are chosen, check them with `parts_info` in one call (default:
      all parts of the project with MPN and manufacturer). Replace parts
@@ -47,8 +49,8 @@ Layout guidelines and when to run which check: `help('strategy')`.
    2-layer board), DRC settings matching the manufacturer (e.g.
    `min_copper_copper_clearance` 0.15, `min_copper_width` 0.15), default trace
    width/via drill in `design_rules`.
-6. **Placement:** `board_place` all parts (several per call), by signal
-   flow so nets do not need to cross. Connectors at the edge, decoupling
+6. **Placement:** `board_place` all parts (several per call, snapped to
+   the board grid), by signal flow so nets do not need to cross. Connectors at the edge, decoupling
    capacitors close to their IC pins, keep antenna areas free (keep-out
    zone with `edit`). Check space with `board_items` (area). Fix all
    `warnings` of `board_place` (outside the outline, overlapping
@@ -67,7 +69,9 @@ Layout guidelines and when to run which check: `help('strategy')`.
 8. **Check:** full `run_checks` 'drc' (rebuilds planes; slow on big
    boards, so only when the board is complete), fix all violations at once
    (`board_route`, `board_place`, `board_unroute`, `undo`), `render` to
-   review (also `bottom` and `realistic`).
+   review (also `bottom` and `realistic`). Then move name texts which
+   collide (`board_place` 'texts', see `help('strategy')`) and fix the
+   `guideline_warnings` of the checks.
 9. **Output:** `output_jobs_run` (Gerber, drill, BOM, pick&place, PDFs),
    then `project_save`.
 10. **Order:** ask the user "Do you want to order the PCB now?". Only if

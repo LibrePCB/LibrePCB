@@ -46,19 +46,31 @@ pub fn register(tools: &mut Vec<Tool>) {
     read_only: false,
     handler: setup,
   });
+  let text_pos = json!({"type": "object", "properties": {
+    "position": pt("Text anchor position"),
+    "rotation": n("Rotation in degrees, default 0 (texts are kept readable automatically)"),
+    "align": s("Alignment '<left|center|right> <bottom|center|top>', default unchanged"),
+  }, "required": ["position"], "additionalProperties": false});
   let dev = json!({"type": "object", "properties": {
     "designator": s("Designator, e.g. 'U1'"),
-    "position": pt("Position of the device origin (usually the package center)"),
+    "position": pt("Position of the device origin (usually the package center), snapped to the board grid"),
     "rotation": n("Rotation in degrees (counter-clockwise), default 0 (or unchanged)"),
     "bottom": b("Place on the bottom side, default false (or unchanged)"),
     "device": s("Library device name or UUID; default: the device chosen in the schematic"),
     "footprint": s("Footprint name of the package, default: the default footprint"),
     "lock": b("Lock the device against accidental moves"),
+    "off_grid": b("Exception only: do not snap 'position' to the board grid"),
+    "texts": {"type": "object", "description": "Move the device's name/value texts (only when needed, e.g. after routing: they must not overlap package outlines or pads and must stay on the board), e.g. {\"name\": {\"position\": [x, y], \"rotation\": 0, \"align\": \"center bottom\"}}. Absolute board coordinates", "properties": {
+      "name": text_pos.clone(), "value": text_pos.clone(),
+    }, "additionalProperties": false},
   }, "required": ["designator"], "additionalProperties": false});
   tools.push(Tool {
     name: "board_place",
     description: "Place devices (footprints) of parts on a board, or move/rotate/flip \
-      already placed ones (attached traces stay connected). Several devices per call. \
+      already placed ones (attached traces stay connected). Several devices per call \
+      (one unit: on errors nothing is changed). Positions are snapped to the board grid \
+      (see result). Name/value texts keep their default positions from the package; \
+      move them with 'texts' only at the end (after routing) where they collide. \
       Returns the courtyard box of each device in board coordinates, and warnings for \
       courtyards outside the board outline or overlapping other ones (fix them). Check \
       free space with board_items first.",
@@ -87,7 +99,8 @@ pub fn register(tools: &mut Vec<Tool>) {
       first, so traces of the same call can start/end at their positions. Ends are pads \
       ('R1.2', or the signal name if it has only one pad), existing vias/junctions, \
       points on traces (T-junction) or free positions; traces at already routed pads \
-      are merged into their net segment. Before adding anything, a fast clearance check \
+      are merged into their net segment. Segments which are not at 0/45/90 degrees \
+      get an extra corner automatically (reported in 'corners_added'). Before adding anything, a fast clearance check \
       of the new copper runs (against pads, traces, vias, holes and the outline, with \
       the board's DRC clearances; planes ignored): on violations nothing is changed and \
       they are reported, so retry with other 'points'. This replaces running the DRC \
@@ -386,25 +399,60 @@ fn setup(ctx: &Ctx, args: &J) -> R<Out> {
   })))
 }
 
-/// Cache of footprint courtyards (local coordinates) per (device, footprint).
-struct Courtyards<'a> {
+/// Cache of footprint courtyards / package outlines (local coordinates) per
+/// (device, footprint, layers).
+pub(super) struct Courtyards<'a> {
   /// Context.
-  ctx: &'a Ctx,
+  pub ctx: &'a Ctx,
   /// Project handle.
-  prj: J,
+  pub prj: J,
   /// The cache.
-  cache: HashMap<String, Option<Vec<[f64; 2]>>>,
+  pub cache: HashMap<String, Option<Vec<[f64; 2]>>>,
+}
+
+/// Courtyard layers (the package outline if there is no courtyard).
+const COURTYARD: &[&str] = &["top_courtyard", "top_package_outlines"];
+/// Package outline layers.
+const OUTLINE: &[&str] = &["top_package_outlines"];
+
+/// The points of the polygons and circles of a footprint on a layer.
+fn shape_points(fpt: &S, layer: &str) -> Vec<[f64; 2]> {
+  let mut pts: Vec<[f64; 2]> = fpt
+    .all("polygon")
+    .filter(|p| p.val("layer") == Some(layer))
+    .flat_map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]]))
+    .collect();
+  for c in fpt.all("circle").filter(|c| c.val("layer") == Some(layer)) {
+    let p = c.point("position").unwrap_or([0.0, 0.0]);
+    let r = c.num("diameter").unwrap_or(0.0) / 2.0;
+    // A polygon around the circle (stays correct when rotated).
+    for i in 0..16 {
+      let (sin, cos) = (f64::from(i) * 22.5).to_radians().sin_cos();
+      pts.push([p[0] + r * cos / 0.981, p[1] + r * sin / 0.981]);
+    }
+  }
+  pts
 }
 
 impl Courtyards<'_> {
-  /// The courtyard (or package outline) points of a footprint in local
-  /// coordinates.
+  /// Create a cache.
+  pub fn new<'a>(ctx: &'a Ctx, prj: &J) -> Courtyards<'a> {
+    Courtyards {
+      ctx,
+      prj: prj.clone(),
+      cache: HashMap::new(),
+    }
+  }
+
+  /// The courtyard (or other `layers`, the first one found) points of a
+  /// footprint in local coordinates.
   fn local(
     &mut self,
     lib_device: &str,
     footprint: &str,
+    layers: &[&str],
   ) -> Option<Vec<[f64; 2]>> {
-    let key = format!("{lib_device}/{footprint}");
+    let key = format!("{lib_device}/{footprint}/{}", layers.join(","));
     if let Some(c) = self.cache.get(&key) {
       return c.clone();
     }
@@ -415,40 +463,45 @@ impl Courtyards<'_> {
         model::prj_lib_get(self.ctx, &self.prj, "package", dev.val("package")?)
           .ok()?;
       let fpt = pkg.all("footprint").find(|f| f.uuid() == footprint)?;
-      for layer in ["top_courtyard", "top_package_outlines"] {
-        let pts: Vec<[f64; 2]> = fpt
-          .all("polygon")
-          .filter(|p| p.val("layer") == Some(layer))
-          .flat_map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]]))
-          .collect();
-        if !pts.is_empty() {
-          return Some(pts);
-        }
-      }
-      None
+      layers
+        .iter()
+        .map(|l| shape_points(fpt, l))
+        .find(|pts| !pts.is_empty())
     })();
     self.cache.insert(key, result.clone());
     result
   }
 
-  /// The courtyard bounding box of a placed device in board coordinates.
-  fn bbox(&mut self, dev: &S, pads: &[J]) -> Option<[[f64; 2]; 2]> {
+  /// The bounding box of the given layers of a placed device in board
+  /// coordinates.
+  fn layers_bbox(&mut self, dev: &S, layers: &[&str]) -> Option<BBox> {
     let pos = dev.point("position").unwrap_or([0.0, 0.0]);
     let rot = dev.num("rotation").unwrap_or(0.0).to_radians();
     let flip = dev.flag("flip");
-    match self.local(
+    let pts = self.local(
       dev.val("lib_device").unwrap_or(""),
       dev.val("lib_footprint").unwrap_or(""),
-    ) {
-      Some(pts) => {
-        let (sin, cos) = rot.sin_cos();
-        bbox(pts.into_iter().map(|p| {
-          let x = if flip { -p[0] } else { p[0] };
-          [pos[0] + x * cos - p[1] * sin, pos[1] + x * sin + p[1] * cos]
-        }))
-      }
-      None => pad_bbox(dev.uuid(), pads),
-    }
+      layers,
+    )?;
+    let (sin, cos) = rot.sin_cos();
+    bbox(pts.into_iter().map(|p| {
+      let x = if flip { -p[0] } else { p[0] };
+      [pos[0] + x * cos - p[1] * sin, pos[1] + x * sin + p[1] * cos]
+    }))
+  }
+
+  /// The courtyard bounding box of a placed device in board coordinates
+  /// (the pad area if the package has neither courtyard nor outline).
+  pub fn bbox(&mut self, dev: &S, pads: &[J]) -> Option<BBox> {
+    self
+      .layers_bbox(dev, COURTYARD)
+      .or_else(|| pad_bbox(dev.uuid(), pads))
+  }
+
+  /// The package outline bounding box of a placed device in board
+  /// coordinates (if the package has one).
+  pub fn outline(&mut self, dev: &S) -> Option<BBox> {
+    self.layers_bbox(dev, OUTLINE)
   }
 }
 
@@ -473,9 +526,72 @@ fn rbox(b: Option<[[f64; 2]; 2]>) -> J {
 /// The `board_place` tool.
 fn place(ctx: &Ctx, args: &J) -> R<Out> {
   let prj = model::project(ctx, args)?;
+  model::with_rollback(ctx, &prj.obj, || place_impl(ctx, &prj, args))
+}
+
+/// The grid interval of a board (mm).
+pub(super) fn board_grid(root: &S) -> f64 {
+  root
+    .child("grid")
+    .and_then(|g| g.num("interval"))
+    .unwrap_or(0.635)
+}
+
+/// Move the name/value texts of a placed device (`texts` of board_place).
+fn place_texts(ctx: &Ctx, board: &J, root: &S, comp: &str, texts: &J) -> R<()> {
+  let Some(dev) = root.all("device").find(|d| d.uuid() == comp) else {
+    return Ok(());
+  };
+  let mut update = Vec::new();
+  for (key, value) in [("name", "{{NAME}}"), ("value", "{{VALUE}}")] {
+    let Some(t) = texts.get(key).filter(|t| !t.is_null()) else {
+      continue;
+    };
+    let mut items: Vec<S> = dev
+      .all("stroke_text")
+      .filter(|x| x.val("value") == Some(value))
+      .cloned()
+      .collect();
+    if items.is_empty() {
+      bail!("The device has no {value} text.");
+    }
+    let p = util::point(&t["position"], "texts position")?;
+    for item in &mut items {
+      item.set("position", &[&util::fmt(p[0]), &util::fmt(p[1])]);
+      let rot = t["rotation"].as_f64().unwrap_or(0.0);
+      item.set("rotation", &[&util::fmt(rot)]);
+      if let Some(a) = t["align"].as_str() {
+        let parts: Vec<&str> = a.split_whitespace().collect();
+        if parts.len() != 2 {
+          bail!("Invalid text 'align' '{a}', e.g. 'center bottom'.");
+        }
+        item.set("align", &parts);
+      }
+    }
+    update.extend(items);
+  }
+  if !update.is_empty() {
+    ctx.rpc_mp(
+      "BoardEditor/edit",
+      Mp::Map(vec![
+        ("obj".into(), util::to_mp(&board["obj"])),
+        ("device".into(), Mp::from(comp)),
+        (
+          "update".into(),
+          Mp::Array(update.iter().map(S::to_mp).collect()),
+        ),
+      ]),
+    )?;
+  }
+  Ok(())
+}
+
+fn place_impl(ctx: &Ctx, prj: &model::Project, args: &J) -> R<Out> {
   let board = prj.board(args)?;
   let circuit = Circuit::load(ctx, &prj.obj)?;
   let root = board_content(ctx, &board)?;
+  let grid = board_grid(&root);
+  let mut snapped = Vec::new();
   let mut placed = Vec::new();
   for d in util::arr(args, "devices")? {
     let des = req_str(d, "designator")?;
@@ -515,7 +631,20 @@ fn place(ctx: &Ctx, args: &J) -> R<Out> {
         })?;
       params["footprint"] = json!(f.uuid());
     }
-    if let Some(p) = opt_point(d, "position")? {
+    if let Some(mut p) = opt_point(d, "position")? {
+      if !opt_bool(d, "off_grid")?.unwrap_or(false) {
+        let q = p.map(|v| util::snap_to(v, grid));
+        if q != p {
+          snapped.push(json!(format!(
+            "{des}: [{}, {}] -> [{}, {}]",
+            util::fmt(p[0]),
+            util::fmt(p[1]),
+            util::fmt(q[0]),
+            util::fmt(q[1])
+          )));
+        }
+        p = q;
+      }
       params["position"] = json!([nm(p[0]), nm(p[1])]);
     } else if !exists {
       bail!("{des}: 'position' is required to place a new device.");
@@ -540,15 +669,15 @@ fn place(ctx: &Ctx, args: &J) -> R<Out> {
         )?;
       }
     }
+    if let Some(texts) = d.get("texts").filter(|t| !t.is_null()) {
+      let root = board_content(ctx, &board)?;
+      place_texts(ctx, &board, &root, &comp.uuid, texts)?;
+    }
     placed.push((des.to_string(), comp.uuid.clone()));
   }
   let root = board_content(ctx, &board)?;
   let pads = model::pads(ctx, &board["obj"])?;
-  let mut cy = Courtyards {
-    ctx,
-    prj: prj.obj.clone(),
-    cache: HashMap::new(),
-  };
+  let mut cy = Courtyards::new(ctx, &prj.obj);
   // Courtyards of all devices (with side), to check the placement.
   let boxes: Vec<(&S, bool, Option<BBox>)> = root
     .all("device")
@@ -602,8 +731,13 @@ fn place(ctx: &Ctx, args: &J) -> R<Out> {
       c.device.is_some() && !root.all("device").any(|d| d.uuid() == c.uuid)
     })
     .count();
-  let mut result =
-    json!({"placed": result, "remaining_unplaced_with_device": unplaced});
+  let mut result = json!({
+    "placed": result, "remaining_unplaced_with_device": unplaced,
+    "grid": grid,
+  });
+  if !snapped.is_empty() {
+    result["snapped_to_grid"] = json!(snapped);
+  }
   if !warnings.is_empty() {
     result["warnings"] = json!(warnings);
   }
@@ -1012,6 +1146,21 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
   }
   let mut merged_into: HashMap<usize, usize> = HashMap::new();
   let mut widths = Vec::new();
+  // For choosing corners of non-45-degree segments.
+  let pre_obstacles = board_copper(&root, &router, &pads, rules);
+  let holes = board_holes(ctx, &prj.obj, &root);
+  let outlines: Vec<Vec<[f64; 2]>> = root
+    .all("polygon")
+    .filter(|p| p.val("layer") == Some("brd_outlines"))
+    .map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]]).collect())
+    .collect();
+  let crules = clearance_rules(&root);
+  let net_name = |n: Option<&str>| {
+    n.and_then(|n| circuit.net_name(n))
+      .unwrap_or("no net")
+      .to_string()
+  };
+  let mut corners_added = Vec::new();
   for t in util::arr(args, "traces")? {
     let layer = cu_layer(req_str(t, "layer")?, inner)?;
     let width = opt_f64(t, "width")?.unwrap_or(default_width);
@@ -1091,6 +1240,57 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
     while points.last().is_some_and(|p| near(*p, to.pos)) {
       points.pop();
     }
+    // Keep 0/45/90 degree angles: add a corner to other segments (the
+    // variant with fewer clearance violations).
+    let mut path = vec![from.pos];
+    path.extend(points);
+    path.push(to.pos);
+    let mut fixed = vec![from.pos];
+    for w in path.windows(2) {
+      let (a, b) = (w[0], w[1]);
+      if !octilinear(a, b) {
+        let violations = |c: [f64; 2]| {
+          let copper: Vec<Copper> = [(a, c), (c, b)]
+            .iter()
+            .map(|(a, b)| Copper {
+              shape: Shape::Seg {
+                a: *a,
+                b: *b,
+                width,
+              },
+              layer: Some(layer.clone()),
+              net: Some(net.clone()),
+              label: String::new(),
+            })
+            .collect();
+          clearance::check(
+            &copper,
+            &pre_obstacles,
+            &holes,
+            &outlines,
+            &crules,
+            &net_name,
+          )
+          .len()
+        };
+        let c = [corner(a, b, true), corner(a, b, false)]
+          .into_iter()
+          .min_by_key(|c| violations(*c))
+          .unwrap_or(a);
+        corners_added.push(json!(format!(
+          "[{}, {}]-[{}, {}]: corner [{}, {}] added",
+          fmt(a[0]),
+          fmt(a[1]),
+          fmt(b[0]),
+          fmt(b[1]),
+          fmt(c[0]),
+          fmt(c[1])
+        )));
+        fixed.push(c);
+      }
+      fixed.push(b);
+    }
+    let points: Vec<[f64; 2]> = fixed[1..fixed.len() - 1].to_vec();
     let trace_no = widths.len();
     let mut add_copper = |a: [f64; 2], b: [f64; 2]| {
       new_copper.push(Copper {
@@ -1134,23 +1334,12 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
   }
   // Check the clearances of the new copper before applying anything.
   let obstacles = board_copper(&root, &router, &pads, rules);
-  let holes = board_holes(ctx, &prj.obj, &root);
-  let outlines: Vec<Vec<[f64; 2]>> = root
-    .all("polygon")
-    .filter(|p| p.val("layer") == Some("brd_outlines"))
-    .map(|p| p.vertices().into_iter().map(|v| [v[0], v[1]]).collect())
-    .collect();
-  let net_name = |n: Option<&str>| {
-    n.and_then(|n| circuit.net_name(n))
-      .unwrap_or("no net")
-      .to_string()
-  };
   let violations = clearance::check(
     &new_copper,
     &obstacles,
     &holes,
     &outlines,
-    &clearance_rules(&root),
+    &crules,
     &net_name,
   );
   let allow = opt_bool(args, "allow_violations")?.unwrap_or(false);
@@ -1192,7 +1381,23 @@ fn route(ctx: &Ctx, args: &J) -> R<Out> {
   if !violations.is_empty() {
     result["clearance_violations"] = json!(violations);
   }
+  if !corners_added.is_empty() {
+    result["corners_added"] = json!(corners_added);
+  }
   Ok(Out::Json(result))
+}
+
+/// A corner point between `a` and `b` so that both segments have 0/45/90
+/// degree angles: straight first then diagonal, or the other way round.
+fn corner(a: [f64; 2], b: [f64; 2], straight_first: bool) -> [f64; 2] {
+  let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+  let m = dx.abs().min(dy.abs());
+  let diag = [m * dx.signum(), m * dy.signum()];
+  if straight_first {
+    [b[0] - diag[0], b[1] - diag[1]]
+  } else {
+    [a[0] + diag[0], a[1] + diag[1]]
+  }
 }
 
 /// The `board_unroute` tool.
@@ -1538,11 +1743,7 @@ fn items(ctx: &Ctx, args: &J) -> R<Out> {
       blocked.entry(layer.to_string()).or_default().push(what);
     }
   };
-  let mut cy = Courtyards {
-    ctx,
-    prj: prj.obj.clone(),
-    cache: HashMap::new(),
-  };
+  let mut cy = Courtyards::new(ctx, &prj.obj);
   if want("device") {
     for d in root.all("device") {
       let b = cy.bbox(d, &pads);
@@ -1958,4 +2159,169 @@ fn order(ctx: &Ctx, args: &J) -> R<Out> {
   Ok(Out::Json(json!({
     "board": board["name"], "url": r["redirect_url"], "note": note,
   })))
+}
+
+/// Whether a segment from `a` to `b` is horizontal, vertical or diagonal
+/// (45 degrees).
+fn octilinear(a: [f64; 2], b: [f64; 2]) -> bool {
+  let (dx, dy) = ((b[0] - a[0]).abs(), (b[1] - a[1]).abs());
+  dx < 1e-4 || dy < 1e-4 || (dx - dy).abs() < 1e-4
+}
+
+/// Guideline warnings for a board: devices off the grid, traces not at
+/// 0/45/90 degrees, silkscreen texts hidden under packages, outside the
+/// board or upside-down.
+pub(super) fn lint(ctx: &Ctx, prj: &Project, board: &J) -> R<Vec<String>> {
+  let circuit = Circuit::load(ctx, &prj.obj)?;
+  let root = board_content(ctx, board)?;
+  let pads = model::pads(ctx, &board["obj"])?;
+  let grid = board_grid(&root);
+  let r =
+    |v: [f64; 2]| format!("[{}, {}]", util::round(v[0]), util::round(v[1]));
+  let mut out = Vec::new();
+  // Grid.
+  let off: Vec<String> = root
+    .all("device")
+    .filter_map(|d| {
+      let p = d.point("position")?;
+      (!(util::on_grid_of(p[0], grid) && util::on_grid_of(p[1], grid)))
+        .then(|| format!("{} {}", circuit.designator(d.uuid()), r(p)))
+    })
+    .collect();
+  if !off.is_empty() {
+    out.push(format!(
+      "Devices not on the board grid ({grid} mm): {}. Place devices on the grid \
+       (board_place snaps automatically) unless intended as exception.",
+      off.join(", ")
+    ));
+  }
+  // Trace angles.
+  let pos_of = |seg: &S, end: Option<&S>| -> Option<[f64; 2]> {
+    let end = end?;
+    if let Some(dev) = end.val("device") {
+      let pad = end.val("pad")?;
+      return pads
+        .iter()
+        .find(|p| p["device"] == dev && p["uuid"] == pad)
+        .map(|p| util::pt(&p["position"]));
+    }
+    let uuid = end.val("junction").or(end.val("via"))?;
+    seg
+      .children()
+      .iter()
+      .find(|c| c.uuid() == uuid)
+      .and_then(|c| c.point("position"))
+  };
+  let mut odd = Vec::new();
+  for seg in root.all("netsegment") {
+    let net = circuit.net_name(seg.val("net").unwrap_or("")).unwrap_or("");
+    for t in seg.all("trace") {
+      if let (Some(a), Some(b)) =
+        (pos_of(seg, t.child("from")), pos_of(seg, t.child("to")))
+      {
+        if !octilinear(a, b) {
+          odd.push(format!("{net} {} -> {}", r(a), r(b)));
+        }
+      }
+    }
+  }
+  if !odd.is_empty() {
+    let n = odd.len();
+    odd.truncate(8);
+    out.push(format!(
+      "{n} trace(s) not at 0/45/90 degrees: {}{}. Re-route them with corner points \
+       (board_unroute + board_route).",
+      odd.join("; "),
+      if n > 8 { "; ..." } else { "" }
+    ));
+  }
+  // Silkscreen texts.
+  let layers = |key: &str| -> Vec<String> {
+    root
+      .child(key)
+      .map(|l| {
+        l.children()
+          .iter()
+          .filter_map(S::atom)
+          .map(str::to_string)
+          .collect()
+      })
+      .unwrap_or_default()
+  };
+  let top = layers("silkscreen_layers_top");
+  let bot = layers("silkscreen_layers_bot");
+  let mut cy = Courtyards::new(ctx, &prj.obj);
+  let outlines: Vec<(&S, bool, Option<BBox>)> = root
+    .all("device")
+    .map(|d| (d, d.flag("flip"), cy.outline(d)))
+    .collect();
+  let board_box = outline_bbox(&root);
+  let mut texts: Vec<(&S, String)> = Vec::new();
+  for d in root.all("device") {
+    let des = circuit.designator(d.uuid()).to_string();
+    texts.extend(d.all("stroke_text").map(|t| (t, des.clone())));
+  }
+  texts.extend(root.all("stroke_text").map(|t| (t, String::new())));
+  for (t, des) in texts {
+    let layer = t.val("layer").unwrap_or("");
+    let bottom = bot.iter().any(|l| l == layer);
+    if !bottom && !top.iter().any(|l| l == layer) {
+      continue;
+    }
+    let value = comp_value(&circuit, &des);
+    let Some(tb) = super::schlayout::text_box(t, &des, &value) else {
+      continue;
+    };
+    let text = t
+      .val("value")
+      .unwrap_or("")
+      .replace("{{NAME}}", &des)
+      .replace("{{VALUE}}", &value);
+    let what = if des.is_empty() {
+      format!("Silkscreen text '{text}' at {}", r(tb[0]))
+    } else {
+      format!("Silkscreen text '{text}' of {des}")
+    };
+    for (d, flip, ob) in &outlines {
+      if *flip == bottom && ob.is_some_and(|ob| overlaps_strictly(tb, ob)) {
+        out.push(format!(
+          "{what} lies over the package outline of {} (not visible after \
+           assembly): move it (board_place 'texts').",
+          circuit.designator(d.uuid())
+        ));
+      }
+    }
+    if let Some(o) = board_box {
+      if tb[0][0] < o[0][0]
+        || tb[0][1] < o[0][1]
+        || tb[1][0] > o[1][0]
+        || tb[1][1] > o[1][1]
+      {
+        out.push(format!("{what} is outside of the board outline: move it."));
+      }
+    }
+    let rot = t.num("rotation").unwrap_or(0.0).rem_euclid(360.0);
+    let rot = if bottom {
+      (360.0 - rot).rem_euclid(360.0)
+    } else {
+      rot
+    };
+    if !t.flag("auto_rotate") && rot > 90.5 && rot < 270.5 {
+      out.push(format!(
+        "{what} is upside-down (rotation {rot}): rotate it by 180 degrees."
+      ));
+    }
+  }
+  Ok(out)
+}
+
+/// The value text of a part (attributes are not substituted, only for the
+/// approximate text size).
+fn comp_value(circuit: &Circuit, des: &str) -> String {
+  circuit
+    .comps
+    .iter()
+    .find(|c| c.name == des)
+    .map(|c| c.value.clone())
+    .unwrap_or_default()
 }

@@ -182,9 +182,7 @@ void SymbolInstanceRpc::add(GuiApplication& app, RpcObjectRegistry& registry,
   const auto part = getOptionalArg<QVariantMap>(request, "part");
   const auto name = getOptionalArg<QString>(request, "name");
   const auto value = getOptionalArg<QString>(request, "value");
-  const AttributeList attributes =
-      getOptionalArg<AttributeList>(request, "attributes")
-          .value_or(AttributeList());
+  const auto attributes = getOptionalArg<AttributeList>(request, "attributes");
   const Point position = getArg<Point>(request, "position");
 
   // Build the assembly options from the device (if a device was provided,
@@ -222,7 +220,9 @@ void SymbolInstanceRpc::add(GuiApplication& app, RpcObjectRegistry& registry,
   if (value) {
     cmdEditCmp->setValue(*value);
   }
-  cmdEditCmp->setAttributes(attributes);
+  if (attributes) {
+    cmdEditCmp->setAttributes(*attributes);
+  }
   transaction.append(cmdEditCmp.release());  // can throw
   transaction.commit();  // can throw
 

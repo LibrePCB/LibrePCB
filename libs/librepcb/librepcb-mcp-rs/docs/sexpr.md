@@ -36,8 +36,10 @@ vertex (0 = straight). Closed polygons repeat the first vertex at the end.
  (vertex (position 0 0) (angle 0)) (vertex (position 50 0) (angle 0))
  (vertex (position 50 30) (angle 0)) (vertex (position 0 30) (angle 0)) (vertex (position 0 0) (angle 0)))
 ```
-Net segments can not be updated: add a new one and remove the old one in
-the same call. Remove accepts symbols, segments, lines, labels, junctions.
+Net segments can not be updated: add a new one (connecting all pins of
+the old one) and remove the old one in the same call. A new segment at
+already wired pins is merged with their segment (e.g. to add a label).
+Remove accepts symbols, segments, lines, labels, junctions.
 
 ## Boards
 

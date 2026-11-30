@@ -47,13 +47,13 @@ pub fn register(tools: &mut Vec<Tool>) {
     "designator": s("Designator of the part, e.g. 'R1'"),
     "new_designator": s("Change the designator"),
     "value": s("Change the value"),
-    "attributes": {"type": "object", "description": "Set attributes (replaces all), e.g. {\"RESISTANCE\": \"10k\"}", "additionalProperties": {"type": "string"}},
+    "attributes": {"type": "object", "description": "Set attributes (others are kept), e.g. {\"RESISTANCE\": \"10k\"}", "additionalProperties": {"type": "string"}},
     "device": {"type": ["string", "null"], "description": "Change the device (name or UUID), null for none. The board footprint is not changed (use board_place)"},
     "mpn": s("Manufacturer part number to order: one of the device's parts, or any other MPN (e.g. for generic resistors, together with 'manufacturer')"),
     "manufacturer": s("Manufacturer of a custom 'mpn' which is not a part of the device"),
     "gate": s("Gate suffix of the symbol to move (multi-gate parts), default: the first symbol"),
     "position": pt("Move the symbol to this position (snapped to the 2.54 mm grid)"),
-    "rotation": n("Rotate the symbol (degrees)"),
+    "rotation": n("New absolute rotation of the symbol in degrees, relative to the library orientation (0 = as in the library)"),
     "mirror": b("Mirror the symbol"),
     "remove": b("Remove the part from schematics and boards (with its wires and traces)"),
   }, "required": ["designator"], "additionalProperties": false});
@@ -69,18 +69,21 @@ pub fn register(tools: &mut Vec<Tool>) {
   });
   let conn = json!({"type": "object", "properties": {
     "pins": a(s(""), "Pins to connect, as '<designator>.<signal>' with the component signal name (e.g. 'U1.VCC', 'R1.2', 'D1.A')"),
-    "net": s("Net name, e.g. 'GND' (created if needed). Default: the existing net of the pins, else a new net with automatic name"),
+    "net": s("Net name, e.g. 'GND' (created if needed). Only for nets whose name matters: a named net needs a net label or supply symbol, so 'wire' connections with a name get a label. Default: the existing net of the pins, else a new net with automatic name"),
     "style": e(&["label", "wire", "supply"], "'label': a short wire with a net label at each pin (pins with the same label are connected, also across sheets); 'wire': wires from pin to pin (pins on the same sheet, best for neighbouring parts); 'supply': a supply symbol (GND or VCC style showing the net name) at each pin, pointing away from the part. Default: 'supply' for supply nets (GND*, VSS*, VCC*, VDD*, VBAT*, VIN*, +3V3, 5V, ...), else 'label'"),
     "points": a(pt(""), "'wire' with 2 pins only: corner points of the wire"),
   }, "required": ["pins"], "additionalProperties": false});
   tools.push(Tool {
     name: "schematic_connect",
     description: "Connect pins to nets in a schematic sheet, several connections in one \
-      call (one undo step). Pins which are connected to different named nets are only \
-      connected if 'merge' is set. Also disconnects pins (removes their wires). Supply \
-      nets (GND, VCC, +3V3, VBAT, ...) get supply symbols at each pin automatically \
-      (style 'supply'), other nets labels; use 'wire' for neighbouring parts. Returns \
-      the resulting nets and the ERC messages (fast; fix them before continuing).",
+      call (atomic: on errors nothing is changed; it may make a few undo steps). Pins \
+      which are connected to different named nets are only connected if 'merge' is set. \
+      Also disconnects pins (removes their wires). Supply nets (GND, VCC, +3V3, VBAT, \
+      ...) get supply symbols at each pin automatically (style 'supply'; labels are \
+      rejected for them), other nets horizontal labels lying on a short wire; use \
+      'wire' for neighbouring parts. Already wired pins get the requested supply \
+      symbol/label too. Returns the resulting nets, the ERC messages (fast; fix them \
+      before continuing) and layout warnings.",
     schema: obj(
       vec![
         ("project", project_sel()),
@@ -157,28 +160,36 @@ fn parse_value(ty: &str, text: &str) -> Option<(String, String)> {
   Some((format!("{number}"), format!("{prefix}{base}")))
 }
 
-/// Build the attributes of a component instance from name->value pairs,
-/// typed according to the library component.
-fn attributes(lib_cmp: Option<&S>, values: &J) -> R<Vec<J>> {
+/// Build the attributes of a component instance: the given name->value
+/// pairs (typed according to the library component) merged into `base`
+/// (the current or default attributes).
+fn attributes(mut base: Vec<J>, lib_cmp: Option<&S>, values: &J) -> R<Vec<J>> {
   let Some(map) = values.as_object() else {
     bail!("'attributes' must be an object.");
   };
-  Ok(
-    map
-      .iter()
-      .map(|(name, value)| {
-        let value = value.as_str().unwrap_or("").to_string();
-        let ty = lib_cmp
-          .and_then(|c| c.all("attribute").find(|a| a.first() == Some(name.as_str())))
-          .and_then(|a| a.val("type"))
-          .unwrap_or("string");
-        match parse_value(ty, &value) {
-          Some((v, unit)) => json!({"name": name, "type": ty, "value": v, "unit": unit}),
-          None => json!({"name": name, "type": "string", "value": value, "unit": null}),
-        }
+  for (name, value) in map {
+    let value = value.as_str().unwrap_or("").to_string();
+    let ty = lib_cmp
+      .and_then(|c| {
+        c.all("attribute")
+          .find(|a| a.first() == Some(name.as_str()))
       })
-      .collect(),
-  )
+      .and_then(|a| a.val("type"))
+      .unwrap_or("string");
+    let attr = match parse_value(ty, &value) {
+      Some((v, unit)) => {
+        json!({"name": name, "type": ty, "value": v, "unit": unit})
+      }
+      None => {
+        json!({"name": name, "type": "string", "value": value, "unit": null})
+      }
+    };
+    match base.iter_mut().find(|a| a["name"] == name.as_str()) {
+      Some(a) => *a = attr,
+      None => base.push(attr),
+    }
+  }
+  Ok(base)
 }
 
 /// The part (MPN) to order for a device: one of its library parts, or a
@@ -228,6 +239,10 @@ fn symbol_pins(sym: &J) -> J {
 /// The `parts_add` tool.
 fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
   let prj = model::project(ctx, args)?;
+  model::with_rollback(ctx, &prj.obj, || parts_add_impl(ctx, &prj, args))
+}
+
+fn parts_add_impl(ctx: &Ctx, prj: &model::Project, args: &J) -> R<Out> {
   let sheet = prj.sheet(args)?;
   let mut results = Vec::new();
   let mut notes = Vec::new();
@@ -309,7 +324,8 @@ fn parts_add(ctx: &Ctx, args: &J) -> R<Out> {
       }
     }
     if let Some(attrs) = p.get("attributes").filter(|v| !v.is_null()) {
-      params["attributes"] = json!(attributes(Some(&cmp), attrs)?);
+      params["attributes"] =
+        json!(attributes(model::attributes(&cmp), Some(&cmp), attrs)?);
     }
     let first = ctx.rpc("SymbolInstance/add", params)?;
     added_symbols.push(first["uuid"].as_str().unwrap_or("").to_string());
@@ -376,6 +392,10 @@ pub fn add_frame(ctx: &Ctx, project: &str) -> R<()> {
 /// The `parts_modify` tool.
 fn parts_modify(ctx: &Ctx, args: &J) -> R<Out> {
   let prj = model::project(ctx, args)?;
+  model::with_rollback(ctx, &prj.obj, || parts_modify_impl(ctx, &prj, args))
+}
+
+fn parts_modify_impl(ctx: &Ctx, prj: &model::Project, args: &J) -> R<Out> {
   let mut done = Vec::new();
   for p in util::arr(args, "parts")? {
     let circuit = Circuit::load(ctx, &prj.obj)?;
@@ -403,7 +423,8 @@ fn parts_modify(ctx: &Ctx, args: &J) -> R<Out> {
       let lib =
         model::prj_lib_get(ctx, &prj.obj, "component", &comp.lib_component)
           .ok();
-      set["attributes"] = json!(attributes(lib.as_ref(), attrs)?);
+      set["attributes"] =
+        json!(attributes(comp.attributes.clone(), lib.as_ref(), attrs)?);
       changed = true;
     }
     match p.get("device") {
@@ -453,7 +474,7 @@ fn parts_modify(ctx: &Ctx, args: &J) -> R<Out> {
       || p.get("rotation").is_some()
       || p.get("mirror").is_some()
     {
-      done.push(move_symbol(ctx, &prj, &comp.uuid, p)?);
+      done.push(move_symbol(ctx, prj, &comp.uuid, p)?);
     }
   }
   Ok(Out::Json(json!({"done": done})))
@@ -491,22 +512,27 @@ fn move_symbol(ctx: &Ctx, prj: &model::Project, comp: &str, p: &J) -> R<J> {
     let root =
       content(&ctx.rpc("SchematicEditor/get", json!({"obj": sheet["obj"]}))?)?;
     let sym_uuid = sym["uuid"].as_str().unwrap_or("");
+    let circuit = Circuit::load(ctx, &prj.obj)?;
     let mut add = Vec::new();
     let mut remove = Vec::new();
     for seg in root.all("netsegment") {
+      // Label stubs: one label and up to 2 lines, attached to one pin only.
       let lines: Vec<&S> = seg.all("line").collect();
-      let labels: Vec<&S> = seg.all("label").collect();
-      if lines.len() != 1
-        || labels.len() != 1
-        || seg.all("junction").count() != 1
+      let pin_ends: Vec<&S> = lines
+        .iter()
+        .flat_map(|l| [l.child("from"), l.child("to")])
+        .flatten()
+        .filter(|e| e.child("symbol").is_some())
+        .collect();
+      if lines.is_empty()
+        || lines.len() > 2
+        || seg.all("label").count() != 1
+        || pin_ends.len() != 1
+        || pin_ends[0].val("symbol") != Some(sym_uuid)
       {
         continue;
       }
-      let from = lines[0].child("from");
-      let Some(pin_uuid) = from
-        .filter(|f| f.val("symbol") == Some(sym_uuid))
-        .and_then(|f| f.val("pin"))
-      else {
+      let Some(pin_uuid) = pin_ends[0].val("pin") else {
         continue;
       };
       let Some(pin) = after["pins"]
@@ -518,7 +544,7 @@ fn move_symbol(ctx: &Ctx, prj: &model::Project, comp: &str, p: &J) -> R<J> {
         continue;
       };
       let net = seg.val("net").unwrap_or("");
-      add.push(stub(net, sym_uuid, pin));
+      add.push(stub(net, circuit.net_name(net).unwrap_or(""), &after, pin));
       remove.push(S::A(seg.uuid().to_string()));
     }
     if !add.is_empty() {
@@ -560,10 +586,9 @@ fn move_symbol(ctx: &Ctx, prj: &model::Project, comp: &str, p: &J) -> R<J> {
   )
 }
 
-/// A net label stub at a pin: (netsegment) S-expression text.
 /// The supply symbol component for a net name, if it is a supply net
 /// (e.g. "GND" -> "Supply GND", "VCC", "+3V3" or "VBAT" -> "Supply VCC").
-fn supply_component(net: &str) -> Option<&'static str> {
+pub fn supply_component(net: &str) -> Option<&'static str> {
   let n = net.to_uppercase();
   let starts = |prefixes: &[&str]| prefixes.iter().any(|p| n.starts_with(p));
   if starts(&["GND", "AGND", "DGND", "PGND", "VSS", "0V"]) {
@@ -579,8 +604,10 @@ fn supply_component(net: &str) -> Option<&'static str> {
   }
 }
 
-/// Add a supply symbol (e.g. GND) 2.54 mm outside of a pin, pointing away
-/// from the part, and return the wire from the pin to it.
+/// Add a supply symbol (e.g. GND) next to a pin and return the wire from
+/// the pin to it. At pins pointing up or down, the symbol points away from
+/// the part; at pins pointing left or right, a 2.54 mm wire leads to the
+/// supply symbol, which points up (VCC) or down (GND).
 fn supply(
   ctx: &Ctx,
   sheet: &J,
@@ -600,30 +627,37 @@ fn supply(
     .all("gate")
     .next()
     .ok_or_else(|| ToolError(format!("'{component}' has no gate.")))?;
-  // Direction from the pin away from the part (the pin rotation points
-  // into the symbol).
-  let out = (deg(&pin["rotation"]) + 180.0).rem_euclid(360.0).round();
-  let (sin, cos) = out.to_radians().sin_cos();
-  let d = [cos.round(), sin.round()];
+  let gnd = component == "Supply GND";
+  let d = out_dir(pin);
   let p = util::pt(&pin["position"]);
+  // The connection point of the supply symbol.
+  let sp = [
+    util::round(p[0] + 2.54 * d[0]),
+    util::round(p[1] + 2.54 * d[1]),
+  ];
+  // Direction of the supply symbol graphics.
+  let graphics = if d[1] != 0.0 {
+    d
+  } else if gnd {
+    [0.0, -1.0]
+  } else {
+    [0.0, 1.0]
+  };
   // The supply pin is 2.54 mm from the symbol origin, opposite of the
   // graphics (GND graphics point down, VCC graphics up by default).
   let origin = [
-    util::round(p[0] + 5.08 * d[0]),
-    util::round(p[1] + 5.08 * d[1]),
+    util::round(sp[0] + 2.54 * graphics[0]),
+    util::round(sp[1] + 2.54 * graphics[1]),
   ];
-  let default_dir = if component == "Supply GND" {
-    270.0
-  } else {
-    90.0
-  };
-  let rotation = (out - default_dir).rem_euclid(360.0);
+  let angle = graphics[1].atan2(graphics[0]).to_degrees();
+  let default_dir = if gnd { -90.0 } else { 90.0 };
+  let rotation = (angle - default_dir).rem_euclid(360.0).round();
   let mut params = json!({
     "obj": sheet, "component": cmp_uuid, "representation": variant.uuid(),
     "gate": gate.uuid(), "position": [nm(origin[0]), nm(origin[1])],
     "rotation": udeg(rotation), "mirror": false,
   });
-  if component != "Supply GND" {
+  if !gnd {
     params["value"] = json!(net_name);
   }
   let added = ctx.rpc("SymbolInstance/add", params)?;
@@ -643,53 +677,135 @@ fn supply(
   ))
 }
 
-fn stub(net: &str, sym_uuid: &str, pin: &J) -> String {
-  let p = util::pt(&pin["position"]);
-  // The pin rotation points from the connection point into the symbol,
-  // the stub goes outwards.
+/// The direction from a pin away from its part, as unit vector (the pin
+/// rotation points into the symbol).
+fn out_dir(pin: &J) -> [f64; 2] {
   let out = (deg(&pin["rotation"]) + 180.0).rem_euclid(360.0);
   let (sin, cos) = out.to_radians().sin_cos();
-  let len = 2.54;
-  let end = [
-    util::round(p[0] + len * cos.round()),
-    util::round(p[1] + len * sin.round()),
-  ];
-  let (rot, mirror) = match out.round() as i64 {
-    90 => (90.0, false),
-    180 => (0.0, true),
-    270 => (90.0, true),
-    _ => (0.0, false),
-  };
-  let j = new_uuid();
+  [cos.round(), sin.round()]
+}
+
+/// The approximate width of a net label text (monospace font).
+pub fn label_width(name: &str) -> f64 {
+  0.85 * name.chars().count() as f64 + 0.5
+}
+
+/// The length of a wire carrying a net label: the label width, rounded up
+/// to the 2.54 mm grid.
+fn label_wire_len(name: &str) -> f64 {
+  ((label_width(name) / 2.54).ceil() * 2.54).max(2.54)
+}
+
+/// A net label (S-expression text) at the end `at` of a horizontal wire,
+/// with the text lying over the wire towards the other end `to`.
+fn label_at(at: [f64; 2], to: [f64; 2]) -> String {
   format!(
-    "(netsegment {} (net {net}) (junction {j} (position {} {})) (line {} (width {WIRE_WIDTH}) \
-     (from (symbol {sym_uuid}) (pin {})) (to (junction {j}))) (label {} (position {} {}) \
-     (rotation {}) (mirror {mirror})))",
+    "(label {} (position {} {}) (rotation 0.0) (mirror {}))",
     new_uuid(),
-    fmt(end[0]),
-    fmt(end[1]),
-    new_uuid(),
-    pin["uuid"].as_str().unwrap_or(""),
-    new_uuid(),
-    fmt(end[0]),
-    fmt(end[1]),
-    fmt(rot)
+    fmt(at[0]),
+    fmt(at[1]),
+    to[0] < at[0]
   )
+}
+
+/// A net label stub at a pin: (netsegment) S-expression text. The label
+/// is horizontal and lies over the stub wire: at pins pointing left or
+/// right the wire goes straight out, at pins pointing up or down it goes
+/// out by 2.54 mm and then sideways (away from the symbol center).
+fn stub(net: &str, net_name: &str, sym: &J, pin: &J) -> String {
+  let p = util::pt(&pin["position"]);
+  let d = out_dir(pin);
+  let len = label_wire_len(net_name);
+  let pin_end = format!(
+    "(symbol {}) (pin {})",
+    sym["uuid"].as_str().unwrap_or(""),
+    pin["uuid"].as_str().unwrap_or("")
+  );
+  let mut items = Vec::new();
+  let (start, end) = if d[1] == 0.0 {
+    (p, [util::round(p[0] + len * d[0]), p[1]])
+  } else {
+    let corner = [p[0], util::round(p[1] + 2.54 * d[1])];
+    let side = if p[0] < util::pt(&sym["position"])[0] {
+      -1.0
+    } else {
+      1.0
+    };
+    let j = new_uuid();
+    items.push(format!(
+      "(junction {j} (position {} {}))",
+      fmt(corner[0]),
+      fmt(corner[1])
+    ));
+    items.push(format!(
+      "(line {} (width {WIRE_WIDTH}) (from {pin_end}) (to (junction {j})))",
+      new_uuid()
+    ));
+    (corner, [util::round(corner[0] + side * len), corner[1]])
+  };
+  let from = items
+    .iter()
+    .find_map(|i| i.strip_prefix("(junction ").map(|r| r[..36].to_string()))
+    .map(|j| format!("(junction {j})"))
+    .unwrap_or(pin_end);
+  let j = new_uuid();
+  items.push(format!(
+    "(junction {j} (position {} {}))",
+    fmt(end[0]),
+    fmt(end[1])
+  ));
+  items.push(format!(
+    "(line {} (width {WIRE_WIDTH}) (from {from}) (to (junction {j})))",
+    new_uuid()
+  ));
+  items.push(label_at(end, start));
+  format!(
+    "(netsegment {} (net {net}) {})",
+    new_uuid(),
+    items.join(" ")
+  )
+}
+
+/// The net segment of a sheet whose lines are attached to a symbol pin.
+fn pin_segment<'a>(root: &'a S, sym: &str, pin: &str) -> Option<&'a S> {
+  root.all("netsegment").find(|seg| {
+    seg.all("line").any(|l| {
+      [l.child("from"), l.child("to")]
+        .into_iter()
+        .flatten()
+        .any(|e| e.val("symbol") == Some(sym) && e.val("pin") == Some(pin))
+    })
+  })
+}
+
+/// The symbol UUIDs at the line ends of a net segment.
+fn segment_symbols(seg: &S) -> Vec<&str> {
+  seg
+    .all("line")
+    .flat_map(|l| [l.child("from"), l.child("to")])
+    .flatten()
+    .filter_map(|e| e.val("symbol"))
+    .collect()
 }
 
 /// The `schematic_connect` tool.
 fn connect(ctx: &Ctx, args: &J) -> R<Out> {
   let prj = model::project(ctx, args)?;
+  model::with_rollback(ctx, &prj.obj, || connect_impl(ctx, &prj, args))
+}
+
+fn connect_impl(ctx: &Ctx, prj: &model::Project, args: &J) -> R<Out> {
   let sheet = prj.sheet(args)?;
   let sheet_obj = sheet["obj"].clone();
   let allow_merge = opt_bool(args, "merge")?.unwrap_or(false);
   let mut report = Vec::new();
+  let mut notes: Vec<String> = Vec::new();
   let mut add: Vec<String> = Vec::new();
-  let mut remove: Vec<String> = Vec::new();
 
-  // Disconnect first.
+  // Disconnect first (as separate step, so the connections see the result).
   let disconnect = util::arr(args, "disconnect")?;
   if !disconnect.is_empty() {
+    let mut remove: Vec<String> = Vec::new();
     let circuit = Circuit::load(ctx, &prj.obj)?;
     let symbols = model::symbols(ctx, &sheet_obj)?;
     let root =
@@ -730,11 +846,23 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
       }
       report.push(json!({"disconnected": r, "wires_removed": count}));
     }
+    remove.sort();
+    remove.dedup();
+    if !remove.is_empty() {
+      sheet_edit(ctx, &sheet_obj, &[], &remove)?;
+    }
   }
 
+  // Supply symbol components, to detect existing supply symbols at pins.
+  let supply_uuids: Vec<String> = ["Supply GND", "Supply VCC"]
+    .iter()
+    .filter_map(|c| lib_find(ctx, "component", c).ok().map(|x| x.0))
+    .collect();
   for c in util::arr(args, "connections")? {
     let circuit = Circuit::load(ctx, &prj.obj)?;
     let symbols = model::symbols(ctx, &sheet_obj)?;
+    let root =
+      content(&ctx.rpc("SchematicEditor/get", json!({"obj": sheet_obj}))?)?;
     let refs: Vec<&str> =
       util::arr(c, "pins")?.iter().filter_map(J::as_str).collect();
     if refs.is_empty() {
@@ -744,6 +872,23 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
       .iter()
       .map(|r| model::find_pin(&symbols, &circuit, r))
       .collect::<R<_>>()?;
+    let wanted = opt_str(c, "net")?;
+    let style_arg = opt_str(c, "style")?;
+    // Supply nets must use supply symbols (labels would hide that they are
+    // supply nets and do not force the net name).
+    let check_label_style = |name: &str| -> R<()> {
+      if style_arg == Some("label") && supply_component(name).is_some() {
+        bail!(
+          "'{name}' is a supply net: use style 'supply' (supply symbols), not net labels. \
+           Supply symbols at pins pointing left/right are placed up (VCC) or down (GND) \
+           to avoid overlaps."
+        );
+      }
+      Ok(())
+    };
+    if let Some(name) = wanted {
+      check_label_style(name)?;
+    }
     // Determine the net.
     let mut nets: Vec<&model::Net> = pins
       .iter()
@@ -752,7 +897,6 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
       .collect();
     nets.sort_by(|a, b| a.uuid.cmp(&b.uuid));
     nets.dedup_by(|a, b| a.uuid == b.uuid);
-    let wanted = opt_str(c, "net")?;
     let target = match wanted {
       Some(name) => match circuit.net(name) {
         Some(n) => n.uuid.clone(),
@@ -805,17 +949,39 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
       .net_name(&target)
       .unwrap_or("")
       .to_string();
-    let style = match opt_str(c, "style")? {
+    check_label_style(&net_name)?;
+    let style = match style_arg {
       Some(s) => s,
       None if supply_component(&net_name).is_some() => "supply",
       None => "label",
     };
+    let mut r = json!({"net": net_name, "pins": refs, "style": style});
+    let segment_of = |sym: &J, pin: &J| {
+      pin_segment(
+        &root,
+        sym["uuid"].as_str().unwrap_or(""),
+        pin["uuid"].as_str().unwrap_or(""),
+      )
+    };
     match style {
       "supply" => {
         let component = supply_component(&net_name).unwrap_or("Supply VCC");
-        for (sym, pin) in &pins {
-          if pin["wired"] == json!(true) && pin["net"] == target.as_str() {
-            continue; // already connected
+        for (i, (sym, pin)) in pins.iter().enumerate() {
+          let has_supply = segment_of(sym, pin).is_some_and(|seg| {
+            seg.all("line").count() > 0
+              && pin["net"] == target.as_str()
+              && segment_symbols(seg).iter().any(|s| {
+                symbols.iter().any(|x| {
+                  x["uuid"] == *s
+                    && circuit
+                      .comp_by_uuid(x["component"].as_str().unwrap_or(""))
+                      .is_some_and(|c| supply_uuids.contains(&c.lib_component))
+                })
+              })
+          });
+          if has_supply {
+            notes.push(format!("{}: has a supply symbol already.", refs[i]));
+            continue;
           }
           add.push(supply(
             ctx, &sheet_obj, component, &net_name, &target, sym, pin,
@@ -823,11 +989,12 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
         }
       }
       "label" => {
-        for (sym, pin) in &pins {
-          if pin["wired"] == json!(true) && pin["net"] == target.as_str() {
-            continue; // already connected
+        for (i, (sym, pin)) in pins.iter().enumerate() {
+          if segment_of(sym, pin).is_some_and(|s| s.all("label").count() > 0) {
+            notes.push(format!("{}: has a net label already.", refs[i]));
+            continue;
           }
-          add.push(stub(&target, sym["uuid"].as_str().unwrap_or(""), pin));
+          add.push(stub(&target, &net_name, sym, pin));
         }
       }
       "wire" => {
@@ -849,6 +1016,8 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
           )
         };
         let mut items = Vec::new();
+        // Horizontal lines (start, end), to place a net label on.
+        let mut horizontal: Vec<([f64; 2], [f64; 2])> = Vec::new();
         for w in pins.windows(2) {
           let (a, b) = (&w[0], &w[1]);
           let pa = util::pt(&a.1["position"]);
@@ -861,6 +1030,7 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
             vec![[pb[0], pa[1]]]
           };
           let mut prev = end(a);
+          let mut prev_pos = pa;
           for c in corners {
             let j = new_uuid();
             items.push(format!(
@@ -869,49 +1039,95 @@ fn connect(ctx: &Ctx, args: &J) -> R<Out> {
               fmt(c[1])
             ));
             items.push(format!("(line {} (width {WIRE_WIDTH}) (from {prev}) (to (junction {j})))", new_uuid()));
+            if prev_pos[1] == c[1] && prev_pos[0] != c[0] {
+              horizontal.push((prev_pos, c));
+            }
             prev = format!("(junction {j})");
+            prev_pos = c;
           }
           items.push(format!(
             "(line {} (width {WIRE_WIDTH}) (from {prev}) (to {}))",
             new_uuid(),
             end(b)
           ));
+          if prev_pos[1] == pb[1] && prev_pos[0] != pb[0] {
+            horizontal.push((prev_pos, pb));
+          }
+        }
+        // A manually named net needs a visible name: add a net label.
+        let needs_label = wanted.is_some()
+          && supply_component(&net_name).is_none()
+          && !super::lint::net_shown(ctx, prj, &target)?;
+        let longest = horizontal.iter().max_by(|a, b| {
+          (a.1[0] - a.0[0]).abs().total_cmp(&(b.1[0] - b.0[0]).abs())
+        });
+        let mut stub_label = false;
+        if needs_label {
+          match longest {
+            Some((a, b)) => {
+              let (l, r) = if a[0] < b[0] { (*a, *b) } else { (*b, *a) };
+              items.push(label_at(l, r));
+            }
+            None => stub_label = true,
+          }
+          r["label_added"] = json!(true);
         }
         add.push(format!(
           "(netsegment {} (net {target}) {})",
           new_uuid(),
           items.join(" ")
         ));
+        if stub_label {
+          // No horizontal wire: a label stub at the first pin (merged into
+          // the wire's segment).
+          add.push(stub(&target, &net_name, pins[0].0, pins[0].1));
+        }
       }
       _ => bail!("Invalid style '{style}'."),
     }
-    let mut r = json!({"net": net_name, "pins": refs, "style": style});
     if !merged.is_empty() {
       r["merged_nets"] = json!(merged);
     }
     report.push(r);
   }
-  if !add.is_empty() || !remove.is_empty() {
-    let add: Vec<S> =
-      add.iter().map(|t| sexpr::parse_one(t)).collect::<R<_>>()?;
-    remove.sort();
-    remove.dedup();
-    ctx.rpc_mp(
-      "SchematicEditor/edit",
-      Mp::Map(vec![
-        ("obj".into(), util::to_mp(&sheet_obj)),
-        ("add".into(), Mp::Array(add.iter().map(S::to_mp).collect())),
-        (
-          "remove".into(),
-          Mp::Array(remove.iter().map(|u| Mp::from(u.as_str())).collect()),
-        ),
-        ("simplify".into(), Mp::Boolean(true)),
-      ]),
-    )?;
+  if !add.is_empty() {
+    sheet_edit(ctx, &sheet_obj, &add, &[])?;
   }
-  Ok(Out::Json(
-    json!({"result": report, "erc": erc_summary(ctx, &prj.obj)?}),
-  ))
+  let mut result =
+    json!({"result": report, "erc": erc_summary(ctx, &prj.obj)?});
+  if !notes.is_empty() {
+    result["notes"] = json!(notes);
+  }
+  let warnings = super::lint::label_warnings(ctx, prj, &sheet_obj)?;
+  if !warnings.is_empty() {
+    result["warnings"] = json!(warnings);
+  }
+  Ok(Out::Json(result))
+}
+
+/// Add and remove items of a schematic sheet (one undo step), with the
+/// modified net segments simplified.
+fn sheet_edit(
+  ctx: &Ctx,
+  sheet: &J,
+  add: &[String],
+  remove: &[String],
+) -> R<()> {
+  let add: Vec<S> =
+    add.iter().map(|t| sexpr::parse_one(t)).collect::<R<_>>()?;
+  ctx.rpc_mp(
+    "SchematicEditor/edit",
+    Mp::Map(vec![
+      ("obj".into(), util::to_mp(sheet)),
+      ("add".into(), Mp::Array(add.iter().map(S::to_mp).collect())),
+      (
+        "remove".into(),
+        Mp::Array(remove.iter().map(|u| Mp::from(u.as_str())).collect()),
+      ),
+      ("simplify".into(), Mp::Boolean(true)),
+    ]),
+  )?;
+  Ok(())
 }
 
 /// A short summary of the ERC (it is fast, so it runs after each

@@ -28,6 +28,7 @@
 #include "../../project/cmd/cmdremoveselectedschematicitems.h"
 #include "../../project/cmd/cmdschematicadd.h"
 #include "../../project/cmd/cmdschematicnetsegmentadd.h"
+#include "../../project/cmd/cmdschematicnetsegmentremove.h"
 #include "../../project/cmd/cmdschematicpolygonadd.h"
 #include "../../project/cmd/cmdschematicpolygonremove.h"
 #include "../../project/cmd/cmdschematicremove.h"
@@ -46,6 +47,7 @@
 #include <librepcb/core/geometry/polygon.h>
 #include <librepcb/core/geometry/text.h>
 #include <librepcb/core/project/circuit/componentsignalinstance.h>
+#include <librepcb/core/project/circuit/netsignal.h>
 #include <librepcb/core/project/project.h>
 #include <librepcb/core/project/projectloader.h>
 #include <librepcb/core/project/schematic/items/si_netlabel.h>
@@ -80,16 +82,88 @@ static QVariantMap summary(SchematicEditor& obj, RpcObjectRegistry& registry) {
   };
 }
 
-/// Add a net segment, connecting all unconnected pins to its net.
+/// Merge the existing net segments which have lines attached to pins also
+/// used by lines of a new net segment into the new segment, since all lines
+/// of a pin must be in the same segment. The merged segments are removed.
+/// Segments to be removed in the same edit (`toRemove`) are not merged but
+/// replaced (all their pins must be connected by the new segment); they are
+/// added to `replaced`.
+static void mergeConnectedNetSegments(UndoStackTransaction& transaction,
+                                      Schematic& schematic, SExpression& node,
+                                      const QList<Uuid>& toRemove,
+                                      QSet<Uuid>& replaced) {
+  const Uuid net = deserialize<Uuid>(node.getChild("net/@0"));  // can throw
+  QSet<const SI_SymbolPin*> pins;
+  for (const SExpression* line : node.getChildren("line")) {
+    for (const QString end : {"from", "to"}) {
+      const SExpression* sym = line->tryGetChild(end % "/symbol/@0");
+      const SExpression* pin = line->tryGetChild(end % "/pin/@0");
+      if ((!sym) || (!pin)) continue;
+      const SI_Symbol* symbol =
+          schematic.getSymbols().value(deserialize<Uuid>(*sym));  // can throw
+      if (const SI_SymbolPin* p =
+              symbol ? symbol->getPin(deserialize<Uuid>(*pin)) : nullptr) {
+        pins.insert(p);
+      }
+    }
+  }
+  QList<SI_NetSegment*> segments;
+  for (const SI_SymbolPin* pin : pins) {
+    SI_NetSegment* segment = pin->getNetSegmentOfLines();
+    if (segment && (!segments.contains(segment))) {
+      segments.append(segment);
+    }
+  }
+  for (SI_NetSegment* segment : segments) {
+    if (toRemove.contains(segment->getUuid())) {
+      for (const SI_NetLine* line : segment->getNetLines()) {
+        for (SI_NetLineAnchor* anchor : {&line->getP1(), &line->getP2()}) {
+          SI_SymbolPin* pin = dynamic_cast<SI_SymbolPin*>(anchor);
+          if (pin && (!pins.contains(pin))) {
+            throw RpcInvalidArgs(
+                "A removed net segment can only be replaced by a new segment "
+                "connecting all of its pins.");
+          }
+        }
+      }
+      replaced.insert(segment->getUuid());
+    } else {
+      if (segment->getNetSignal().getUuid() != net) {
+        throw RpcInvalidArgs(
+            QString("A pin is already connected to the net '%1'.")
+                .arg(*segment->getNetSignal().getName()));
+      }
+      std::unique_ptr<SExpression> existing =
+          SExpression::createList("netsegment");
+      segment->serialize(*existing);
+      for (const QString type : {"junction", "line", "label"}) {
+        for (const SExpression* child : existing->getChildren(type)) {
+          node.appendChild(std::make_unique<SExpression>(*child));
+        }
+      }
+    }
+    transaction.append(
+        new CmdSchematicNetSegmentRemove(*segment));  // can throw
+  }
+}
+
+/// Add a net segment, connecting all unconnected pins to its net. Existing
+/// segments at the same pins are merged into it (see
+/// mergeConnectedNetSegments()).
 static SI_NetSegment* addNetSegment(UndoStackTransaction& transaction,
                                     Schematic& schematic,
-                                    const SExpression& node) {
+                                    const SExpression& node,
+                                    const QList<Uuid>& toRemove,
+                                    QSet<Uuid>& replaced) {
   if (schematic.getNetSegments().contains(getSExprUuid(node))) {
     throw RpcInvalidArgs(QString("The net segment '%1' exists already.")
                              .arg(getSExprUuid(node).toStr()));
   }
+  SExpression merged(node);
+  mergeConnectedNetSegments(transaction, schematic, merged, toRemove,
+                            replaced);  // can throw
   SI_NetSegment* segment =
-      ProjectLoader::createSchematicNetSegment(schematic, node);  // can throw
+      ProjectLoader::createSchematicNetSegment(schematic, merged);  // can throw
   QSet<ComponentSignalInstance*> signalsToConnect;
   for (SI_NetLine* netline : segment->getNetLines()) {
     for (SI_NetLineAnchor* anchor : {&netline->getP1(), &netline->getP2()}) {
@@ -244,12 +318,14 @@ void SchematicEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
                                    tr("Edit Schematic"));
   CmdRemoveSelectedSchematicItems::Items itemsToRemove;
   QSet<SI_NetSegment*> addedSegments;
+  QSet<Uuid> replacedSegments;
   applyEditArgs(
       args,
       [&](const SExpression& node) {
         const QString& type = node.getName();
         if (type == "netsegment") {
-          addedSegments.insert(addNetSegment(transaction, schematic, node));
+          addedSegments.insert(addNetSegment(transaction, schematic, node,
+                                             args.remove, replacedSegments));
         } else if (type == "polygon") {
           addPolygon(transaction, schematic, node);
         } else if (type == "text") {
@@ -280,7 +356,8 @@ void SchematicEditorRpc::edit(GuiApplication& app, RpcObjectRegistry& registry,
         }
       },
       [&](const Uuid& uuid) {
-        return addItemToRemove(schematic, uuid, itemsToRemove);
+        return replacedSegments.contains(uuid) ||
+            addItemToRemove(schematic, uuid, itemsToRemove);
       });
   // Removing is done at the end in a single command, after all additions
   // (so pins connected by new net segments are not disconnected).

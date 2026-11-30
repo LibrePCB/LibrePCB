@@ -330,3 +330,16 @@ pub fn snap(p: [f64; 2], what: &str) -> ([f64; 2], Option<String>) {
     (s, Some(note))
   }
 }
+
+/// Snap a value to a grid interval (nanometer resolution).
+pub fn snap_to(v: f64, grid: f64) -> f64 {
+  if grid <= 0.0 {
+    return v;
+  }
+  round6((v / grid).round() * grid) + 0.0
+}
+
+/// Whether a value is on a grid interval.
+pub fn on_grid_of(v: f64, grid: f64) -> bool {
+  grid <= 0.0 || ((v / grid).round() * grid - v).abs() < 1e-6
+}

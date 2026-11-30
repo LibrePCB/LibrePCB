@@ -21,12 +21,13 @@ pub fn register(tools: &mut Vec<Tool>) {
     description: "Create a new project and open it in LibrePCB, with one schematic sheet \
       ('Main') and one board ('default') with a rectangular outline from (0, 0) to \
       (width, height). By default it is created in the workspace's projects \
-      directory (in a new subdirectory named like the project); pass an absolute \
-      'path' only if the user asked for another location.",
+      directory, in a new directory named like the project (without spaces, e.g. \
+      'My_Board/My_Board.lpp'); pass 'path' only if the user asked for another \
+      location.",
     schema: obj(
       vec![
         ("name", s("Project name, e.g. 'Temperature Sensor'")),
-        ("path", s("Only if the user asked for a specific location: absolute path of the project file (*.lpp) or of its (new or empty) directory. A relative path is relative to the workspace's projects directory")),
+        ("path", s("Only if the user asked for a specific location: the (new or empty) project directory, absolute or relative to the workspace's projects directory. The project file inside is named like the directory")),
         ("board_size", pt("Board outline size [width, height], default [100, 80]")),
         ("license", s("Optional SPDX license identifier, e.g. 'CC0-1.0'")),
       ],
@@ -136,12 +137,14 @@ pub fn register(tools: &mut Vec<Tool>) {
     name: "net_rename",
     description:
       "Rename a net. If a net with the new name exists already, the net is \
-      merged into it (i.e. both get connected).",
+      merged into it (i.e. both get connected). Only nets with a net label or supply \
+      symbol can get a manual name (otherwise it would not be visible); new_name '' \
+      assigns an automatic name.",
     schema: obj(
       vec![
         ("project", project_sel()),
         ("net", s("Current net name")),
-        ("new_name", s("New net name")),
+        ("new_name", s("New net name, or '' for an automatic name")),
       ],
       &["net", "new_name"],
     ),
@@ -153,19 +156,19 @@ pub fn register(tools: &mut Vec<Tool>) {
 /// The `project_create` tool.
 fn create(ctx: &Ctx, args: &J) -> R<Out> {
   let name = req_str(args, "name")?;
-  let dir_name = file_name(name);
-  let path = match opt_str(args, "path")? {
+  let dir = match opt_str(args, "path")? {
     // Default: A new directory in the workspace projects directory.
-    None => format!("{}/{dir_name}/{dir_name}.lpp", projects_path(ctx)?),
+    None => format!("{}/{}", projects_path(ctx)?, file_name(name)),
     Some(p) => {
-      let p = resolve_path(ctx, p)?;
-      if p.ends_with(".lpp") {
-        p
-      } else {
-        format!("{}/{dir_name}.lpp", p.trim_end_matches(['/', '\\']))
+      if p.to_lowercase().ends_with(".lpp") {
+        bail!("'path' must be the project directory, not a *.lpp file (the file is named like the directory).");
       }
+      let p = resolve_path(ctx, p)?;
+      p.trim_end_matches(['/', '\\']).to_string()
     }
   };
+  let base = dir.rsplit(['/', '\\']).next().unwrap_or("");
+  let path = format!("{dir}/{}.lpp", file_name(base));
   let mut params = json!({"path": path});
   for key in ["name", "license"] {
     if let Some(v) = opt_str(args, key)? {
@@ -259,20 +262,21 @@ fn resolve_path(ctx: &Ctx, p: &str) -> R<String> {
   }
 }
 
-/// A file/directory name derived from a project name.
+/// A file/directory name derived from a project name: only ASCII letters,
+/// digits, '.', '-' and '_' (others are replaced by '_').
 fn file_name(name: &str) -> String {
   let s: String = name
     .trim()
     .chars()
     .map(|c| {
-      if c.is_control() || "/\\:*?\"<>|".contains(c) {
-        '_'
-      } else {
+      if c.is_ascii_alphanumeric() || "._-".contains(c) {
         c
+      } else {
+        '_'
       }
     })
     .collect();
-  let s = s.trim_matches(['.', ' ']).to_string();
+  let s = s.trim_matches(['.', '_']).to_string();
   if s.is_empty() {
     "project".into()
   } else {
@@ -641,6 +645,18 @@ fn net_rename(ctx: &Ctx, args: &J) -> R<Out> {
     )?;
     return Ok(Out::Json(json!({"merged_into": target.name})));
   }
+  if new_name.trim().is_empty() {
+    let r = ctx.rpc(
+      "Net/set",
+      json!({"obj": prj.obj, "uuid": net.uuid, "name": null}),
+    )?;
+    return Ok(Out::Json(json!({"renamed": r["name"], "automatic": true})));
+  }
+  if !super::lint::net_shown(ctx, &prj, &net.uuid)? {
+    bail!(
+      "Net '{name}' has no net label or supply symbol, so a manual name would not        be visible in the schematic. Add a net label first (schematic_connect with        'net': '{new_name}' and style 'label' at one of its pins renames it too)."
+    );
+  }
   let r = ctx.rpc(
     "Net/set",
     json!({"obj": prj.obj, "uuid": net.uuid, "name": new_name}),
@@ -654,7 +670,8 @@ mod tests {
 
   #[test]
   fn test_paths() {
-    assert_eq!(file_name(" My: Board/v1 "), "My_ Board_v1");
+    assert_eq!(file_name(" My: Board/v1 "), "My__Board_v1");
+    assert_eq!(file_name("555 Blinker"), "555_Blinker");
     assert_eq!(file_name("..."), "project");
     assert!(is_absolute("/home/x.lpp"));
     assert!(is_absolute("C:\\x\\y.lpp"));

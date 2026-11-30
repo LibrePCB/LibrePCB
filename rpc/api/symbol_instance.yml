@@ -155,8 +155,9 @@ methods:
       - name: attributes
         type: array
         items: Attribute
-        default: "[]"
-        description: The attributes of the component instance.
+        description: >-
+          The attributes of the component instance (replaces all of them).
+          If omitted, the default attributes of the component are used.
       - name: position
         type: Point
         description: The symbol position.

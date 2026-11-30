@@ -5,6 +5,9 @@
 
 **Board (top side, bottom: replace `top_` by `bot_`):**
 - `top_legend` silkscreen, `top_names` / `top_values` part name/value texts
+  (the silkscreen output contains `top_legend` and `top_names` by default,
+  see `get_content` 'board' type `silkscreen_layers_top`; values appear
+  only in assembly drawings)
 - `top_documentation`, `top_package_outlines`, `top_courtyard`
 - `top_stop_mask`, `top_solder_paste`, `top_glue`
 - `brd_outlines` board outline, `brd_cutouts` cutouts inside the board,
