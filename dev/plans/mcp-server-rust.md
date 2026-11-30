@@ -1,19 +1,25 @@
 # MCP Server (Rust) — Review Document
 
-Implementation of the MCP server as `librepcb-cli mcp`, a bridge from MCP
-(stdio) to the RPC server of the running LibrePCB GUI. Architecture,
-connection lifecycle and how to run/test it: see
-`dev/doxygen/pages/mcp_server.md`. This document supersedes the Python PoC
-plan in `dev/plans/mcp-server.md` (the PoC code in `dev/librepcb-mcp/` is
-outdated against the new RPC API).
+Implementation of the MCP server as the standalone Rust application
+`librepcb-mcp` (`apps/librepcb-mcp`), a bridge from MCP (stdio) to the RPC
+server of the running LibrePCB GUI. Architecture, connection lifecycle and
+how to run/test it: see `dev/doxygen/pages/mcp_server.md`. This document
+supersedes the Python PoC plan in `dev/plans/mcp-server.md` (the PoC code
+was removed).
+
+Note: Originally, the server was implemented as two library crates
+(`librepcb-rpc`, `librepcb-mcp`) linked into `librepcb-cli` as command
+`mcp` through an FFI. They were merged into the single application crate
+`apps/librepcb-mcp` later (without FFI, mock server and Qt dependency).
+Paths below are updated, the testing notes in section 4 still refer to the
+original structure.
 
 | Component | Location | LoC |
 |---|---|---|
-| CLI command `mcp` | `apps/librepcb-cli/commandlineinterface.cpp` | ~25 |
-| FFI (own `ffi.h`, linked only into the CLI) | `libs/librepcb/librepcb-mcp-rs/src/ffi.rs` | ~25 |
-| RPC client crate + mock server | `libs/librepcb/librepcb-rpc-rs/` | ~830 (after `cargo fmt`) |
-| MCP crate (protocol, session, tools) | `libs/librepcb/librepcb-mcp-rs/src/` | ~7600 (after `cargo fmt`) |
-| Instructions and help topics | `libs/librepcb/librepcb-mcp-rs/docs/*.md` | ~270 |
+| Entry point (arguments, configuration directory) | `apps/librepcb-mcp/src/main.rs` | ~110 |
+| RPC client | `apps/librepcb-mcp/src/rpc/` | ~530 |
+| MCP (protocol, session, tools) | `apps/librepcb-mcp/src/` | ~7600 (after `cargo fmt`) |
+| Instructions and help topics | `apps/librepcb-mcp/docs/*.md` | ~270 |
 | New RPC method `ProjectEditor.get_library_element` | `rpc/api/project_editor.yml`, `projecteditorrpc.cpp` | ~60 |
 
 New Rust dependencies: `uuid` (v4 only) and `getrandom` (already a
@@ -73,7 +79,7 @@ The manufacturer DRC presets of the old `board_set_settings` are dropped.
 ## 2. Server instructions
 
 The `instructions` text of the `initialize` response
-(`libs/librepcb/librepcb-mcp-rs/docs/instructions.md`):
+(`apps/librepcb-mcp/docs/instructions.md`):
 
 ```text
 Control the running LibrePCB application (EDA software for schematics and PCBs) to create libraries, schematics and boards, check them and generate production data. Every change is shown live in LibrePCB and can be undone by the user (or with the 'undo' tool). LibrePCB switches to the schematic or board you modify, so the user can watch; if the user does not want that, disable it with show 'follow': false.
@@ -102,7 +108,7 @@ Generic access: get_content returns any document as S-expressions (LibrePCB file
 Verify your work: check tool results (they report new designators, pin positions, check messages), use render for visual review, run the ERC/DRC and explain remaining warnings to the user. Save projects (project_save) when done; unsaved changes are lost when LibrePCB is closed.
 ```
 
-Help topics (tool `help`, also MCP resources `librepcb://help/<topic>`), in `libs/librepcb/librepcb-mcp-rs/docs/`: `strategy` (design guidelines, check rhythm), `workflow-project`, `workflow-library`, `sexpr` (item templates), `layers`, `conventions`; `rpc` and `rpc:<Class>` are extracted from the generated `dev/doxygen/pages/rpc_api.md`.
+Help topics (tool `help`, also MCP resources `librepcb://help/<topic>`), in `apps/librepcb-mcp/docs/`: `strategy` (design guidelines, check rhythm), `workflow-project`, `workflow-library`, `sexpr` (item templates), `layers`, `conventions`; `rpc` and `rpc:<Class>` are extracted from the generated `dev/doxygen/pages/rpc_api.md`.
 
 ## 3. Tools
 

@@ -17,7 +17,6 @@ target_link_libraries(
   PRIVATE common
           # LibrePCB
           LibrePCB::Core
-          LibrePCB::Mcp
           # Qt
           ${QT}::Core
 )

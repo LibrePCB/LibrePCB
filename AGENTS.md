@@ -54,6 +54,7 @@ General principles (details in the style guide):
 apps/
   librepcb/       # LibrePCB GUI application
   librepcb-cli/   # LibrePCB CLI application
+  librepcb-mcp/   # LibrePCB MCP server (standalone Rust application)
 libs/
   librepcb/
     rust-core/    # Decoupled, low-level Rust modules (C FFI to C++)

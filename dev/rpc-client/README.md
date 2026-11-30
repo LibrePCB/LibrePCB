@@ -3,8 +3,7 @@
 A Python client library for the LibrePCB RPC server — the
 MessagePack-based protocol v2 described in
 [dev/doxygen/pages/rpc_server.md](../doxygen/pages/rpc_server.md).
-It is shared by the RPC GUI (`dev/rpc-gui`) and the MCP server
-(`dev/librepcb-mcp`), see [dev/plans/mcp-server.md](../plans/mcp-server.md).
+It is used by the RPC GUI (`dev/rpc-gui`).
 
 ## Usage
 

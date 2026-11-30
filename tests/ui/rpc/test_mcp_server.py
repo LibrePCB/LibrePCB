@@ -2,14 +2,15 @@
 # -*- coding: utf-8 -*-
 
 """
-Test the LibrePCB MCP server (dev/librepcb-mcp) against a real
-application instance.
+Test the LibrePCB MCP server (librepcb-mcp) against a real application
+instance.
 
-The MCP server is spawned as a subprocess (in its own uv environment)
-and driven over stdio with a minimal MCP client (JSON-RPC), so this
-test needs no MCP SDK installed. Its first connection requires the
-interactive confirmation of the client key, so the test clicks the
-notification — like test_rpc_server.py does for the raw RPC protocol.
+The MCP server executable is expected next to the LibrePCB executable
+(passed with --librepcb-executable). It is spawned as a subprocess and
+driven over stdio with a minimal MCP client (JSON-RPC), so this test needs
+no MCP SDK installed. Its first connection requires the interactive
+confirmation of the client key, so the test clicks the notification —
+like test_rpc_server.py does for the raw RPC protocol.
 """
 
 import base64
@@ -18,10 +19,25 @@ import os
 import subprocess
 import threading
 import time
-from pathlib import Path
 
-REPO_DIR = Path(__file__).resolve().parents[3]
-MCP_SERVER_DIR = REPO_DIR / "dev" / "librepcb-mcp"
+import pytest
+
+
+@pytest.fixture
+def mcp_executable(request):
+    """Path to the librepcb-mcp executable next to the LibrePCB executable
+    (installation), or in its sibling directory (CMake build directory)."""
+    librepcb = os.path.abspath(request.config.getoption("--librepcb-executable"))
+    name = "librepcb-mcp" + (".exe" if os.name == "nt" else "")
+    directory = os.path.dirname(librepcb)
+    candidates = [
+        os.path.join(directory, name),
+        os.path.join(directory, os.pardir, "librepcb-mcp", name),
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return os.path.abspath(path)
+    raise Exception(f"MCP server executable not found in {candidates}.")
 
 
 # --- A minimal MCP stdio client ----------------------------------------------
@@ -30,15 +46,19 @@ MCP_SERVER_DIR = REPO_DIR / "dev" / "librepcb-mcp"
 class McpClient:
     """Drives the MCP server subprocess over stdio (line-delimited JSON)."""
 
-    def __init__(self, config_path):
+    def __init__(self, executable, config_dir):
         # A fresh client key per test run: The connection request pops
         # up in the application and has to be confirmed interactively.
-        env = dict(os.environ, LIBREPCB_MCP_CONFIG=str(config_path))
+        env = dict(os.environ, LIBREPCB_MCP_CONFIG_DIR=str(config_dir))
         self.proc = subprocess.Popen(
-            ["uv", "--directory", str(MCP_SERVER_DIR), "run",
-             "librepcb-mcp"],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, env=env, text=True)
+            [executable],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            text=True,
+            encoding="utf-8",
+        )
         # Drain stderr continuously (otherwise the server could block
         # on a full pipe) and keep it for diagnostics.
         self.stderr_lines = []
@@ -46,11 +66,14 @@ class McpClient:
         self._id = 0
         # The MCP handshake (must not be delayed by the RPC connection,
         # which is established in the background).
-        result = self.request("initialize", {
-            "protocolVersion": "2024-11-05",
-            "capabilities": {},
-            "clientInfo": {"name": "pytest", "version": "0"},
-        })
+        result = self.request(
+            "initialize",
+            {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "pytest", "version": "0"},
+            },
+        )
         assert result["serverInfo"]["name"] == "librepcb", result
         self.notify("notifications/initialized")
 
@@ -63,16 +86,13 @@ class McpClient:
         self._write(message)
         while True:
             line = self.proc.stdout.readline()
-            assert line, ("the MCP server closed its stdout — is its "
-                          "environment set up? (uv --directory "
-                          "dev/librepcb-mcp sync)")
+            assert line, "the MCP server closed its stdout\n" + self.stderr()
             try:
                 response = json.loads(line)
             except json.JSONDecodeError:
                 raise AssertionError(
-                    f"the MCP server wrote a non-JSON line: {line!r}\n"
-                    "--- server stderr (last lines) ---\n"
-                    + "".join(self.stderr_lines[-40:]))
+                    f"the MCP server wrote a non-JSON line: {line!r}\n" + self.stderr()
+                )
             if response.get("id") == message["id"]:
                 assert "error" not in response, response
                 return response["result"]
@@ -82,12 +102,19 @@ class McpClient:
 
     def call_tool(self, name, arguments=None):
         """Call a tool and return the raw result (content/isError)."""
-        return self.request("tools/call", {
-            "name": name, "arguments": arguments or {}})
+        return self.request("tools/call", {"name": name, "arguments": arguments or {}})
+
+    def stderr(self):
+        """The last lines of the server's stderr, for diagnostics."""
+        return "--- MCP server stderr ---\n" + "".join(self.stderr_lines[-40:])
 
     def close(self):
-        self.proc.terminate()
-        self.proc.wait(timeout=10)
+        self.proc.stdin.close()  # The server exits when stdin is closed.
+        try:
+            self.proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            raise
 
     def _write(self, message):
         self.proc.stdin.write(json.dumps(message) + "\n")
@@ -101,18 +128,24 @@ class McpClient:
 def tool_text(result):
     """The concatenated text content of a tool result."""
     return "\n".join(
-        block["text"] for block in result["content"]
-        if block.get("type") == "text")
+        block["text"] for block in result["content"] if block.get("type") == "text"
+    )
 
 
 def call_ok(client, name, arguments=None):
     """Call a tool, assert success and return its parsed JSON result."""
     raw = client.call_tool(name, arguments)
     assert not raw.get("isError"), (
-        f"tool {name} failed: {tool_text(raw)}\n"
-        "--- server stderr (last lines) ---\n"
-        + "".join(client.stderr_lines[-40:]))
+        f"tool {name} failed: {tool_text(raw)}\n" + client.stderr()
+    )
     return json.loads(tool_text(raw))
+
+
+def call_error(client, name, arguments=None):
+    """Call a tool, assert failure and return its error message."""
+    raw = client.call_tool(name, arguments)
+    assert raw.get("isError") is True, raw
+    return tool_text(raw)
 
 
 def approve_connection(client, app, helpers):
@@ -123,563 +156,275 @@ def approve_connection(client, app, helpers):
     """
     try:
         notification = helpers.wait_for_notification(
-            app, "RPC Connection Request", timeout=30)
+            app, "RPC Connection Request", timeout=30
+        )
     except TimeoutError as e:
         raise AssertionError(
             "The RPC connection request notification did not appear.\n"
-            "--- MCP server stderr ---\n"
-            + "".join(client.stderr_lines)) from e
+            + client.stderr()
+        ) from e
     notification.trigger()
+
+
+def wait_for_project(client, name, timeout=10):
+    """Wait until a project is open (projects passed on the command line
+    are opened asynchronously after startup) and return its status."""
+    deadline = time.time() + timeout
+    while True:
+        projects = call_ok(client, "status")["projects"]
+        project = next((p for p in projects if p["name"] == name), None)
+        if project:
+            return project
+        assert time.time() < deadline, f"project {name} did not show up"
+        time.sleep(0.1)
 
 
 # --- The tests --------------------------------------------------------------
 
-# UUIDs of the library components used by the tests (from the
-# "Populated Library" test library, tests/data/libraries).
+# UUID of the "Resistor" component of the "Populated Library" test library
+# (tests/data/libraries).
 RESISTOR_UUID = "ef80cd5e-2689-47ee-8888-31d04fc99174"
-DEMO_COMPONENT_UUID = "45022bef-9310-4aa2-92ef-acec1b95aa4e"
 
 # UUID of the "LibrePCB Base" library on the test API server (see
 # tests/data/server/api/v1/libraries/v1, downloaded from its "blobs").
 BASE_LIBRARY_UUID = "a9ddf0c6-9b1c-4730-b300-01b4f192ad40"
 
 
-def test_mcp_library_tools(librepcb, helpers, tmp_path):
-    """The library tools: Listing remote libraries, installing one from
-    the (mocked) library server, querying the library database with
-    raw SQL, and uninstalling again."""
-    librepcb.add_project("Empty Project")
-    librepcb.set_project("Empty Project/Empty Project.lpp")
-
-    config = tmp_path / ".config.json"
-
-    with librepcb.open() as app:
-        client = McpClient(config)
-        try:
-            approve_connection(client, app, helpers)
-
-            # List the remote libraries (fetched from the API server).
-            libraries = []
-            deadline = time.time() + 30
-            while True:
-                libraries = call_ok(client, "list_remote_libraries")
-                if libraries:
-                    break
-                assert time.time() < deadline, "no remote libraries showed up"
-                time.sleep(0.5)
-            names = {library["name"] for library in libraries}
-            assert "LibrePCB Base" in names, libraries
-            base = next(library for library in libraries
-                        if library["uuid"] == BASE_LIBRARY_UUID)
-            assert base["installed_version"] is None, base
-
-            # Installing an unknown library is rejected clearly.
-            raw = client.call_tool("install_libraries",
-                                   {"libraries": ["Nope"]})
-            assert raw["isError"] is True, raw
-            assert "no remote library matching 'Nope'" in tool_text(raw)
-
-            # Install by name; the download is served by the mock.
-            result = call_ok(client, "install_libraries",
-                             {"libraries": ["LibrePCB Base"]})
-            assert result["installed"][0]["name"] == "LibrePCB Base", result
-            libraries = call_ok(client, "list_remote_libraries")
-            base = next(library for library in libraries
-                        if library["uuid"] == BASE_LIBRARY_UUID)
-            assert base["installed_version"] is not None, base
-
-            # The library content is in the database now.
-            rows = call_ok(client, "query_library_database",
-                           {"query": "SELECT count(*) AS components "
-                                     "FROM components"})
-            assert rows[0]["components"] >= 10, rows
-            # The schema can be inspected.
-            rows = call_ok(client, "query_library_database",
-                           {"query": "SELECT count(*) AS tables "
-                                     "FROM sqlite_schema "
-                                     "WHERE sql IS NOT NULL"})
-            assert rows[0]["tables"] >= 10, rows
-
-            # Uninstall again, by UUID.
-            result = call_ok(client, "uninstall_libraries",
-                             {"libraries": [BASE_LIBRARY_UUID]})
-            assert result["uninstalled"][0]["name"] == "LibrePCB Base", result
-            libraries = call_ok(client, "list_remote_libraries")
-            base = next(library for library in libraries
-                        if library["uuid"] == BASE_LIBRARY_UUID)
-            assert base["installed_version"] is None, base
-            rows = call_ok(client, "query_library_database",
-                           {"query": "SELECT count(*) AS components "
-                                     "FROM components"})
-            assert rows[0]["components"] == 0, rows
-        finally:
-            client.close()
-
-
-def test_mcp_symbol_tools(librepcb, helpers, tmp_path):
-    """The symbol tools: Searching the library database for parts,
-    placing symbols with default and with explicit representation/gate,
-    adding a gate of a multi-gate component, listing and undoing."""
-    librepcb.add_local_library_to_workspace("libraries/Populated Library.lplib")
-    librepcb.add_project("Empty Project")
-    librepcb.set_project("Empty Project/Empty Project.lpp")
-
-    config = tmp_path / ".config.json"
-
-    with librepcb.open() as app:
-        client = McpClient(config)
-        try:
-            approve_connection(client, app, helpers)
-
-            # find_parts waits for the library scan (WorkspaceDb/wait),
-            # but poll defensively until the resistor shows up.
-            parts = []
-            deadline = time.time() + 30
-            while True:
-                parts = [p for p in call_ok(client, "find_parts",
-                                            {"query": "resistor"})
-                         if p["component"] == RESISTOR_UUID]
-                if parts:
-                    break
-                assert time.time() < deadline, "the resistor did not show up"
-                time.sleep(0.5)
-            resistor = parts[0]
-            assert resistor["name"] == "Resistor", resistor
-            assert resistor["prefix"] == "R", resistor
-            assert resistor["default_value"] == "{{RESISTANCE}}", resistor
-            european = next(
-                r for r in resistor["representations"]
-                if r["name"] == "European")
-            assert european["norm"] == "IEC 60617", european
-            assert european["gates"], european
-            american = next(
-                r for r in resistor["representations"]
-                if r["name"] == "American")
-            assert american["gates"], american
-
-            # An empty query lists everything, up to the limit.
-            parts = call_ok(client, "find_parts", {})
-            assert len(parts) == 10, parts
-
-            # Place a resistor with the default representation & gate.
-            result = call_ok(client, "add_symbol", {
-                "component": RESISTOR_UUID, "x_mm": 10, "y_mm": 5,
-                "rotation_deg": 90})
-            assert result["name"] == "R1", result
-            assert result["x_mm"] == 10, result
-            assert result["y_mm"] == 5, result
-            assert result["rotation_deg"] == 90, result
-            assert result["mirror"] is False, result
-            resistor_instance = result["component"]
-
-            # Place another one with an explicit representation & gate.
-            result = call_ok(client, "add_symbol", {
-                "component": RESISTOR_UUID, "x_mm": 20, "y_mm": 6,
-                "representation": american["representation"],
-                "gate": american["gates"][0]["gate"]})
-            assert result["name"] == "R2", result
-
-            # A multi-gate component: The Demo Component has a variant
-            # with two gates, so its second gate can be added separately.
-            parts = call_ok(client, "find_parts", {"query": "Demo Component"})
-            demo = next(p for p in parts
-                         if p["component"] == DEMO_COMPONENT_UUID)
-            variant = next(v for v in demo["representations"]
-                           if len(v["gates"]) >= 2)
-            result = call_ok(client, "add_symbol", {
-                "component": DEMO_COMPONENT_UUID, "x_mm": 0, "y_mm": 0})
-            demo_instance = result["component"]
-            result = call_ok(client, "add_gate", {
-                "component_instance": demo_instance,
-                "gate": variant["gates"][1]["gate"],
-                "x_mm": 50, "y_mm": 50})
-
-            # All four symbols are placed, with converted units.
-            symbols = call_ok(client, "list_symbols")
-            names = [s["name"] for s in symbols]
-            assert len(symbols) == 4, symbols
-            assert "R1" in names and "R2" in names, names
-            placed = next(s for s in symbols if s["name"] == "R1")
-            assert placed["x_mm"] == 10, placed
-            assert placed["y_mm"] == 5, placed
-            assert placed["rotation_deg"] == 90, placed
-            assert placed["component"] == resistor_instance, placed
-            demo_symbols = [s for s in symbols
-                            if s["component"] == demo_instance]
-            assert len(demo_symbols) == 2, symbols
-
-            # The symbol tools work on the project's undo stack.
-            state = call_ok(client, "undo")
-            assert state["undone"], state
-            assert len(call_ok(client, "list_symbols")) == 3
-        finally:
-            client.close()
-
-
-def test_mcp_server(librepcb, helpers, tmp_path):
+def test_mcp_server(librepcb, helpers, tmp_path, mcp_executable):
     """Smoke test for the MCP server: MCP handshake, the interactive
-    confirmation of the first connection, and the tools working against
-    a real application instance."""
+    confirmation of the first connection, and the status tool working
+    against a real application instance."""
     librepcb.add_project("Empty Project")
     librepcb.set_project("Empty Project/Empty Project.lpp")
 
-    # Redirect the client key to the test's temporary directory, so the
-    # developer's ".config.json" is not touched.
-    config = tmp_path / ".config.json"
-
     with librepcb.open() as app:
-        client = McpClient(config)
+        # Redirect the client key to the test's temporary directory, so
+        # the developer's configuration is not touched.
+        client = McpClient(mcp_executable, tmp_path / "config")
         try:
-            # The server exposes its tools.
+            # The server exposes its tools (without being connected yet).
             tools = client.request("tools/list")["tools"]
             names = {tool["name"] for tool in tools}
-            assert "get_workspace_info" in names, names
-            assert "list_open_projects" in names, names
+            assert {"status", "help", "parts_add", "render"} <= names, names
 
             # The client key is unknown to the application, so the
             # connection request has to be confirmed interactively.
             approve_connection(client, app, helpers)
 
-            # Workspace info → the workspace of this app instance.
-            result = tool_text(client.call_tool("get_workspace_info"))
-            assert librepcb.workspace_path.replace("\\", "/") in result
-
-            # The project is opened asynchronously after startup, so
-            # poll until it shows up in list_open_projects.
-            projects = []
-            deadline = time.time() + 10
-            while True:
-                projects = call_ok(client, "list_open_projects")
-                if any(p["name"] == "Empty Project" for p in projects):
-                    break
-                assert time.time() < deadline, \
-                    f"the project did not show up: {projects}"
-                time.sleep(0.1)
-            project = next(p for p in projects
-                           if p["name"] == "Empty Project")
+            # The status reports the workspace and project of this app
+            # instance.
+            project = wait_for_project(client, "Empty Project")
             assert project["unsaved_changes"] is False, project
-            assert "Empty Project.lpp" in project["path"], project
+            assert project["path"].endswith("Empty Project.lpp"), project
+            status = call_ok(client, "status")
+            assert status["connection"] == "connected", status
+            workspace = librepcb.workspace_path.replace("\\", "/")
+            assert status["workspace"].replace("\\", "/") == workspace, status
+
+            # The client key was stored in the configuration directory.
+            assert (tmp_path / "config" / "rpc-client-key").is_file()
         finally:
             client.close()
 
 
-def test_mcp_server_not_running(tmp_path):
+def test_mcp_server_not_running(tmp_path, mcp_executable):
     """Without a running application, the tools fail with a readable
     error instead of blocking forever."""
-    client = McpClient(tmp_path / ".config.json")
+    client = McpClient(mcp_executable, tmp_path / "config")
     try:
-        result = client.call_tool("get_workspace_info")
-        assert result["isError"] is True, result
-        assert "Could not connect" in tool_text(result), result
+        status = call_ok(client, "status")
+        assert status["connection"] == "disconnected", status
+        assert "Cannot connect to LibrePCB" in status["error"], status
     finally:
         client.close()
 
 
-def test_mcp_project_tools(librepcb, helpers, tmp_path):
-    """The project tools: implicit resolution of the CLI-opened project,
-    metadata editing with undo/redo, saving, the guarded close, opening
-    by path, creating a new project and explicit resolution."""
-    librepcb.add_project("Empty Project")
-    librepcb.set_project("Empty Project/Empty Project.lpp")
-
-    config = tmp_path / ".config.json"
-
+def test_mcp_library_tools(librepcb, helpers, tmp_path, mcp_executable):
+    """The library tools: Listing remote libraries, installing one from
+    the (mocked) library server, searching it and uninstalling again."""
     with librepcb.open() as app:
-        client = McpClient(config)
+        client = McpClient(mcp_executable, tmp_path / "config")
         try:
             approve_connection(client, app, helpers)
 
-            # The CLI project is opened asynchronously, so poll until it
-            # shows up.
-            deadline = time.time() + 10
-            while not call_ok(client, "list_open_projects"):
-                assert time.time() < deadline, "the project did not show up"
-                time.sleep(0.1)
+            # List the remote libraries (fetched from the API server).
+            libraries = call_ok(client, "library_list_remote")["libraries"]
+            base = next(lib for lib in libraries if lib["uuid"] == BASE_LIBRARY_UUID)
+            assert base["name"] == "LibrePCB Base", base
+            assert base["installed"] is None, base
 
-            # get_project resolves the only open project implicitly.
-            info = call_ok(client, "get_project")
-            assert info["name"] == "Empty Project"
-            assert info["unsaved_changes"] is False
-            assert len(info["sheets"]) == 1, info
-            assert len(info["boards"]) == 1, info
-            assert info["sheets"][0]["name"], info
-            assert info["next_undo"] is None and info["next_redo"] is None
-            initial_author = info["author"]
-            initial_version = info["version"]
-            path = info["path"]
-            assert path.endswith("Empty Project.lpp"), path
+            # Installing an unknown library is rejected clearly.
+            error = call_error(client, "library_install", {"install": ["Nope"]})
+            assert "No remote library 'Nope'" in error, error
 
-            # Set metadata: Only the given fields change.
-            info = call_ok(client, "set_project_metadata",
-                           {"author": "MCP Test", "version": "1.2.3"})
-            assert info["author"] == "MCP Test"
-            assert info["version"] == "1.2.3"
-            assert info["name"] == "Empty Project"  # Untouched.
-            assert info["unsaved_changes"] is True
+            # Install by name; the download is served by the mock.
+            result = call_ok(client, "library_install", {"install": ["LibrePCB Base"]})
+            assert result["ok"] is True, result
+            libraries = call_ok(client, "library_list_remote", {"query": "Base"})[
+                "libraries"
+            ]
+            assert libraries[0]["installed"] == base["available"], libraries
+
+            # The library content can be searched (after the library
+            # scan, which runs in the background).
+            deadline = time.time() + 30
+            while True:
+                result = call_ok(
+                    client, "library_search", {"type": "library", "query": ""}
+                )
+                if any(r["name"] == "LibrePCB Base" for r in result["results"]):
+                    break
+                assert time.time() < deadline, f"library not found: {result}"
+                time.sleep(0.5)
+
+            # Uninstall again, by UUID.
+            result = call_ok(
+                client, "library_install", {"uninstall": [BASE_LIBRARY_UUID]}
+            )
+            assert result["installed_libraries"] == [], result
+            libraries = call_ok(client, "library_list_remote", {"query": "Base"})[
+                "libraries"
+            ]
+            assert libraries[0]["installed"] is None, libraries
+        finally:
+            client.close()
+
+
+def test_mcp_project_tools(librepcb, helpers, tmp_path, mcp_executable):
+    """The project tools: Metadata editing with undo/redo, saving, the
+    guarded close, opening by path, creating a new project and explicit
+    project selection."""
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    with librepcb.open() as app:
+        client = McpClient(mcp_executable, tmp_path / "config")
+        try:
+            approve_connection(client, app, helpers)
+            project = wait_for_project(client, "Empty Project")
+            path = project["path"]
+            initial_version = project["version"]
+
+            # Set metadata (the only open project is selected implicitly).
+            call_ok(client, "project_set", {"author": "MCP Test", "version": "1.2.3"})
+            project = wait_for_project(client, "Empty Project")
+            assert project["version"] == "1.2.3", project
+            assert project["unsaved_changes"] is True, project
 
             # Undo reverts, redo re-applies.
-            state = call_ok(client, "undo")
-            assert state["undone"], state
-            info = call_ok(client, "get_project")
-            assert info["author"] == initial_author
-            assert info["version"] == initial_version
-            assert info["next_undo"] is None
-            assert info["next_redo"] == state["undone"]
-            state = call_ok(client, "redo")
-            assert state["redone"] is not None, state
-            info = call_ok(client, "get_project")
-            assert info["author"] == "MCP Test"
+            result = call_ok(client, "undo")
+            assert result["undone"], result
+            assert result["next_redo"] == result["undone"][0], result
+            project = wait_for_project(client, "Empty Project")
+            assert project["version"] == initial_version, project
+            result = call_ok(client, "undo", {"redo": True})
+            project = wait_for_project(client, "Empty Project")
+            assert project["version"] == "1.2.3", project
+            error = call_error(client, "undo", {"redo": True})
+            assert "Nothing to redo" in error, error
 
             # Save clears the unsaved state.
-            result = call_ok(client, "save_project")
-            assert result == {"saved": True, "project": "Empty Project"}
-            assert call_ok(client, "get_project")["unsaved_changes"] is False
+            result = call_ok(client, "project_save")
+            assert result["saved"] is True, result
+            project = wait_for_project(client, "Empty Project")
+            assert project["unsaved_changes"] is False, project
 
             # Closing a project with unsaved changes is guarded...
-            call_ok(client, "set_project_metadata", {"author": "Lost Author"})
-            raw = client.call_tool("close_project")
-            assert raw["isError"] is True, raw
-            assert "unsaved" in tool_text(raw), tool_text(raw)
+            call_ok(client, "project_set", {"version": "lost"})
+            error = call_error(client, "project_close")
+            assert "unsaved changes" in error, error
             # ...but can be forced.
-            result = call_ok(client, "close_project",
-                             {"discard_unsaved_changes": True})
-            assert result == {"closed": True, "project": "Empty Project"}
-            assert call_ok(client, "list_open_projects") == []
+            result = call_ok(client, "project_close", {"discard": True})
+            assert result["closed"] is True, result
+            assert call_ok(client, "status")["projects"] == []
 
-            # Reopen by path: The saved (not the discarded) author.
-            info = call_ok(client, "open_project", {"path": path})
-            assert info["name"] == "Empty Project"
-            info = call_ok(client, "get_project")
-            assert info["author"] == "MCP Test"
-            assert info["unsaved_changes"] is False
+            # Reopen by path: The saved (not the discarded) version.
+            call_ok(client, "project_open", {"path": path})
+            project = wait_for_project(client, "Empty Project")
+            assert project["version"] == "1.2.3", project
 
-            # Create another project — now two are open, so explicit
-            # references are needed (by name, index and path).
-            new_path = str(tmp_path / "MCP Test Project"
-                           / "MCP Test Project.lpp")
-            info = call_ok(client, "create_project",
-                           {"path": new_path, "name": "MCP Test"})
-            assert info["name"] == "MCP Test"
-            assert info["path"] == new_path
-            projects = call_ok(client, "list_open_projects")
-            assert {p["name"] for p in projects} == \
-                {"Empty Project", "MCP Test"}
-            info = call_ok(client, "get_project", {"project": "MCP Test"})
-            assert info["name"] == "MCP Test"
-            for index in (1, 2):
-                info = call_ok(client, "get_project", {"project": index})
-                assert info["name"] in ("Empty Project", "MCP Test")
-            # An unknown reference is reported clearly.
-            raw = client.call_tool("get_project", {"project": "Nope"})
-            assert raw["isError"] is True, raw
-            assert "no open project matching 'Nope'" in tool_text(raw)
+            # Create another project, now two are open.
+            result = call_ok(
+                client,
+                "project_create",
+                {"name": "MCP Test", "path": str(tmp_path / "MCP Test")},
+            )
+            assert result["name"] == "MCP Test", result
+            assert result["boards"] == ["default"], result
+            projects = call_ok(client, "status")["projects"]
+            assert {p["name"] for p in projects} == {"Empty Project", "MCP Test"}
+
+            # Explicit selection by name; unknown names are rejected.
+            call_ok(client, "project_set", {"project": "MCP Test", "version": "v2"})
+            project = wait_for_project(client, "MCP Test")
+            assert project["version"] == "v2", project
+            error = call_error(client, "project_save", {"project": "Nope"})
+            assert "Nope" in error, error
         finally:
             client.close()
 
 
-def wait_for_part(client, component, query, timeout=30):
-    """Wait until find_parts finds a library component (the library
-    scan runs in the background after the application startup)."""
-    deadline = time.time() + timeout
-    while True:
-        parts = [p for p in call_ok(client, "find_parts", {"query": query})
-                 if p["component"] == component]
-        if parts:
-            return parts[0]
-        assert time.time() < deadline, f"part {component} did not show up"
-        time.sleep(0.5)
-
-
-def test_mcp_rule_checks(librepcb, helpers, tmp_path):
-    """The rule check tools: Running the ERC & DRC, approving and
-    un-approving messages by index, and rejecting outdated indices."""
+def test_mcp_schematic_tools(librepcb, helpers, tmp_path, mcp_executable):
+    """The schematic tools: Adding parts from the workspace library
+    (snapped to the grid), listing them, running the ERC, rendering the
+    schematic and undoing step by step."""
     librepcb.add_local_library_to_workspace("libraries/Populated Library.lplib")
     librepcb.add_project("Empty Project")
     librepcb.set_project("Empty Project/Empty Project.lpp")
 
-    config = tmp_path / ".config.json"
-
     with librepcb.open() as app:
-        client = McpClient(config)
+        client = McpClient(mcp_executable, tmp_path / "config")
         try:
             approve_connection(client, app, helpers)
+            wait_for_project(client, "Empty Project")
 
-            # Approving before any run is rejected with a hint.
-            raw = client.call_tool("approve_rule_checks", {"indices": [1]})
-            assert raw["isError"] is True, raw
-            assert "run_rule_checks first" in tool_text(raw)
+            # The component is found in the workspace library.
+            result = call_ok(
+                client, "library_search", {"type": "component", "query": "resistor"}
+            )
+            assert [r["uuid"] for r in result["results"]] == [RESISTOR_UUID]
 
-            # A placed but unconnected resistor yields ERC messages.
-            wait_for_part(client, RESISTOR_UUID, "resistor")
-            call_ok(client, "add_symbol", {
-                "component": RESISTOR_UUID, "x_mm": 10, "y_mm": 5})
-            erc = call_ok(client, "run_rule_checks")
-            assert erc["check"] == "erc", erc
-            assert erc["project"] == "Empty Project", erc
-            messages = erc["messages"]
-            assert messages, erc
-            assert [m["index"] for m in messages] == \
-                list(range(1, len(messages) + 1)), messages
-            for message in messages:
-                assert message["severity"] in ("error", "warning", "hint")
-                assert message["message"], message
-                assert message["approved"] is False, message
-            assert erc["counts"]["approved"] == 0, erc
-            total = len(messages)
+            # Add parts, by name and by UUID.
+            result = call_ok(
+                client,
+                "parts_add",
+                {
+                    "parts": [
+                        {"component": "Resistor", "position": [100, 100]},
+                        {
+                            "component": RESISTOR_UUID,
+                            "designator": "R5",
+                            "position": [50.8, 101.6],
+                            "rotation": 90,
+                        },
+                    ]
+                },
+            )
+            added = {p["designator"]: p for p in result["added"]}
+            assert set(added) == {"R1", "R5"}, result
+            assert added["R1"]["symbols"]["R1"]["position"] == [99.06, 99.06]
+            assert added["R5"]["symbols"]["R5"]["position"] == [50.8, 101.6]
+            assert any("snapped" in note for note in result["notes"]), result
+            parts = call_ok(client, "parts_list")["parts"]
+            assert {p["designator"] for p in parts} == {"R1", "R5"}, parts
 
-            # Invalid indices are rejected.
-            raw = client.call_tool("approve_rule_checks",
-                                   {"indices": [total + 1]})
-            assert raw["isError"] is True, raw
-            assert "Invalid message indices" in tool_text(raw)
+            # The ERC runs on the project.
+            result = call_ok(client, "run_checks", {"check": "erc"})
+            assert "messages" in result and "counts" in result, result
 
-            # Approve the first message: It disappears from the list
-            # (unless approved ones are requested).
-            result = call_ok(client, "approve_rule_checks", {"indices": [1]})
-            assert result["approved"] == [messages[0]["message"]], result
-            erc = call_ok(client, "run_rule_checks")
-            assert erc["counts"]["approved"] == 1, erc
-            assert len(erc["messages"]) == total - 1, erc
-            erc = call_ok(client, "run_rule_checks",
-                          {"include_approved": True})
-            approved = [m for m in erc["messages"] if m["approved"]]
-            assert [m["message"] for m in approved] == \
-                [messages[0]["message"]], erc
+            # Render the schematic as an image.
+            raw = client.call_tool("render", {"target": "schematic", "dpi": 50})
+            assert not raw.get("isError"), tool_text(raw)
+            images = [b for b in raw["content"] if b["type"] == "image"]
+            assert len(images) == 1, raw
+            assert images[0]["mimeType"] == "image/png", images
+            assert base64.b64decode(images[0]["data"])[:4] == b"\x89PNG"
 
-            # Modifying the project invalidates the indices.
-            call_ok(client, "set_project_metadata", {"author": "MCP"})
-            raw = client.call_tool("approve_rule_checks",
-                                   {"indices": [1], "approved": False})
-            assert raw["isError"] is True, raw
-            assert "Run the check again" in tool_text(raw)
-
-            # Re-run, then un-approve the approved message again.
-            erc = call_ok(client, "run_rule_checks",
-                          {"include_approved": True})
-            index = next(m["index"] for m in erc["messages"]
-                         if m["approved"])
-            result = call_ok(client, "approve_rule_checks",
-                             {"indices": [index], "approved": False})
-            assert result["unapproved"] == [messages[0]["message"]], result
-            erc = call_ok(client, "run_rule_checks")
-            assert erc["counts"]["approved"] == 0, erc
-            assert len(erc["messages"]) == total, erc
-
-            # The DRC of the (only, empty) board complains about the
-            # missing board outline.
-            drc = call_ok(client, "run_rule_checks",
-                          {"check": "drc", "quick": True})
-            assert drc["check"] == "drc", drc
-            assert drc["board"] == "default", drc
-            assert drc["quick"] is True, drc
-            drc = call_ok(client, "run_rule_checks",
-                          {"check": "drc", "board": 1})
-            assert drc["quick"] is False, drc
-            assert drc["counts"]["error"] >= 1, drc
-            assert any(m["message"] == "Missing device: 'R1'"
-                       for m in drc["messages"]), drc
-            index = drc["messages"][0]["index"]
-            # Note: RuleCheck/set currently applies DRC approvals but
-            # answers with an InternalError (see rulecheckrpc.cpp), so
-            # only its effect is checked here. Once fixed, use call_ok().
-            client.call_tool("approve_rule_checks", {
-                "check": "drc", "indices": [index]})
-            drc = call_ok(client, "run_rule_checks", {"check": "drc"})
-            assert drc["counts"]["approved"] == 1, drc
-
-            # Invalid arguments are reported clearly.
-            raw = client.call_tool("run_rule_checks", {"check": "nope"})
-            assert raw["isError"] is True, raw
-            assert "Invalid check 'nope'" in tool_text(raw)
-            raw = client.call_tool("run_rule_checks",
-                                   {"check": "drc", "board": "Nope"})
-            assert raw["isError"] is True, raw
-            assert "no board matching 'Nope'" in tool_text(raw)
+            # Each added part is a separate undo step.
+            call_ok(client, "undo")
+            parts = call_ok(client, "parts_list")["parts"]
+            assert [p["designator"] for p in parts] == ["R1"], parts
+            call_ok(client, "undo")
+            assert call_ok(client, "parts_list")["parts"] == []
         finally:
             client.close()
-
-
-def test_mcp_export_graphics(librepcb, helpers, tmp_path):
-    """The graphics export: Inline images (MCP image content) and files
-    in various formats, for schematics and boards."""
-    librepcb.add_project("Empty Project")
-    librepcb.set_project("Empty Project/Empty Project.lpp")
-
-    config = tmp_path / ".config.json"
-
-    with librepcb.open() as app:
-        client = McpClient(config)
-        try:
-            approve_connection(client, app, helpers)
-
-            # Inline: A JSON info block plus the image itself.
-            raw = client.call_tool("export_graphics")
-            assert not raw.get("isError"), raw
-            text, image = raw["content"]
-            info = json.loads(text["text"])
-            assert info["schematic"] == "Main", info
-            assert info["format"] == "png", info
-            assert info["dpi"] == 100, info
-            assert image["type"] == "image", image
-            assert image["mimeType"] == "image/png", image
-            assert base64.b64decode(image["data"]).startswith(b"\x89PNG")
-
-            raw = client.call_tool("export_graphics", {
-                "board": "default", "format": "jpg", "realistic": True})
-            assert not raw.get("isError"), raw
-            image = raw["content"][1]
-            assert image["mimeType"] == "image/jpeg", image
-            assert base64.b64decode(image["data"]).startswith(b"\xff\xd8")
-
-            # Files: The format is determined by the extension.
-            pdf = tmp_path / "out" / "board.pdf"
-            info = call_ok(client, "export_graphics", {
-                "board": 1, "path": str(pdf), "bottom_side": True})
-            assert info["paths"] == [str(pdf)], info
-            assert pdf.read_bytes().startswith(b"%PDF")
-            svg = tmp_path / "out" / "schematic.svg"
-            info = call_ok(client, "export_graphics", {
-                "schematic": "Main", "path": str(svg), "dpi": 150})
-            assert info["paths"] == [str(svg)], info
-            assert info["dpi"] == 150, info
-            assert b"<svg" in svg.read_bytes()
-
-            # Invalid arguments are reported clearly.
-            for arguments, error in [
-                    ({"format": "pdf"}, "cannot be returned inline"),
-                    ({"path": "relative.png"}, "must be absolute"),
-                    ({"realistic": True}, "only supported for boards"),
-                    ({"board": 1, "schematic": 1}, "not both")]:
-                raw = client.call_tool("export_graphics", arguments)
-                assert raw["isError"] is True, (arguments, raw)
-                assert error in tool_text(raw), (arguments, raw)
-        finally:
-            client.close()
-
-
-def test_mcp_smoke_script(librepcb, helpers, tmp_path):
-    """The smoke test script (dev/librepcb-mcp/smoke.py) passes, incl.
-    its write workflow — keeps the script working as the tools evolve."""
-    librepcb.add_local_library_to_workspace("libraries/Populated Library.lplib")
-    librepcb.add_project("Empty Project")
-    librepcb.set_project("Empty Project/Empty Project.lpp")
-
-    env = dict(os.environ, LIBREPCB_MCP_CONFIG=str(tmp_path / ".config.json"))
-    with librepcb.open() as app:
-        proc = subprocess.Popen(
-            ["uv", "--directory", str(MCP_SERVER_DIR), "run", "python",
-             "smoke.py", "--create", str(tmp_path / "smoke")],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
-            text=True)
-        try:
-            notification = helpers.wait_for_notification(
-                app, "RPC Connection Request", timeout=30)
-            notification.trigger()
-            output, _ = proc.communicate(timeout=120)
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-        assert proc.returncode == 0, output
-        assert "PASSED" in output, output
-        assert "ok    create_project" in output, output
-        assert "ok    export_graphics" in output, output

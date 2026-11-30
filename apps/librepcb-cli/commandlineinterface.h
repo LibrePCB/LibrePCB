@@ -109,7 +109,6 @@ private:  // Methods
                   const QString& exportFile) const noexcept;
   bool openPackage(const QString& packageFile, bool runCheck,
                    const QString& exportFile) const noexcept;
-  int runMcpServer() const noexcept;
   bool openStep(const QString& filePath, bool minify, bool tesselate,
                 const QString& saveTo) const noexcept;
   static QStringList prepareRuleCheckMessages(

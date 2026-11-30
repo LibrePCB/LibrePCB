@@ -74,7 +74,7 @@ int main(int argc, char* argv[]) {
   // some other classes will use these values (for example QSettings, Debug)!
   QGuiApplication::setOrganizationName("LibrePCB");
   QGuiApplication::setOrganizationDomain("librepcb.org");
-  QGuiApplication::setApplicationName("librepcb-cli");
+  QGuiApplication::setApplicationName("LibrePCB CLI");
   QGuiApplication::setApplicationVersion(Application::getVersion());
 
   // Perform global initialization tasks. This must be done before any widget is

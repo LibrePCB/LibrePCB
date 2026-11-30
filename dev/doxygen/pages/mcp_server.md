@@ -5,44 +5,35 @@ MCP Server {#doc_mcp_server}
 
 The MCP server lets AI agents (MCP clients like Claude Desktop, Claude
 Code or the MCP Inspector) control the *running* LibrePCB application. It
-is started by the MCP client as `librepcb-cli mcp` (MCP over stdio) and is
-just a client of the @ref doc_rpc_api.
+is a standalone executable `librepcb-mcp` (in `apps/librepcb-mcp`, written
+entirely in Rust, without Qt), started by the MCP client (MCP over stdio),
+and is just a client of the @ref doc_rpc_api.
 
 Architecture {#doc_mcp_server_architecture}
 ------------
 
 ```
-MCP client ──stdio, JSON-RPC 2.0──▶ librepcb-cli mcp
-                                      │ C++: CommandLineInterface::runMcpServer()
-                                      │ FFI: ffi_run_mcp_server(config_dir, version)
-                                      ▼
-                          libs/librepcb/librepcb-mcp-rs   (crate librepcb-mcp)
+MCP client ──stdio, JSON-RPC 2.0──▶ librepcb-mcp   (apps/librepcb-mcp)
+                                      │ main.rs: arguments, configuration directory
                                       │ MCP protocol, tools, conversion logic
-                                      ▼
-                          libs/librepcb/librepcb-rpc-rs   (crate librepcb-rpc)
-                                      │ RPC client: TCP 127.0.0.1:19536, MessagePack
+                                      │ rpc/: RPC client, TCP 127.0.0.1:19536, MessagePack
                                       ▼
                           LibrePCB GUI (RPC server)
 ```
 
-- **`librepcb-rpc`** is an independent RPC client crate (no MCP, no
-  `rust-core` dependency): message framing, the `initialize` /
-  `authenticate` handshake with an Ed25519 key, pipelined requests with
-  notifications (rolling result merge) and cancellation. Plain blocking I/O
-  with one reader thread per connection. It also contains a small mock
-  server (`examples/mock_server.rs`) for manual testing.
-- **`librepcb-mcp`** contains everything MCP-specific: a hand-written MCP
-  stdio layer (`initialize`, `ping`, `tools/list`, `tools/call`,
-  `resources/list`, `resources/read`, cancellation, progress), the
-  connection management, the tools and all conversion/composition logic.
-  It is a separate Corrosion crate with its own cbindgen-generated
-  `ffi.h` (function `ffi_run_mcp_server()`, plain UTF-8 C strings, no Qt),
-  linked only into `librepcb-cli` (not into the GUI application, and
-  independent of `rust-core`).
-- **`librepcb-cli mcp`** only determines the configuration directory and
-  calls the FFI function, which blocks until stdin is closed. stdout is
-  reserved for MCP messages (the command never prints anything itself),
-  all logging goes to stderr.
+- **`src/rpc/`** is the RPC client (no MCP specifics, no `rust-core`
+  dependency): message framing, the `initialize` / `authenticate`
+  handshake with an Ed25519 key, pipelined requests with notifications
+  (rolling result merge) and cancellation. Plain blocking I/O with one
+  reader thread per connection.
+- **The rest** is MCP-specific: a hand-written MCP stdio layer
+  (`initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`,
+  `resources/read`, cancellation, progress), the connection management,
+  the tools and all conversion/composition logic.
+- The crate is built by CMake through Corrosion and installed next to the
+  `librepcb` and `librepcb-cli` executables (on macOS inside the app
+  bundle in `LibrePCB.app/Contents/MacOS/`). It runs until stdin is
+  closed. stdout is reserved for MCP messages, all logging goes to stderr.
 
 Design principles:
 
@@ -81,9 +72,17 @@ connection was lost or LibrePCB was restarted. A denied request is only
 retried on the next tool call (with a new request in the GUI).
 
 The client key (an Ed25519 seed) is stored in `rpc-client-key` in the
-configuration directory of `librepcb-cli` (e.g.
-`~/.config/LibrePCB/LibrePCB CLI/` on Linux), so the user has to accept the
-connection only once.
+configuration directory of `librepcb-mcp`, so the user has to accept the
+connection only once. The directory follows the conventions of Qt's
+`QStandardPaths::AppConfigLocation`:
+
+- Linux: `$XDG_CONFIG_HOME/LibrePCB/librepcb-mcp/` (default:
+  `~/.config/LibrePCB/librepcb-mcp/`)
+- macOS: `~/Library/Preferences/LibrePCB/librepcb-mcp/`
+- Windows: `%LOCALAPPDATA%\LibrePCB\librepcb-mcp\`
+
+It can be overridden with the environment variable
+`LIBREPCB_MCP_CONFIG_DIR` (used by the system tests).
 
 Running and Testing {#doc_mcp_server_testing}
 -------------------
@@ -92,27 +91,21 @@ Register the server in an MCP client, e.g. for Claude Desktop
 (`claude_desktop_config.json`):
 
 ```json
-{"mcpServers": {"librepcb": {"command": "/path/to/librepcb-cli", "args": ["mcp"]}}}
+{"mcpServers": {"librepcb": {"command": "/path/to/librepcb-mcp"}}}
 ```
 
-or with Claude Code: `claude mcp add librepcb -- /path/to/librepcb-cli mcp`.
+or with Claude Code: `claude mcp add librepcb -- /path/to/librepcb-mcp`.
+With the AppImage, use `/path/to/LibrePCB.AppImage mcp` (or a symlink to
+the AppImage which contains "mcp" in its name).
 Then start LibrePCB, enable the RPC server in the workspace settings and
 accept the connection request on the first tool call.
 
 The MCP Inspector allows calling the tools manually:
 
 ```bash
-npx @modelcontextprotocol/inspector /path/to/librepcb-cli mcp
+npx @modelcontextprotocol/inspector /path/to/librepcb-mcp
 ```
 
-Without the GUI, the mock server answers requests with scripted responses
-(see the documentation in `examples/mock_server.rs`):
-
-```bash
-cd libs/librepcb/librepcb-rpc-rs
-cargo run --example mock_server -- --script examples/mock_script.json --confirm-delay 3
-# In another terminal, e.g. with the MCP Inspector:
-npx @modelcontextprotocol/inspector /path/to/librepcb-cli mcp
-```
-
-Unit tests: `cargo test` in both crate directories.
+Unit tests: `cargo test` in `apps/librepcb-mcp`. System tests against the
+real application: `tests/ui/rpc/test_mcp_server.py` (they use the
+`librepcb-mcp` executable next to the `--librepcb-executable`).
