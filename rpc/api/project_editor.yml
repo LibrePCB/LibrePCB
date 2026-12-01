@@ -132,6 +132,7 @@ structs:
 
 methods:
   - name: list
+    permission: none
     description: List all open projects.
     params: []
     result:
@@ -141,16 +142,20 @@ methods:
         description: All open projects, in the order of their editor tabs.
 
   - name: create
+    permission: custom
     description: >-
       Create a new project and open it. The project contains no schematic
       and no board yet, use `SchematicEditor.create` and
       `BoardEditor.create` to add them.
+      Permissions: `project:create` for the new project directory. Afterwards,
+      the client has `project:write` permission for the created project.
     params:
       - name: path
         type: string
         description: >-
-          Absolute *.lpp file path. Its directory must not exist yet or
-          must be empty.
+          The *.lpp file path, either absolute or relative to the
+          workspace's projects directory. Its directory must not exist yet
+          or must be empty.
       - name: name
         type: string?
         description: >-
@@ -165,14 +170,19 @@ methods:
     result: ProjectEditorSummary
 
   - name: open
+    permission: custom
     description: >-
       Open a project by file path. If the project is already open,
       nothing is changed and the summary of the already open project
       is returned.
+      Permissions: `project:read` for the project, or `project:write` if
+      `backup` is `discard`.
     params:
       - name: path
         type: string
-        description: The absolute path of the project file (*.lpp or *.lppz).
+        description: >-
+          The path of the project file (*.lpp or *.lppz), either absolute
+          or relative to the workspace's projects directory.
       - name: backup
         type: BackupRestoreMode
         default: abort
@@ -183,12 +193,14 @@ methods:
     result: ProjectEditorSummary
 
   - name: get
+    permission: read
     description: Get details about an open project.
     params:
       - name: obj
     result: ProjectEditorDetails
 
   - name: set
+    permission: write
     description: Set project metadata and settings.
     params:
       - name: obj
@@ -216,20 +228,25 @@ methods:
     result: ProjectEditorDetails
 
   - name: save
+    permission: write
     description: Save project to disk.
     params:
       - name: obj
     result: []
 
   - name: close
+    permission: custom
     description: >-
       Close project. Attention: If there were unsaved changes in the
       project, they will be discarded. Call `save` first, if desired.
+      Permissions: `project:read`, or `project:write` if there are unsaved
+      changes.
     params:
       - name: obj
     result: []
 
   - name: get_circuit
+    permission: read
     description: >-
       Get the circuit of the project, i.e. all component instances (with
       their designators, values, attributes, assembly options and the nets
@@ -245,6 +262,7 @@ methods:
           to the `circuit/circuit.lp` file.
 
   - name: get_library_element
+    permission: read
     description: >-
       Get a library element from the project's own library (the copies of
       the library elements used by the project, which may differ from the

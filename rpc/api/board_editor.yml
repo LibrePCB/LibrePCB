@@ -110,6 +110,7 @@ structs:
 
 methods:
   - name: create
+    permission: write
     description: >-
       Create a new board, adding it to the project. The board is empty
       (no outline, no devices) and has the default settings.
@@ -128,12 +129,14 @@ methods:
     result: BoardEditorSummary
 
   - name: get
+    permission: read
     description: Get the content of a board.
     params:
       - name: obj
     result: BoardEditorDetails
 
   - name: set
+    permission: write
     description: >-
       Set board settings. Only the passed properties are modified.
     params:
@@ -165,12 +168,14 @@ methods:
     result: []
 
   - name: remove
+    permission: write
     description: Remove the board from the project.
     params:
       - name: obj
     result: []
 
   - name: edit
+    permission: write
     description: >-
       Add, update and remove items of the board, as one undo command (see
       "Item editing" in the API conventions). The items are exactly as
@@ -237,6 +242,7 @@ methods:
     result: []
 
   - name: get_pads
+    permission: read
     description: >-
       Get all pads of the board with their geometry in board coordinates
       (e.g. to find positions for traces, or to check for overlaps).
@@ -249,6 +255,7 @@ methods:
         description: All pads of the board.
 
   - name: get_airwires
+    permission: read
     description: >-
       Get all unrouted connections of the board (the air wires, which
       are rebuilt before returning them).
@@ -261,6 +268,7 @@ methods:
         description: All air wires of the board.
 
   - name: rebuild_planes
+    permission: read
     description: >-
       Rebuild (fill) all planes of the board, and wait until it finished.
       Call this before generating production data if planes have been
@@ -270,6 +278,7 @@ methods:
     result: []
 
   - name: show
+    permission: read
     description: >-
       Show the board to the user: open it in a tab of the current window (if
       not open yet) and switch to that tab. Useful to let the user watch the
@@ -283,6 +292,7 @@ methods:
     result: []
 
   - name: order
+    permission: [write, "project:order"]
     description: >-
       Order the PCB, like the "Order" panel of the application does: The
       project is saved (only with a stable file format), exported as a

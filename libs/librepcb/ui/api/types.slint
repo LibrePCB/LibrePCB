@@ -259,6 +259,39 @@ export struct NotificationData {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// RPC clients
+////////////////////////////////////////////////////////////////////////////////
+
+export enum RpcPermission {
+    allow,
+    ask,
+    deny,
+}
+
+export enum RpcClientAction {
+    none,
+    accept,  // Accept the connection request
+    deny,  // Deny the connection request
+    forget-paths,  // Remove the permissions granted for specific paths
+    remove,  // Remove (and disconnect) the client
+}
+
+export struct RpcClientData {
+    name: string,
+    fingerprint: string,  // Short form of the public key
+    pending: bool,  // Waiting for the user to accept the connection
+    has-paths: bool,  // Whether there are permissions for specific paths
+    project-read: RpcPermission,
+    project-write: RpcPermission,
+    project-create: RpcPermission,
+    project-order: RpcPermission,
+    library-write: RpcPermission,
+    library-create: RpcPermission,
+    library-manage: RpcPermission,
+    action: RpcClientAction,  // Set by UI, handled in backend
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // Dismissable messages
 ////////////////////////////////////////////////////////////////////////////////
 

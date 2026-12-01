@@ -32,6 +32,7 @@
 #include "../../library/sym/symboltab.h"
 #include "../../mainwindow.h"
 #include "../../undostack.h"
+#include "../rpcclients.h"
 #include "../rpcobjectregistry.h"
 #include "rpcerrors.h"
 #include "rpchelpers.h"
@@ -170,7 +171,7 @@ inline void checkWritable(LibraryEditorTab& tab) {
 inline LibraryEditor& openLibraryEditor(GuiApplication& app,
                                         const QString& path) {
   const FilePath libDir =
-      parseFilePath(path, app.getWorkspace().getLibrariesPath());
+      parseLibraryPath(path, app.getWorkspace().getLibrariesPath());
   if (!LibraryBaseElement::isValidElementDirectory<Library>(libDir)) {
     throw RpcInvalidArgs(
         QString("The directory '%1' is not a library.").arg(path));
@@ -226,9 +227,12 @@ inline void setLibraryElementMetadata(CmdLibraryElementEdit& cmd,
 /// Get the writable library editor of the `library` argument of the
 /// `create` methods (opening it if needed).
 inline LibraryEditor& getTargetLibraryEditor(GuiApplication& app,
-                                             const RpcRequest& request) {
-  LibraryEditor& editor =
-      openLibraryEditor(app, getArg<QString>(request, "library"));
+                                             RpcRequest& request) {
+  const FilePath libDir =
+      parseLibraryPath(getArg<QString>(request, "library"),
+                       app.getWorkspace().getLibrariesPath());
+  app.getRpcClients().check(request, "library:write", libDir);  // can throw
+  LibraryEditor& editor = openLibraryEditor(app, libDir.toStr());
   if (!editor.isWritable()) {
     throw RpcUnexpectedState("The library is read-only.");
   }

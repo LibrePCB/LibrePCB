@@ -75,14 +75,16 @@ public:
    *        Must be called after `initialize`, before any other request. Two
    *        mechanisms are planned: External clients prove that they have read
    *        the instance file (`proof`) and possession of an Ed25519 private
-   *        key whose public key the user has confirmed in the application
-   *        (`pubkey` + `signature`; unknown keys are confirmed interactively,
-   *        known keys are accepted silently). Processes spawned by the
-   *        application itself simply pass the token they received out-of-band
-   *        (e.g. by an environment variable). The spawned-process mechanism
-   *        is not implemented yet, i.e. the token argument is currently
-   *        always rejected. See the transport protocol documentation for
-   *        details about the instance file and the proofs.
+   *        key whose public key the user has accepted in the application
+   *        (`pubkey` + `signature`). Unknown keys need to be accepted by the
+   *        user interactively (who also chooses the permissions of the
+   *        client, see the `interactive` notification), known keys are
+   *        accepted silently. Processes spawned by the application itself
+   *        simply pass the token they received out-of-band (e.g. by an
+   *        environment variable). The spawned-process mechanism is not
+   *        implemented yet, i.e. the token argument is currently always
+   *        rejected. See the transport protocol documentation for details
+   *        about the instance file, the proofs and the permissions.
    */
   static void authenticate(GuiApplication& app, RpcObjectRegistry& registry,
                            RpcRequest& request);

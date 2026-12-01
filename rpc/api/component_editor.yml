@@ -7,21 +7,24 @@ since: "2.2.0"
 
 methods:
   - name: create
+    permission: custom
     description: >-
       Create a new component and open it in an editor tab. The component is empty
       and not saved yet (it will be saved to the given library by
       `LibraryElementEditor.save`).
+      Permissions: `library:write` for the target library.
     params:
       - name: library
         type: string
         description: >-
-          File path to the (local) library directory, relative to the
-          workspace libraries root folder.
+          File path to the local library directory, relative to the
+          workspace libraries root folder (it must be located within).
       - name: name
         type: string
         description: Component name.
     result: LibraryElementEditorSummary
   - name: set
+    permission: write
     description: >-
       Set the metadata and properties of the component. Only the passed
       properties are modified.
@@ -68,6 +71,7 @@ methods:
     result: LibraryElementEditorSummary
 
   - name: edit
+    permission: write
     description: >-
       Add, update and remove items of the component, as one undo command
       (see "Item editing" in the API conventions). The items are exactly as

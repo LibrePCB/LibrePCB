@@ -33,6 +33,7 @@
 #include "../../project/schematic/schematiceditor.h"
 #include "../../project/schematic/schematictab.h"
 #include "../../undostack.h"
+#include "../rpcclients.h"
 #include "../rpcobjectregistry.h"
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
@@ -181,6 +182,8 @@ void ProjectEditorRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
         "File path needs to be either inside the workspace's projects folder, "
         "or outside of the workspace's root folder.");
   }
+  app.getRpcClients().check(request, "project:create",
+                            fp.getParentDir());  // can throw
   const auto name = getOptionalArg<ElementName>(request, "name")
                         .value_or(ElementName(fp.getCompleteBasename()));
   const auto license =
@@ -190,6 +193,7 @@ void ProjectEditorRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
                                                  wsSettings.userName.get(),
                                                  license, nullptr, nullptr);
   project.reset();  // Release lock.
+  app.getRpcClients().grant(request, "project:write", fp.getParentDir());
   auto editor = app.openProjectNonInteractive(
       fp, &TransactionalFileSystem::RestoreMode::abort);
   if (!editor) throw RpcInternalError();
@@ -203,6 +207,11 @@ void ProjectEditorRpc::open(GuiApplication& app, RpcObjectRegistry& registry,
   const auto backupRestoreMode =
       getOptionalArg<BackupRestoreMode>(request, "backup")
           .value_or(BackupRestoreMode::Abort);
+  app.getRpcClients().check(
+      request,
+      (backupRestoreMode == BackupRestoreMode::Discard) ? "project:write"
+                                                        : "project:read",
+      (fp.getSuffix() == "lppz") ? fp : fp.getParentDir());  // can throw
   auto askForRestoringBackup = [backupRestoreMode](const FilePath&) {
     switch (backupRestoreMode) {
       case BackupRestoreMode::Restore:
@@ -266,6 +275,9 @@ void ProjectEditorRpc::save(GuiApplication& app, RpcObjectRegistry& registry,
 void ProjectEditorRpc::close(GuiApplication& app, RpcObjectRegistry& registry,
                              RpcRequest& request) {
   auto& editor = registry.getAs<ProjectEditor>(request.getArg("obj"));
+  app.getRpcClients().check(
+      request, editor.hasUnsavedChanges() ? "project:write" : "project:read",
+      editor.getProject().getPath());  // can throw
   const auto& projects = app.getProjects();
   for (int i = 0; i < projects.count(); ++i) {
     if (projects.at(i).get() == &editor) {

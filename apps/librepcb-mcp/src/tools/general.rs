@@ -248,7 +248,6 @@ fn status(ctx: &Ctx, _: &J) -> R<Out> {
     return Ok(Out::Json(json!({"connection": state, "error": err.0})));
   }
   let (state, version) = ctx.session.status();
-  let ws = ctx.rpc("Workspace/get", json!({}))?;
   let mut projects = Vec::new();
   let list = ctx.rpc("ProjectEditor/list", json!({}))?;
   for p in list["projects"].as_array().into_iter().flatten() {
@@ -288,7 +287,7 @@ fn status(ctx: &Ctx, _: &J) -> R<Out> {
     })
     .collect();
   Ok(Out::Json(json!({
-    "connection": state, "librepcb_version": version, "workspace": ws["path"], "projects_directory": ws["projects_path"],
+    "connection": state, "librepcb_version": version,
     "projects": projects, "library_editors": editors,
     "follow": ctx.session.follow(),
   })))

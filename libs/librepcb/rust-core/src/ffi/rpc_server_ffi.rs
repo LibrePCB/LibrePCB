@@ -47,7 +47,9 @@ pub type RpcOnRequestCallback = extern "C" fn(
 /// It is invoked on the connection's reader thread. The C++ implementation
 /// must eventually make sure the request is replied exactly once
 /// (typically with a "cancelled" error, or with the normal result if the
-/// work already completed).
+/// work already completed). When a connection is closed, it is invoked
+/// with the reserved `msg_id` 0 (all pending requests of the connection
+/// are cancelled).
 pub type RpcOnCancelCallback =
   extern "C" fn(ctx: *mut c_void, conn_id: u32, msg_id: u32);
 
@@ -298,6 +300,13 @@ extern "C" fn ffi_rpc_server_new(
 extern "C" fn ffi_rpc_server_delete(s: *mut RpcServer) {
   assert!(!s.is_null());
   unsafe { drop(Box::from_raw(s)) };
+}
+
+/// Close a connection (never blocks). The cancel callback is invoked with
+/// `msg_id` 0 once it is closed.
+#[no_mangle]
+extern "C" fn ffi_rpc_server_close(s: &mut RpcServer, conn_id: u32) {
+  s.close(conn_id);
 }
 
 /// Send a request-scoped message (e.g. a progress report) to the client

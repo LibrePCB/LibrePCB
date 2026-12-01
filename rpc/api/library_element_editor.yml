@@ -105,6 +105,7 @@ structs:
 
 methods:
   - name: list
+    permission: none
     description: >-
       List all open library element editors (of all windows), e.g. to find
       the element the user is currently working on.
@@ -116,6 +117,7 @@ methods:
         description: All open library element editors.
 
   - name: open
+    permission: none
     description: >-
       Open an existing library element in an editor tab. If the element is
       already open, nothing is changed and the already open editor is
@@ -129,9 +131,9 @@ methods:
       - name: path
         type: string?
         description: >-
-          File path to the library elements directory, relative to the
-          workspace libraries root folder. If omitted, the `uuid` argument
-          must be passed instead.
+          File path to the library element directory, relative to the
+          workspace libraries root folder (it must be located within). If
+          omitted, the `uuid` argument must be passed instead.
       - name: uuid
         type: uuid?
         description: >-
@@ -142,12 +144,14 @@ methods:
     result: LibraryElementEditorSummary
 
   - name: get
+    permission: none
     description: Get the current state of a library element editor.
     params:
       - name: obj
     result: LibraryElementEditorDetails
 
   - name: save
+    permission: write
     description: >-
       Save the library element to disk (into its library). Afterwards,
       call `WorkspaceDb.wait()` before using the element in projects or
@@ -157,10 +161,12 @@ methods:
     result: LibraryElementEditorSummary
 
   - name: close
+    permission: custom
     description: >-
       Close the editor tab. Attention: Unsaved changes are discarded
       (call `save` first, if desired). New elements which were never saved
       are lost.
+      Permissions: None, or `library:write` if there are unsaved changes.
     params:
       - name: obj
     result: []

@@ -201,11 +201,29 @@ def load_spec():
         spec["enums"] += content.pop("enums", None) or []
         spec["structs"] += content.pop("structs", None) or []
         if "methods" in content:
+            for method in content["methods"]:
+                method["permission"] = parse_permission(filename, method)
             spec["classes"].append(content)
         elif content:
             raise RuntimeError(
                 f"{filename}: Unexpected content {sorted(content)}")
     return spec
+
+
+def parse_permission(filename, method):
+    """Return the permission annotation of a method as a list of strings.
+
+    Every method must declare its permission (fail-closed: the server
+    denies methods without permissions), see the schema notes in api.yml.
+    """
+    value = method.get("permission")
+    values = value if isinstance(value, list) else [value]
+    for v in values:
+        if (v not in ("none", "read", "write", "custom")) and \
+                (not re.fullmatch(r"[a-z]+:[a-z]+", str(v))):
+            raise RuntimeError(f"{filename}: Method '{method['name']}' has "
+                               f"an invalid or missing permission: {value!r}")
+    return values
 
 
 def strip_trailing_separators(content):

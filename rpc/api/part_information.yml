@@ -11,6 +11,7 @@ since: "2.2.0"
 
 methods:
   - name: query
+    permission: none
     description: >-
       Get the information about the given parts. Cached parts are returned
       immediately. If `fetch` is true, up to 10 parts which are not cached

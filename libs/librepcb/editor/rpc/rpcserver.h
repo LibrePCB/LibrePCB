@@ -112,12 +112,18 @@ public:
   RpcObjectRegistry& getObjectRegistry() noexcept { return mObjectRegistry; }
 
 private:  // Methods
-  /// Called on the GUI thread: Extract the "obj" key, look up the command
-  /// handler and execute it (or reply with an error).
+  /// Called on the GUI thread: Register the request as pending and
+  /// execute it.
   void handleRequest(uint32_t connId, uint32_t msgId, const QString& method,
                      const QVariant& args) noexcept;
 
-  /// Called on the GUI thread: Mark a pending request as cancelled.
+  /// Execute a pending request: Look up the command handler and execute it
+  /// (or reply with an error). Called again for requests which were
+  /// deferred by a permission confirmation once the user allowed it.
+  void execute(uint32_t connId, uint32_t msgId) noexcept;
+
+  /// Called on the GUI thread: Mark a pending request as cancelled, or all
+  /// requests of a closed connection (msgId 0).
   void handleCancel(uint32_t connId, uint32_t msgId) noexcept;
 
   /// Called by an ::librepcb::editor::RpcRequest on any event

@@ -23,8 +23,7 @@
 #include "protocolrpc.h"
 
 #include "../../guiapplication.h"
-#include "../../notification.h"
-#include "../../notificationsmodel.h"
+#include "../rpcclients.h"
 #include "../rpcnotification.h"
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
@@ -35,7 +34,6 @@
 #include <librepcb/rust-core/ffi.h>
 
 #include <QRegularExpression>
-#include <QSettings>
 #include <QtCore>
 
 #include <algorithm>
@@ -67,19 +65,6 @@ static constexpr int MAX_PROTOCOL = PROTOCOL_VERSION;
 static QHash<uint32_t, QString>& getConnectionNonces() noexcept {
   static QHash<uint32_t, QString> sNonces;
   return sNonces;
-}
-
-/// The public keys of external clients which the user has confirmed, as
-/// 64 hex characters each (persisted per user & machine; the keys are
-/// public, so no secret is stored).
-static QStringList getKnownClientKeys() noexcept {
-  return QSettings().value("rpc/known_clients").toStringList();
-}
-
-static void addKnownClientKey(const QString& pubkey) noexcept {
-  QStringList keys = getKnownClientKeys();
-  keys.append(pubkey);
-  QSettings().setValue("rpc/known_clients", keys);
 }
 
 /// Verify an Ed25519 signature (hex encoded) over the given message.
@@ -230,42 +215,23 @@ void ProtocolRpc::authenticate(GuiApplication& app, RpcObjectRegistry& registry,
     const QString serverProof = clientNonce
         ? computeProof(app, "librepcb-server:", *clientNonce)
         : QString();
-    if (getKnownClientKeys().contains(*pubkey)) {
-      // The user confirmed this key before: Authenticate silently.
+    // Known clients are authenticated silently, unknown clients need to be
+    // accepted by the user first (who also chooses their permissions).
+    auto accepted = [&app, clientName, &request]() {
+      qInfo() << "RPC client" << clientName << "authenticated (accepted).";
+      // The proof was already sent in the notification.
+      sendAuthenticated(app, request, QString());
+    };
+    if (app.getRpcClients().authenticate(request, pubkey->toLower(), clientName,
+                                         accepted)) {
       qInfo() << "RPC client" << clientName << "authenticated (known key).";
       sendAuthenticated(app, request, serverProof);
       return;
     }
-    // Unknown key: Ask the user whether to accept the connection. If the
-    // user accepts it, the key is remembered for future connections.
-    auto notification = std::make_shared<Notification>(
-        ui::NotificationType::Warning, tr("RPC Connection Request"),
-        tr("An external application, which identifies itself as '%1', wants "
-           "to connect through the RPC interface to this process for the "
-           "first time. Only accept this if you trust that application and "
-           "the request was triggered by yourself.")
-            .arg(clientName),
-        tr("Accept Connection"), QString(), true);
-    QObject::connect(notification.get(), &Notification::buttonClicked, &request,
-                     [&app, pubkey = *pubkey, clientName, &request]() {
-                       addKnownClientKey(pubkey);
-                       qInfo() << "RPC client" << clientName
-                               << "authenticated (key confirmed).";
-                       // The proof was already sent in the notification.
-                       sendAuthenticated(app, request, QString());
-                     });
-    QObject::connect(notification.get(), &Notification::destroyed, &request,
-                     [&request]() { request.send(RpcAccessDenied()); });
-    QObject::connect(&request, &RpcRequest::cancelled, notification.get(),
-                     [&request]() { request.send(RpcCancelled()); });
-    QObject::connect(&request, &RpcRequest::destroyed, notification.get(),
-                     &Notification::dismiss);
-    app.getNotifications().push(notification);
-    request.makeAsync(*qApp);
     // Send the server proof right now, so the client can verify the server
     // before it trusts this notification or any later (error) response.
     RpcNotification waiting;
-    waiting.message("Waiting for user confirmation...");
+    waiting.interactive(true).message("Waiting for user confirmation...");
     if (!serverProof.isEmpty()) {
       waiting.result({{"proof", serverProof}});
     }

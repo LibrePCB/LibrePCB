@@ -34,12 +34,14 @@ structs:
 
 methods:
   - name: get
+    permission: read
     description: Get the state of the undo stack.
     params:
       - name: obj
     result: UndoStackDetails
 
   - name: undo
+    permission: write
     description: >-
       Undo the last command, then return the new state. If there is nothing
       to undo, the command fails with an error.
@@ -48,6 +50,7 @@ methods:
     result: UndoStackDetails
 
   - name: redo
+    permission: write
     description: >-
       Redo the last undone the last command, then return the new state.
       If there is nothing to redo, the command fails with an error.

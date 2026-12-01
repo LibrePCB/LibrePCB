@@ -30,6 +30,7 @@ structs:
 
 methods:
   - name: create
+    permission: write
     description: Create a new schematic sheet, adding it to the project.
     params:
       - name: obj
@@ -46,12 +47,14 @@ methods:
     result: SchematicEditorSummary
 
   - name: get
+    permission: read
     description: Get the content of a schematic.
     params:
       - name: obj
     result: SchematicEditorDetails
 
   - name: remove
+    permission: write
     description: >-
       Remove the schematic sheet from the project, including all its
       content. Components whose last symbol is removed are removed from
@@ -61,6 +64,7 @@ methods:
     result: []
 
   - name: edit
+    permission: write
     description: >-
       Add, update and remove items of the schematic, as one undo command
       (see "Item editing" in the API conventions). The items are exactly as
@@ -121,6 +125,7 @@ methods:
     result: []
 
   - name: show
+    permission: read
     description: >-
       Show the schematic to the user: open it in a tab of the current window
       (if not open yet) and switch to that tab. Useful to let the user watch

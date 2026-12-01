@@ -33,6 +33,7 @@ structs:
 
 methods:
   - name: list
+    permission: none
     description: >-
       Fetch all remote libraries. If the application already has the list
       ready, this method immediately returns all of them. If the list
@@ -48,6 +49,7 @@ methods:
           All remote libraries, in an unspecified (but stable) order.
 
   - name: apply
+    permission: "library:manage"
     description: >-
       Install/update or uninstall remote libraries in one batch. Note that
       dependent libraries will automatically be installed/updated or
@@ -75,6 +77,7 @@ methods:
     result: []
 
   - name: get
+    permission: none
     description: Get information about a remote library.
     params:
       - name: obj

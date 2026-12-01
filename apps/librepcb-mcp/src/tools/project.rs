@@ -157,14 +157,14 @@ pub fn register(tools: &mut Vec<Tool>) {
 fn create(ctx: &Ctx, args: &J) -> R<Out> {
   let name = req_str(args, "name")?;
   let dir = match opt_str(args, "path")? {
-    // Default: A new directory in the workspace projects directory.
-    None => format!("{}/{}", projects_path(ctx)?, file_name(name)),
+    // Default: A new directory in the workspace projects directory (relative
+    // paths are resolved by LibrePCB).
+    None => file_name(name),
     Some(p) => {
       if p.to_lowercase().ends_with(".lpp") {
         bail!("'path' must be the project directory, not a *.lpp file (the file is named like the directory).");
       }
-      let p = resolve_path(ctx, p)?;
-      p.trim_end_matches(['/', '\\']).to_string()
+      resolve_path(p).trim_end_matches(['/', '\\']).to_string()
     }
   };
   let base = dir.rsplit(['/', '\\']).next().unwrap_or("");
@@ -228,38 +228,10 @@ fn create(ctx: &Ctx, args: &J) -> R<Out> {
   Ok(Out::Json(result))
 }
 
-/// The projects directory of the workspace.
-fn projects_path(ctx: &Ctx) -> R<String> {
-  let ws = ctx.rpc("Workspace/get", json!({}))?;
-  match ws["projects_path"].as_str() {
-    Some(p) if !p.is_empty() => Ok(p.trim_end_matches(['/', '\\']).to_string()),
-    _ => bail!(
-      "This LibrePCB version does not report the workspace's projects \
-       directory; pass an absolute 'path' (ask the user where to store it)."
-    ),
-  }
-}
-
-/// Whether a path is absolute (on any platform).
-fn is_absolute(p: &str) -> bool {
-  p.starts_with('/')
-    || p.starts_with('\\')
-    || (p.len() > 2
-      && p.as_bytes()[1] == b':'
-      && matches!(p.as_bytes()[2], b'/' | b'\\'))
-}
-
-/// Resolve a path relative to the workspace's projects directory.
-fn resolve_path(ctx: &Ctx, p: &str) -> R<String> {
-  if is_absolute(p) {
-    Ok(p.to_string())
-  } else {
-    Ok(format!(
-      "{}/{}",
-      projects_path(ctx)?,
-      p.trim_start_matches("./")
-    ))
-  }
+/// Normalize a path which is either absolute or relative to the workspace's
+/// projects directory (relative paths are resolved by LibrePCB).
+fn resolve_path(p: &str) -> &str {
+  p.trim_start_matches("./")
 }
 
 /// A file/directory name derived from a project name: only ASCII letters,
@@ -286,7 +258,7 @@ fn file_name(name: &str) -> String {
 
 /// The `project_open` tool.
 fn open(ctx: &Ctx, args: &J) -> R<Out> {
-  let path = resolve_path(ctx, req_str(args, "path")?)?;
+  let path = resolve_path(req_str(args, "path")?);
   let mut params = json!({"path": path});
   if let Some(b) = opt_str(args, "backup")? {
     params["backup"] = json!(b);
@@ -673,10 +645,7 @@ mod tests {
     assert_eq!(file_name(" My: Board/v1 "), "My__Board_v1");
     assert_eq!(file_name("555 Blinker"), "555_Blinker");
     assert_eq!(file_name("..."), "project");
-    assert!(is_absolute("/home/x.lpp"));
-    assert!(is_absolute("C:\\x\\y.lpp"));
-    assert!(is_absolute("C:/x/y.lpp"));
-    assert!(!is_absolute("Demo/Demo.lpp"));
-    assert!(!is_absolute("C:"));
+    assert_eq!(resolve_path("./Demo/Demo.lpp"), "Demo/Demo.lpp");
+    assert_eq!(resolve_path("/home/x.lpp"), "/home/x.lpp");
   }
 }

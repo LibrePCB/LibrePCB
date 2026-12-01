@@ -28,8 +28,15 @@ pub enum RpcErrorCode {
   /// version than the running one, or the method has been removed from the
   /// application and is no longer available.
   MethodNotFound = 31,
-  /// The authentication failed, e.g. because the provided proof or token was
-  /// invalid, or an interactive connection request was denied by the user.
+  /// The authentication failed (e.g. because the provided proof or token was
+  /// invalid, or the connection request was denied by the user), or the client
+  /// lacks a permission for the requested operation (denied in the client's
+  /// permissions, or the user did not confirm it). In the latter case, the error
+  /// has the additional properties `scope` (the missing permission, e.g.
+  /// "project:write") and `path` (the affected project or library,
+  /// workspace-relative if located in the workspace; "*" if the scope is not
+  /// related to a path). Do not retry the operation without asking the user to
+  /// grant the permission.
   AccessDenied = 33,
   /// An unexpected internal error occurred, e.g. a command handler returned
   /// invalid data. This is a bug in LibrePCB, please open an issue on GitHub.

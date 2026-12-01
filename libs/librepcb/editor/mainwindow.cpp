@@ -556,6 +556,10 @@ void MainWindow::setCurrentProject(int index) noexcept {
   d.invoke_set_current_project(index);
 }
 
+void MainWindow::setRpcServerEnabled(bool enabled) noexcept {
+  mWindow->global<ui::Data>().set_rpc_server_enabled(enabled);
+}
+
 int MainWindow::getCurrentProjectIndex() const noexcept {
   const ui::Data& d = mWindow->global<ui::Data>();
   return d.get_current_project_index();

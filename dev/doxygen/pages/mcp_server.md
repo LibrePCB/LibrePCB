@@ -73,6 +73,13 @@ re-established on the next tool call; the agent is told once when the
 connection was lost or LibrePCB was restarted. A denied request is only
 retried on the next tool call (with a new request in the GUI).
 
+Permissions are enforced by LibrePCB (see @ref doc_rpc_api_permissions),
+never by the bridge. Calls which wait for the user's confirmation report it
+as MCP progress (the `interactive` notification of the RPC server). If the
+MCP client cancels such a call, the agent is told that the request is
+still shown in LibrePCB; denied permissions are reported with a hint not
+to retry without asking the user.
+
 If several LibrePCB instances are running, the most recently started one
 is used. Another instance can be selected by its session UUID with the
 environment variable `LIBREPCB_INSTANCE`. The identity of the server is
@@ -106,7 +113,8 @@ or with Claude Code: `claude mcp add librepcb -- /path/to/librepcb-mcp`.
 With the AppImage, use `/path/to/LibrePCB.AppImage mcp` (or a symlink to
 the AppImage which contains "mcp" in its name).
 Then start LibrePCB, enable the RPC server in the workspace settings and
-accept the connection request on the first tool call.
+accept the connection request (in the "RPC Clients" popup of the status
+bar, where also its permissions are chosen) on the first tool call.
 
 The MCP Inspector allows calling the tools manually:
 

@@ -52,6 +52,7 @@ Build directory: `build/agent` (per CLAUDE.md). No commits unless asked.
 | Enums | Strings (self-describing; clients don't need the spec to display them) |
 | Spec / discovery | YAML spec files (`rpc/api/`, dev tool, not shipped); **no `rpc.discover` method** — clients read the spec files and compare per-function `since` with the `version` from `initialize` |
 | Auth | `initialize` handshake + `authenticate`: mutual HMAC-SHA256 proofs with the instance secret (from the instance file, section 9) + Ed25519 client keys approved interactively by the user (see 2.5) |
+| Permissions | Per client, stored in the workspace settings, checked by the server before each method (see section 10) |
 | Concurrency | std threads only, reader/writer thread pair per connection (no tokio, no mio) |
 | Events | Reserved: msgid-0 requests as notifications, broadcast by the application (e.g. `project_opened`) — not yet used |
 | Scope | GUI-attached only; no headless/CLI support; no Python driver in v2 |
@@ -775,8 +776,7 @@ specification. No CI stale-check.
   every pending request.
 - **Access control:** only processes which can read the instance file
   (i.e. of the same user) can request a connection, and the user decides
-  per Ed25519 key (revoking a confirmed key currently requires editing
-  QSettings by hand, see below).
+  per Ed25519 key and chooses its permissions (see section 10).
 - **Spawned-process tokens are not implemented:** the token path of
   `authenticate` is currently always rejected, so the interactive
   confirmation is the only working authentication mechanism. Add the
@@ -799,11 +799,10 @@ specification. No CI stale-check.
   arbitrary amounts of `initialize`/`authenticate` requests (e.g.
   spamming connection-request notifications with unknown keys). Processes
   of other users are rejected before any notification (instance proof).
-- **No key management UI:** confirmed Ed25519 keys are stored in
-  QSettings (`rpc/known_clients`) and can neither be listed nor revoked
-  from the application; concurrent confirmations of the same key can
-  even create duplicate entries. Add a management UI before the feature
-  becomes user-facing.
+- **Permissions are a guardrail, not a sandbox:** they constrain clients
+  whose only access is the RPC interface (e.g. an LLM agent without file
+  access). Processes of the same user can read the key files and edit the
+  workspace settings anyway (see section 10).
 - **Sandboxing (Flatpak/Snap):** TCP on 127.0.0.1 works because sandboxes
   share the host network namespace — *if* network permissions are granted
   (Flatpak `share=network`; Snap `network` + `network-bind` plugs —
@@ -907,3 +906,88 @@ decisions.
   state cannot be determined as alive).
 - On Unix, clients do not verify the owner of the files (std has no
   `getuid()`); they rely on the per-user directory permissions.
+
+## 10. Permissions
+
+**Status: Implemented.** The authoritative description for client
+developers is the "Permissions" section of
+`dev/doxygen/pages/rpc_server.md`; this section records the design
+decisions.
+
+### Threat model
+
+Main case: An LLM agent (through the MCP bridge) which is careless or
+prompt-injected (e.g. by text in a datasheet or library), plus buggy
+scripts. Project data read by a cloud LLM leaves the machine. The
+permissions are a **guardrail, not a sandbox**: Processes of the same user
+are trusted (they can read the key files and edit the workspace settings),
+and clients with own file system access are out of scope. But a client
+which is sandboxed properly (no file system access) must not be able to
+escape its sandbox through the RPC interface without the user's
+confirmation. Out of scope: remote access, DoS/rate limiting, audit log.
+
+### Concept
+
+- A small set of scopes (`project:read`, `project:write`,
+  `project:create`, `project:order`, `library:write`, `library:create`,
+  `library:manage`), each `allow`/`ask`/`deny`, set for paths (project or
+  library directories, or parent directories) or `*` as fallback; the
+  most specific path wins. Reading libraries is always allowed.
+- Defaults: `ask` for `project:write` and `library:write`, `allow` for
+  everything else.
+- Stored generically in the workspace settings (`rpc_clients`): scopes are
+  plain strings, unknown scopes/values are kept (and denied).
+- `ask` blocks the request (`interactive` notification) and shows a
+  notification with an "Allow" button; allowing stores `allow` for that
+  path and re-executes the request from the beginning (handlers must check
+  before side effects). Max. one question per client at a time.
+- Created projects/libraries get `write` for their creator (persistent).
+- The user accepts unknown clients and chooses their permissions in the
+  "RPC Clients" popup of the status bar (visible if the RPC server is
+  enabled), which also allows changing the permissions of connected
+  clients, forgetting the per-path permissions and removing (and
+  disconnecting) clients. Changes are saved immediately.
+
+### Enforcement
+
+- Every method in `rpc/api/` has a mandatory `permission` annotation
+  (`none`, `read`, `write`, a scope, a list, or `custom`); the generator
+  refuses methods without it. The generated dispatcher calls
+  `checkRpcPermissions()` (in `editor/rpc/rpcclients.cpp`), which
+  resolves the `obj` handle to its project or library. `custom` methods
+  check their path arguments themselves (create/open/close).
+- Paths are canonicalized (symbolic links resolved) before checking, and
+  stored relative to the workspace if located in it.
+- File system scope: library paths must be located in the libraries
+  directory, `library:write` only applies to `libraries/local/`, the
+  `path` argument of `GraphicsExport.run` was removed (results are
+  returned as blobs), `WorkspaceDb.query_sql` only accepts `SELECT`/`WITH`
+  (`ATTACH`/`VACUUM INTO` could access any file even on a read-only
+  database). Output jobs only write into the project's output directory.
+- `Workspace.get` was removed (it only returned absolute paths).
+- Connection tracking: The Rust server signals closed connections by
+  invoking the cancel callback with the reserved msgid 0, and C++ can
+  close connections (`ffi_rpc_server_close`).
+
+### Decision log
+
+| Decision | Rejected alternatives | Why |
+|---|---|---|
+| Scopes with per-path values + fallback | Per-method allow-lists; roles/presets; pure ACLs | Explainable in 2–3 sentences, small, extensible |
+| Generic file format (scope strings, `path "*"`) | Fixed fields per permission | Backward/forward compatible |
+| Path identity (canonical) | UUID | Copies share UUIDs; paths match the user's mental model |
+| Blocking `ask` with `interactive` notification | Explicit `request` method; error + manual settings | Clients just try; works for agents without special logic |
+| Popup in the status bar | Workspace settings dialog; separate dialog | Dialog is full; popup shows connected clients in context |
+| No presets, sane defaults | Presets | Simpler UI |
+| Annotation in the spec + central check | Checks per handler | Less code, fail-closed |
+| Keys in workspace settings | QSettings (per machine) | Permissions refer to the workspace's resources |
+| Created resources: persistent `write` | Session-only | MCP connections are short-lived |
+
+### Known limitations
+
+- A moved/copied project loses its permissions (it asks again).
+- Projects opened from `*.lppz` are checked by their temporary directory.
+- Several MCP hosts using the same `librepcb-mcp` config share one
+  identity (separate them with `LIBREPCB_MCP_CONFIG_DIR`).
+- Not covered: per-library read restrictions (the library database is
+  readable anyway), audit log.

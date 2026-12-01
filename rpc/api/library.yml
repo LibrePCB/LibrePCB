@@ -7,10 +7,13 @@ since: "2.2.0"
 
 methods:
   - name: create
+    permission: custom
     description: >-
       Create a new, empty local library in the workspace (the same way as
       the "Create Library" tab of the application does). Call
       `WorkspaceDb.wait()` afterwards before querying the database.
+      Permissions: `library:create` for the new library directory. Afterwards,
+      the client has `library:write` permission for the created library.
     params:
       - name: name
         type: string

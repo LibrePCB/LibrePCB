@@ -43,6 +43,7 @@ structs:
 
 methods:
   - name: get_layers
+    permission: read
     description: >-
       Get all layers (color roles) which can be rendered for the given
       object, with their default colors, in their default paint order
@@ -62,25 +63,19 @@ methods:
         description: All available layers, each with its default color.
 
   - name: run
+    permission: read
     description: >-
       Render a schematic sheet, a board, a symbol or a package footprint
-      into image files (or a PDF). Rendering errors which allow a partial
+      into image files (or a PDF), returned as binary blobs (to write files
+      into the project, use `OutputJobs`). Rendering errors which allow a partial
       rendering are streamed in a notification (`errors`); if nothing can
       be rendered, an RPC error is returned instead.
     params:
       - name: obj
-      - name: path
-        type: string
-        description: >-
-          Absolute destination file path. If not provided, the file(s) will
-          be returned as binary blobs in the response.
       - name: format
         type: string
         default: png
-        description: >-
-          Image format ("png", "jpg", "svg", "pdf", ...). Only respected if
-          `path` is absent. If `path` is given, the format will be
-          auto-detected from its file extension.
+        description: Image format ("png", "jpg", "svg", "pdf", ...).
       - name: dpi
         type: int
         default: "300"
@@ -133,24 +128,18 @@ methods:
         default: "#00000000"
         description: Hex RGB(A) background color.
     result:
-      - name: paths
-        type: array
-        items: string
-        description: >-
-          Absolute file paths to the written output files. Only provided
-          if a `path` was passed (otherwise nil).
       - name: files
         type: array
         items: binary
         description: >-
           Output files (image or PDF) in the requested format as binary
-          blobs. Only provided if `path` was not passed (otherwise nil).
+          blobs.
       - name: regions
         type: array
         items: GraphicsExportRegion
         description: >-
           The scene region represented by each output file (same order as
-          `paths` or `files`), e.g. to map pixels back to scene
+          `files`), e.g. to map pixels back to scene
           coordinates.
       - name: dpi
         type: int

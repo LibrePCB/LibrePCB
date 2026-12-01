@@ -102,7 +102,8 @@ public:
   /**
    * @brief Close the editor tab. Attention: Unsaved changes are discarded
    *        (call `save` first, if desired). New elements which were never
-   *        saved are lost.
+   *        saved are lost. Permissions: None, or `library:write` if there are
+   *        unsaved changes.
    */
   static void close(GuiApplication& app, RpcObjectRegistry& registry,
                     RpcRequest& request);

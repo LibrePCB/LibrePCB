@@ -357,7 +357,9 @@ using RpcOnRequestCallback = void(*)(void *ctx,
  * It is invoked on the connection's reader thread. The C++ implementation
  * must eventually make sure the request is replied exactly once
  * (typically with a "cancelled" error, or with the normal result if the
- * work already completed).
+ * work already completed). When a connection is closed, it is invoked
+ * with the reserved `msg_id` 0 (all pending requests of the connection
+ * are cancelled).
  */
 using RpcOnCancelCallback = void(*)(void *ctx, uint32_t conn_id, uint32_t msg_id);
 
@@ -756,6 +758,12 @@ RpcServer *ffi_rpc_server_new(RpcOnRequestCallback on_request,
  * Delete [RpcServer] object (stops the server and joins its threads).
  */
 void ffi_rpc_server_delete(RpcServer *s);
+
+/**
+ * Close a connection (never blocks). The cancel callback is invoked with
+ * `msg_id` 0 once it is closed.
+ */
+void ffi_rpc_server_close(RpcServer * NONNULL s, uint32_t conn_id);
 
 /**
  * Send a request-scoped message (e.g. a progress report) to the client

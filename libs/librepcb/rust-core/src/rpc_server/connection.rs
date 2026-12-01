@@ -165,6 +165,8 @@ fn handle_connection(inner: Arc<Inner>, stream: TcpStream, conn_id: u32) {
   lock(&inner.clients).remove(&conn_id);
   drop(tx);
   let _ = writer_thread.join();
+  // Notify the dispatch layer about the closed connection (see [CancelFn]).
+  (inner.cancel)(conn_id, 0);
   inner.active_connections.fetch_sub(1, Ordering::SeqCst);
 }
 

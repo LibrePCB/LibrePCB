@@ -57,6 +57,7 @@ class OrganizationsDbModel;
 class ProjectEditor;
 class ProjectLibraryUpdater;
 class QuickAccessModel;
+class RpcClients;
 class RpcServer;
 class SlintKeyEventTextBuilder;
 
@@ -157,6 +158,7 @@ public:
 
   // Window Management
   NotificationsModel& getNotifications() noexcept { return *mNotifications; }
+  RpcClients& getRpcClients() noexcept { return *mRpcClients; }
   std::shared_ptr<MainWindow> createNewWindow(int id = -1,
                                               int projectIndex = -1) noexcept;
   std::shared_ptr<MainWindow> getCurrentWindow() noexcept;
@@ -202,6 +204,7 @@ private:
   std::unique_ptr<GraphicsLayerList> mPreviewLayers;
   std::shared_ptr<LibraryElementCache> mLibraryElementCache;
   std::shared_ptr<NotificationsModel> mNotifications;
+  std::shared_ptr<RpcClients> mRpcClients;
   std::shared_ptr<Notification> mNotificationNoLibrariesInstalled;
   std::shared_ptr<Notification> mNotificationDesktopIntegration;
   std::shared_ptr<QuickAccessModel> mQuickAccessModel;

@@ -68,6 +68,20 @@
 # - Object handles are only used for editors (open projects, schematics,
 #   boards and library element editor tabs). Everything within an editor
 #   is addressed by UUID.
+# - `permission` (mandatory for every method): The permission which the
+#   server checks before executing the method, so clients know which calls
+#   may be denied or need a confirmation by the user (see the permissions
+#   section of the transport protocol documentation):
+#   - `none`: Always allowed (also for remote libraries, which are
+#     read-only anyway).
+#   - `read` / `write`: Read/write access to the project or library which
+#     the `obj` handle belongs to (`project:read`, `project:write` or
+#     `library:write`; reading libraries is always allowed).
+#   - A scope name (e.g. "library:manage"): That scope, for the project
+#     of the `obj` handle (if any).
+#   - A list of the above: All of them are required.
+#   - `custom`: The method checks its permissions itself, depending on
+#     its arguments (documented per method).
 # - Item editing: Editors which contain lists of items provide an `edit`
 #   method with the arguments `add` (array of SExpr, new items with
 #   client-generated UUIDs), `update` (array of SExpr, replacing the
@@ -142,9 +156,15 @@ errors:
     name: AccessDenied
     message: Access denied
     description: >-
-      The authentication failed, e.g. because the provided proof or
-      token was invalid, or an interactive connection request was denied
-      by the user.
+      The authentication failed (e.g. because the provided proof or token
+      was invalid, or the connection request was denied by the user), or
+      the client lacks a permission for the requested operation (denied in
+      the client's permissions, or the user did not confirm it). In the
+      latter case, the error has the additional properties `scope` (the
+      missing permission, e.g. "project:write") and `path` (the affected
+      project or library, workspace-relative if located in the workspace;
+      "*" if the scope is not related to a path). Do not retry the
+      operation without asking the user to grant the permission.
 
   - code: 39
     name: InternalError
@@ -204,7 +224,6 @@ errors:
 includes:
   - common.yml
   - protocol.yml
-  - workspace.yml
   - workspace_db.yml
   - remote_library.yml
   - part_information.yml

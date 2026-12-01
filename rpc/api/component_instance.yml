@@ -8,6 +8,7 @@ since: "2.2.0"
 
 methods:
   - name: set
+    permission: write
     description: >-
       Set properties of a component instance. Only the passed properties
       are modified.
@@ -41,6 +42,7 @@ methods:
     result: []
 
   - name: remove
+    permission: write
     description: >-
       Remove a component instance from the project, including all its
       symbols (with the wires attached to their pins) in all schematics and

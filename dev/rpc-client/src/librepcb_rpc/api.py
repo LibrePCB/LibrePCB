@@ -10,7 +10,6 @@ PROTOCOL_VERSION = 1
 # methods, i.e. the class with the name `null`, are named "Protocol").
 CLASSES = [
     "Protocol",
-    "Workspace",
     "WorkspaceDb",
     "RemoteLibrary",
     "PartInformation",
@@ -41,7 +40,6 @@ METHODS = {
     "initialize": ["protocol"],
     "authenticate": ["name", "nonce", "proof", "pubkey", "signature", "token"],
     "ping": [],
-    "Workspace/get": [],
     "WorkspaceDb/wait": [],
     "WorkspaceDb/query_sql": ["query"],
     "WorkspaceDb/get": ["type", "path", "uuid"],
@@ -109,7 +107,7 @@ METHODS = {
     "RuleCheck/run": ["obj", "quick"],
     "RuleCheck/set": ["obj", "messages", "approved"],
     "GraphicsExport/get_layers": ["obj", "realistic"],
-    "GraphicsExport/run": ["obj", "path", "format", "dpi", "max_size", "region", "layers", "footprint", "flip", "realistic", "background"],
+    "GraphicsExport/run": ["obj", "format", "dpi", "max_size", "region", "layers", "footprint", "flip", "realistic", "background"],
     "OutputJobs/list": ["obj"],
     "OutputJobs/add_defaults": ["obj"],
     "OutputJobs/run": ["obj", "jobs"],

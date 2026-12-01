@@ -72,6 +72,17 @@ public:
 
     bool operator==(const ApiEndpoint& rhs) const noexcept = default;
   };
+  /// An RPC client which the user has accepted, with its permissions
+  struct RpcClient {
+    QString key;  ///< Public key of the client (hex)
+    QString name;  ///< Name of the client, as reported by itself
+    /// Permissions by path (workspace-relative, absolute or "*" as
+    /// fallback), mapping scopes (e.g. "project:write") to their value
+    /// ("allow", "ask" or "deny"). Unknown scopes and values are kept.
+    QMap<QString, QMap<QString, QString>> permissions;
+
+    bool operator==(const RpcClient& rhs) const noexcept = default;
+  };
 
   // Constructors / Destructor
   WorkspaceSettings(const WorkspaceSettings& other) = delete;
@@ -224,6 +235,14 @@ public:
    * Default: False
    */
   WorkspaceSettingsItem_GenericValue<bool> enableRpcServer;
+
+  /**
+   * @brief RPC clients accepted by the user, with their permissions
+   *
+   * Only modified by the user (through the UI), never through the RPC
+   * interface itself.
+   */
+  WorkspaceSettingsItem_GenericValueList<QList<RpcClient>, true> rpcClients;
 
   /**
    * @brief User name

@@ -5,6 +5,7 @@ import {
     ToolTip,
 } from "widgets.slint";
 import { NotificationsPopup } from "notificationspopup.slint";
+import { RpcClientsPopup } from "rpcclientspopup.slint";
 import {
     Backend,
     Data,
@@ -408,6 +409,46 @@ export component StatusBar inherits Rectangle {
 
         Rectangle {
             width: 10px;
+        }
+
+        rpc-clients-btn := IconButton {
+            // Pending connection requests are listed first, and they always
+            // show the popup since the user has to decide.
+            property <bool> pending: (Data.rpc-clients.length > 0) && Data.rpc-clients[0].pending;
+            property <bool> shown: (Data.rpc-clients-shown || pending) && (Data.rpc-clients.length > 0);
+
+            visible: Data.rpc-server-enabled;
+            width: self.visible ? self.preferred-width : 0;
+            icon: @image-url("../../font-awesome/svgs/solid/plug.svg");
+            icon-scale: 0.7;
+            tooltip: @tr("RPC Clients");
+            tooltip-position: top;
+            background: pending ? Data.theme.accent : transparent;
+            color-enabled: pending ? Data.theme.accent-text : Data.theme.base-text;
+            enabled: Data.rpc-clients.length > 0;
+
+            // Accessibility
+            accessible-expandable: true;
+            accessible-expanded: shown;
+            accessible-label: "RPC Clients";
+            accessible-action-expand => {
+                self.clicked();
+            }
+
+            rpc-clients-popup := RpcClientsPopup {
+                x: parent.width - self.width;
+                y: -self.height;
+                width: min(max(self.preferred-width, 350px), root.width * 0.5, 500px);
+                height: shown ? self.preferred-height : 0;
+                visible: self.height > 0;
+                clip: true;
+
+                animate height { duration: 100ms; }
+            }
+
+            clicked => {
+                Data.rpc-clients-shown = !Data.rpc-clients-shown;
+            }
         }
 
         notifications-btn := IconButton {

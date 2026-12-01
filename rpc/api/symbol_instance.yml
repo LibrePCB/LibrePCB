@@ -77,6 +77,7 @@ structs:
 
 methods:
   - name: list
+    permission: read
     description: List all symbol instances of a schematic, with their pins.
     params:
       - name: obj
@@ -87,6 +88,7 @@ methods:
         items: SymbolInstanceDetails
 
   - name: get
+    permission: read
     description: Get details about a symbol instance.
     params:
       - name: obj
@@ -96,6 +98,7 @@ methods:
     result: SymbolInstanceDetails
 
   - name: set
+    permission: write
     description: >-
       Move, rotate or mirror a symbol instance. Only the passed properties
       are modified. Wires attached to the pins follow them (but are not
@@ -117,6 +120,7 @@ methods:
     result: SymbolInstanceDetails
 
   - name: add
+    permission: write
     description: >-
       Add a new component to the circuit, and its first gate as symbol to
       the schematic (the library elements are copied into the project
@@ -172,6 +176,7 @@ methods:
     result: SymbolInstanceDetails
 
   - name: add_gate
+    permission: write
     description: >-
       Add a symbol of an already existing component (i.e. another gate of
       a multi-gate component) to the schematic.

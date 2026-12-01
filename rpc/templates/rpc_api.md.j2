@@ -138,6 +138,8 @@ All commands below are dispatched to the application and executed on its GUI thr
 
 {% endif %}
 {{ result_block(method.result) }}
+**Permission:** {% for p in method.permission %}`{{ p }}`{{ ", " if not loop.last }}{% endfor %}
+
 {% set since = method.get("since") or cls.get("since") %}
 {% if since %}
 **Since:** {{ since }}

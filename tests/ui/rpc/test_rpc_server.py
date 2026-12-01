@@ -110,6 +110,21 @@ def auth_params(instance, key, nonce, client_nonce):
     }
 
 
+def add_rpc_client(librepcb, key, name, permissions):
+    """Add an (already accepted) RPC client to the workspace settings."""
+    from cryptography.hazmat.primitives import serialization
+    pubkey = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    scopes = " ".join(f'(scope "{k}" {v})' for k, v in permissions.items())
+    fp = librepcb.get_workspace_path("data/settings.lp")
+    with open(fp, "r") as f:
+        lines = f.read().splitlines()
+    lines.insert(1, f' (rpc_clients (client "{pubkey.hex()}" (name "{name}")'
+                    f' (path "*" {scopes})))')
+    with open(fp, "w") as f:
+        f.write("\n".join(lines))
+
+
 def assert_server_proof(instance, client_nonce, data):
     """Verify the server's proof of identity."""
     expected = instance.proof("librepcb-server:", client_nonce)
@@ -180,6 +195,10 @@ def test_rpc_server(librepcb, helpers):
     # server, so the first connection needs an interactive confirmation.
     client_key = Ed25519PrivateKey.generate()
 
+    # Another client which is already accepted, but must not modify projects.
+    denied_key = Ed25519PrivateKey.generate()
+    add_rpc_client(librepcb, denied_key, "Denied", {"project:write": "deny"})
+
     with librepcb.open() as app:  # noqa: F841
         # Discover the RPC port and the instance secret through the
         # instance file (the port is assigned by the operating system).
@@ -198,18 +217,16 @@ def test_rpc_server(librepcb, helpers):
             # The client key is unknown, so the user has to accept the
             # connection interactively: The server proves its identity
             # right away in a notification, but the response is only
-            # sent after clicking the notification button.
+            # sent after accepting the client in the RPC clients popup.
             client_nonce = secrets.token_hex(32)
             rpc.send([0, 2, "authenticate",
                       auth_params(instance, client_key, nonce, client_nonce)])
             message = rpc.receive()
             assert message[0:2] == [2, 2], message
+            assert message[2]["interactive"] is True, message
             assert message[2]["message"], message
             assert_server_proof(instance, client_nonce, message[2]["result"])
-            notification = helpers.wait_for_notification(
-                app, "RPC Connection Request"
-            )
-            notification.trigger()
+            helpers.accept_rpc_client(app, "RPC Test")
             message = rpc.receive()
             assert message[0:2] == [1, 2], message
             assert message[2] == 0, message  # Status: success.
@@ -218,12 +235,6 @@ def test_rpc_server(librepcb, helpers):
             assert isinstance(result["version"], str), result
             assert result["session"] == instance.session, result
             assert "proof" not in result, result  # Already sent.
-
-            # Workspace/get → details about the currently opened workspace.
-            status, result = rpc.request(30, "Workspace/get", {})
-            assert status == 0, result
-            workspace_path = librepcb.workspace_path.replace("\\", "/")
-            assert result["path"] == workspace_path, result
 
             # A second connection with the now-known key is authenticated
             # without any user interaction, and the server proves its
@@ -316,9 +327,6 @@ def test_rpc_server(librepcb, helpers):
                 rpc4.send([0, 2, "authenticate",
                            auth_params(instance, unknown_key, nonce,
                                        secrets.token_hex(32))])
-                helpers.wait_for_notification(
-                    app, "RPC Connection Request"
-                )
                 message = rpc4.receive()
                 assert message[0:2] == [2, 2], message  # Server proof.
                 rpc4.send([3, 2])
@@ -373,8 +381,45 @@ def test_rpc_server(librepcb, helpers):
             assert result["prev"] is None and result["next"] is None, result
             assert isinstance(result["id"], int), result
 
-            # UndoStack.undo on an empty stack → UnexpectedState.
-            rpc.expect_error(6, "UndoStack/undo", {"obj": handle}, 50)
+            # UndoStack.undo modifies the project, which the user has to
+            # allow first (the default permission is "ask"): The request
+            # waits for the user, and is executed once allowed (an empty
+            # stack → UnexpectedState).
+            rpc.send([0, 6, "UndoStack/undo", {"obj": handle}])
+            message = rpc.receive()
+            assert message[0:2] == [2, 6], message
+            assert message[2]["interactive"] is True, message
+            helpers.wait_for_notification(app, "RPC Permission Request").trigger()
+            message = rpc.receive()
+            assert message[0:2] == [2, 6], message
+            assert message[2]["interactive"] is False, message
+            message = rpc.receive()
+            assert message[0:2] == [1, 6], message
+            assert message[2] == 50, message  # Status: UnexpectedState.
+
+            # The permission is remembered for this project.
+            rpc.expect_error(14, "UndoStack/undo", {"obj": handle}, 50)
+
+            # A client without the permission is denied (AccessDenied),
+            # with the missing permission and the affected project as
+            # error properties. Reading is still allowed (by default).
+            rpc5 = RpcClient(instance.port)
+            try:
+                nonce = handshake(rpc5, 1)["nonce"]
+                status, result = rpc5.request(
+                    2, "authenticate",
+                    auth_params(instance, denied_key, nonce,
+                                secrets.token_hex(32)))
+                assert status == 0, f"authenticate failed: {result!r}"
+                payload = rpc5.expect_error(3, "UndoStack/undo",
+                                            {"obj": handle}, 33)
+                assert payload["scope"] == "project:write", payload
+                assert payload["path"].endswith("Empty Project"), payload
+                status, result = rpc5.request(4, "UndoStack/get",
+                                              {"obj": handle})
+                assert status == 0, result
+            finally:
+                rpc5.close()
 
             # --- Error handling -------------------------------------------
             # Unknown method → MethodNotFound (31), the connection

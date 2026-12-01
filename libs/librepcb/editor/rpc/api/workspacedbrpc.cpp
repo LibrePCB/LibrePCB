@@ -81,7 +81,7 @@ static QVariantMap details(GuiApplication& app, const std::optional<Uuid>& uuid,
   std::shared_ptr<const T> element;
   if (path && (!uuid)) {
     const FilePath fp =
-        parseFilePath(*path, app.getWorkspace().getLibrariesPath());
+        parseLibraryPath(*path, app.getWorkspace().getLibrariesPath());
     element = get<T>(app.getLibraryElementCache(), fp);
   } else if (uuid && (!path)) {
     element = get<T>(app.getLibraryElementCache(), *uuid);
@@ -129,6 +129,16 @@ void WorkspaceDbRpc::query_sql(GuiApplication& app, RpcObjectRegistry& registry,
                                RpcRequest& request) {
   Q_UNUSED(registry);
   const QString queryStr = getArg<QString>(request, "query");
+
+  // Only allow plain queries: Statements like ATTACH or VACUUM INTO could
+  // access arbitrary files, even on a read-only database. Note that only the
+  // first statement of the string is executed.
+  static const QRegularExpression sRegex(
+      "^(SELECT|WITH)\\b", QRegularExpression::CaseInsensitiveOption);
+  if (!sRegex.match(queryStr.trimmed()).hasMatch()) {
+    throw RpcInvalidArgs(
+        "Only queries starting with SELECT or WITH are allowed.");
+  }
 
   // IMPORTANT: Open the database in read-only mode!
   SQLiteDatabase db(app.getWorkspace().getLibraryDb().getFilePath(), true);

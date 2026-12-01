@@ -23,6 +23,7 @@ structs:
 
 methods:
   - name: add
+    permission: write
     description: >-
       Add a new, unconnected net to the project (in the default net class).
       Nets are connected to pins by adding net segments to schematics (see
@@ -37,6 +38,7 @@ methods:
     result: NetSummary
 
   - name: set
+    permission: write
     description: Rename a net.
     params:
       - name: obj
@@ -51,6 +53,7 @@ methods:
     result: NetSummary
 
   - name: merge
+    permission: write
     description: >-
       Merge a net into another net (e.g. before wiring two pins of
       different nets together). All schematic and board items of the
@@ -67,6 +70,7 @@ methods:
     result: NetSummary
 
   - name: remove
+    permission: write
     description: >-
       Remove a net. Fails if the net is still in use (i.e. connected to any
       pin or contained in any schematic or board).

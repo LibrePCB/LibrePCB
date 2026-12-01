@@ -7,22 +7,25 @@ since: "2.2.0"
 
 methods:
   - name: create
+    permission: custom
     description: >-
       Create a new symbol and open it in an editor tab. The symbol is empty
       and not saved yet (it will be saved to the given library by
       `LibraryElementEditor.save`).
+      Permissions: `library:write` for the target library.
     params:
       - name: library
         type: string
         description: >-
-          File path to the (local) library directory, relative to the
-          workspace libraries root folder.
+          File path to the local library directory, relative to the
+          workspace libraries root folder (it must be located within).
       - name: name
         type: string
         description: Symbol name.
     result: LibraryElementEditorSummary
 
   - name: set
+    permission: write
     description: >-
       Set the metadata of the symbol. Only the passed properties are
       modified.
@@ -53,6 +56,7 @@ methods:
     result: LibraryElementEditorSummary
 
   - name: edit
+    permission: write
     description: >-
       Add, update and remove items of the symbol, as one undo command (see
       "Item editing" in the API conventions). Supported S-expression types:

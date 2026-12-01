@@ -25,7 +25,7 @@ to the executed command.
 | 20 | `InvalidRequest` | Invalid request | The request doesn't conform to the message envelope. |
 | 30 | `Unauthenticated` | Connection is not authenticated | A request other than `initialize` or `authenticate` was sent on a connection which is not authenticated yet. |
 | 31 | `MethodNotFound` | Method not found | The method was not found, e.g. because it was added in a newer application version than the running one, or the method has been removed from the application and is no longer available. |
-| 33 | `AccessDenied` | Access denied | The authentication failed, e.g. because the provided proof or token was invalid, or an interactive connection request was denied by the user. |
+| 33 | `AccessDenied` | Access denied | The authentication failed (e.g. because the provided proof or token was invalid, or the connection request was denied by the user), or the client lacks a permission for the requested operation (denied in the client's permissions, or the user did not confirm it). In the latter case, the error has the additional properties `scope` (the missing permission, e.g. "project:write") and `path` (the affected project or library, workspace-relative if located in the workspace; "*" if the scope is not related to a path). Do not retry the operation without asking the user to grant the permission. |
 | 39 | `InternalError` | Internal error | An unexpected internal error occurred, e.g. a command handler returned invalid data. This is a bug in LibrePCB, please open an issue on GitHub. |
 | 40 | `InvalidArgs` | Invalid method arguments | The method arguments are invalid, e.g. wrong value types, missing required arguments, invalid values, or unknown enum values. |
 | 41 | `InvalidHandle` | Invalid object handle | The provided object handle is invalid or has expired (e.g. object was deleted in the mean time). For example, this error is returned when accessing a project after it has been closed. |
@@ -62,19 +62,6 @@ A manufacturer part (MPN).
 |------|------|-------------|
 | `mpn` | `string` | Manufacturer part number. |
 | `manufacturer` | `string` | Manufacturer name. |
-
----
-
-## WorkspaceDetails {#doc_rpc_api_type_WorkspaceDetails}
-
-Information about a workspace.
-
-**Fields:**
-
-| Name | Type | Description |
-|------|------|-------------|
-| `path` | `string` | Absolute file path to the workspace. |
-| `projects_path` | `string` | Absolute file path to the projects root directory in the workspace. |
 
 ---
 
@@ -534,13 +521,14 @@ Handshake and version negotiation. The first message of a connection must be thi
 | `nonce` | `string` | A fresh random challenge for this connection: The subsequent `authenticate` request proves the identity of the client over it (see the `proof` and `signature` arguments). |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
 
 ### authenticate {#doc_rpc_api_method_authenticate}
 
-Authenticate the connection (and verify the server's identity). Must be called after `initialize`, before any other request. Two mechanisms are planned: External clients prove that they have read the instance file (`proof`) and possession of an Ed25519 private key whose public key the user has confirmed in the application (`pubkey` + `signature`; unknown keys are confirmed interactively, known keys are accepted silently). Processes spawned by the application itself simply pass the token they received out-of-band (e.g. by an environment variable). The spawned-process mechanism is not implemented yet, i.e. the token argument is currently always rejected. See the transport protocol documentation for details about the instance file and the proofs.
+Authenticate the connection (and verify the server's identity). Must be called after `initialize`, before any other request. Two mechanisms are planned: External clients prove that they have read the instance file (`proof`) and possession of an Ed25519 private key whose public key the user has accepted in the application (`pubkey` + `signature`). Unknown keys need to be accepted by the user interactively (who also chooses the permissions of the client, see the `interactive` notification), known keys are accepted silently. Processes spawned by the application itself simply pass the token they received out-of-band (e.g. by an environment variable). The spawned-process mechanism is not implemented yet, i.e. the token argument is currently always rejected. See the transport protocol documentation for details about the instance file, the proofs and the permissions.
 
 **Params:**
 
@@ -565,6 +553,7 @@ Authenticate the connection (and verify the server's identity). Must be called a
 | `proof` | `string?` | The instance proof of the server (only if the client provided a `nonce`): HMAC-SHA256 (64 lowercase hex characters) over the string `librepcb-server:` followed by the client's `nonce`, keyed with the instance secret. Clients must verify it before trusting anything else received from the server. Note that it may be delivered in advance by a notification (e.g. while the user is asked for confirmation). |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -577,22 +566,7 @@ A request which is answered with a nil result by the server itself, without any 
 
 **Result:** None
 
-**Since:** 2.2.0
-
----
-
-## Class Workspace {#doc_rpc_api_class_Workspace}
-
-Access to the currently opened workspace.
-
-### Workspace/get {#doc_rpc_api_method_Workspace_get}
-
-Get information about the workspace.
-
-**Params:** None
-
-**Result:** [`WorkspaceDetails`](@ref doc_rpc_api_type_WorkspaceDetails)
-
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -610,13 +584,14 @@ Wait for the library rescan to complete. If the database is already up-to-date, 
 
 **Result:** None
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
 
 ### WorkspaceDb/query_sql {#doc_rpc_api_method_WorkspaceDb_query_sql}
 
-Query the SQLite database directly (read-only). To inspect the database scheme, you may use this query:
+Query the SQLite database directly (read-only). To inspect the database scheme, you may use this query: Only queries starting with `SELECT` or `WITH` are allowed.
 
     SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL
 
@@ -637,6 +612,7 @@ ATTENTION: This is a low-level, unstable method! The SQLite database scheme may 
 | `rows` | `array` of `map` | Result rows. |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -650,7 +626,7 @@ Get the content of a specific library element (e.g. to inspect the pins of a sym
 | Name | Type | Description |
 |------|------|-------------|
 | `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | Type of the library element. |
-| `path` | `string?` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
+| `path` | `string?` | File path to the library element directory, relative to the workspace libraries root folder (it must be located within). If omitted, the `uuid` argument must be passed instead. |
 | `uuid` | `uuid?` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number will be returned. If omitted, the `path` argument must be passed instead. |
 
 **Result:**
@@ -666,6 +642,7 @@ Get the content of a specific library element (e.g. to inspect the pins of a sym
 | `content` | `SExpr` | The complete library element, as stored in its main file (e.g. `symbol.lp`). |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -689,6 +666,7 @@ Fetch all remote libraries. If the application already has the list ready, this 
 | `libraries` | `array` of [`RemoteLibrarySummary`](@ref doc_rpc_api_type_RemoteLibrarySummary) | All remote libraries, in an unspecified (but stable) order. |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -707,6 +685,7 @@ IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to wait for the l
 
 **Result:** None
 
+**Permission:** `library:manage`
 **Since:** 2.2.0
 
 ---
@@ -723,6 +702,7 @@ Get information about a remote library.
 
 **Result:** [`RemoteLibrarySummary`](@ref doc_rpc_api_type_RemoteLibrarySummary)
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -755,6 +735,7 @@ Get the information about the given parts. Cached parts are returned immediately
 | `quota_remaining` | `int` | The number of parts which can still be fetched (global rolling window of 24 hours). |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -765,7 +746,7 @@ Create local libraries. Existing libraries are listed by `WorkspaceDb.query_sql`
 
 ### Library/create {#doc_rpc_api_method_Library_create}
 
-Create a new, empty local library in the workspace (the same way as the "Create Library" tab of the application does). Call `WorkspaceDb.wait()` afterwards before querying the database.
+Create a new, empty local library in the workspace (the same way as the "Create Library" tab of the application does). Call `WorkspaceDb.wait()` afterwards before querying the database. Permissions: `library:create` for the new library directory. Afterwards, the client has `library:write` permission for the created library.
 
 **Params:**
 
@@ -787,6 +768,7 @@ Create a new, empty local library in the workspace (the same way as the "Create 
 | `path` | `string` | File path to the created library directory, relative to the workspace libraries root folder (to be passed to e.g. `SymbolEditor.create`). |
 
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -812,6 +794,7 @@ List all open library element editors (of all windows), e.g. to find the element
 | `editors` | `array` of [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary) | All open library element editors. |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -825,11 +808,12 @@ Open an existing library element in an editor tab. If the element is already ope
 | Name | Type | Description |
 |------|------|-------------|
 | `type` | [`LibraryElementType`](@ref doc_rpc_api_type_LibraryElementType) | Type of the library element (only symbol, package, component or device). |
-| `path` | `string?` | File path to the library elements directory, relative to the workspace libraries root folder. If omitted, the `uuid` argument must be passed instead. |
+| `path` | `string?` | File path to the library element directory, relative to the workspace libraries root folder (it must be located within). If omitted, the `uuid` argument must be passed instead. |
 | `uuid` | `uuid?` | UUID of the library element. If there exist multiple library elements with that UUID, the one with the highest version number is opened. If omitted, the `path` argument must be passed instead. |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -846,6 +830,7 @@ Get the current state of a library element editor.
 
 **Result:** [`LibraryElementEditorDetails`](@ref doc_rpc_api_type_LibraryElementEditorDetails)
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
@@ -862,13 +847,14 @@ Save the library element to disk (into its library). Afterwards, call `Workspace
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
 
 ### LibraryElementEditor/close {#doc_rpc_api_method_LibraryElementEditor_close}
 
-Close the editor tab. Attention: Unsaved changes are discarded (call `save` first, if desired). New elements which were never saved are lost.
+Close the editor tab. Attention: Unsaved changes are discarded (call `save` first, if desired). New elements which were never saved are lost. Permissions: None, or `library:write` if there are unsaved changes.
 
 **Params:**
 
@@ -878,6 +864,7 @@ Close the editor tab. Attention: Unsaved changes are discarded (call `save` firs
 
 **Result:** None
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -888,17 +875,18 @@ Create and modify symbols. The handle is a `LibraryElementEditor` handle of a sy
 
 ### SymbolEditor/create {#doc_rpc_api_method_SymbolEditor_create}
 
-Create a new symbol and open it in an editor tab. The symbol is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+Create a new symbol and open it in an editor tab. The symbol is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`). Permissions: `library:write` for the target library.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `library` | `string` | File path to the local library directory, relative to the workspace libraries root folder (it must be located within). |
 | `name` | `string` | Symbol name. |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -922,6 +910,7 @@ Set the metadata of the symbol. Only the passed properties are modified.
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -941,6 +930,7 @@ Add, update and remove items of the symbol, as one undo command (see "Item editi
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -951,17 +941,18 @@ Create and modify packages (with their footprints). The handle is a `LibraryElem
 
 ### PackageEditor/create {#doc_rpc_api_method_PackageEditor_create}
 
-Create a new package and open it in an editor tab. The package is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+Create a new package and open it in an editor tab. The package is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`). Permissions: `library:write` for the target library.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `library` | `string` | File path to the local library directory, relative to the workspace libraries root folder (it must be located within). |
 | `name` | `string` | Package name. |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -987,6 +978,7 @@ Set the metadata and properties of the package. Only the passed properties are m
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1010,6 +1002,7 @@ Note that updating an item keeps its UUID; package pad UUIDs are referenced by d
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1020,17 +1013,18 @@ Create and modify components. The handle is a `LibraryElementEditor` handle of a
 
 ### ComponentEditor/create {#doc_rpc_api_method_ComponentEditor_create}
 
-Create a new component and open it in an editor tab. The component is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+Create a new component and open it in an editor tab. The component is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`). Permissions: `library:write` for the target library.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `library` | `string` | File path to the local library directory, relative to the workspace libraries root folder (it must be located within). |
 | `name` | `string` | Component name. |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -1058,6 +1052,7 @@ Set the metadata and properties of the component. Only the passed properties are
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1081,6 +1076,7 @@ Note that updating an item keeps its UUID; signal UUIDs are referenced by device
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1091,17 +1087,18 @@ Create and modify devices. The handle is a `LibraryElementEditor` handle of a de
 
 ### DeviceEditor/create {#doc_rpc_api_method_DeviceEditor_create}
 
-Create a new device and open it in an editor tab. The device is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`).
+Create a new device and open it in an editor tab. The device is empty and not saved yet (it will be saved to the given library by `LibraryElementEditor.save`). Permissions: `library:write` for the target library.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `library` | `string` | File path to the (local) library directory, relative to the workspace libraries root folder. |
+| `library` | `string` | File path to the local library directory, relative to the workspace libraries root folder (it must be located within). |
 | `name` | `string` | Device name. |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -1130,6 +1127,7 @@ Set the metadata and properties of the device. Only the passed properties are mo
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1153,41 +1151,44 @@ List all open projects.
 | `projects` | `array` of [`ProjectEditorSummary`](@ref doc_rpc_api_type_ProjectEditorSummary) | All open projects, in the order of their editor tabs. |
 
 
+**Permission:** `none`
 **Since:** 2.2.0
 
 ---
 
 ### ProjectEditor/create {#doc_rpc_api_method_ProjectEditor_create}
 
-Create a new project and open it. The project contains no schematic and no board yet, use `SchematicEditor.create` and `BoardEditor.create` to add them.
+Create a new project and open it. The project contains no schematic and no board yet, use `SchematicEditor.create` and `BoardEditor.create` to add them. Permissions: `project:create` for the new project directory. Afterwards, the client has `project:write` permission for the created project.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `path` | `string` | Absolute *.lpp file path. Its directory must not exist yet or must be empty. |
+| `path` | `string` | The *.lpp file path, either absolute or relative to the workspace's projects directory. Its directory must not exist yet or must be empty. |
 | `name` | `string?` | If provided, the project's name will be set. Otherwise, the file basename will be used as project name. |
 | `license` | `string?` | SPDX license identifier of the license to set on the project. Note that only a small set of licenses are supported. If omitted, no `LICENSE.txt` will be added to the project. |
 
 **Result:** [`ProjectEditorSummary`](@ref doc_rpc_api_type_ProjectEditorSummary)
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
 
 ### ProjectEditor/open {#doc_rpc_api_method_ProjectEditor_open}
 
-Open a project by file path. If the project is already open, nothing is changed and the summary of the already open project is returned.
+Open a project by file path. If the project is already open, nothing is changed and the summary of the already open project is returned. Permissions: `project:read` for the project, or `project:write` if `backup` is `discard`.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `path` | `string` | The absolute path of the project file (*.lpp or *.lppz). |
+| `path` | `string` | The path of the project file (*.lpp or *.lppz), either absolute or relative to the workspace's projects directory. |
 | `backup` | [`BackupRestoreMode`](@ref doc_rpc_api_type_BackupRestoreMode) (default: `abort`) | If the project directory contains an auto-save backup (i.e. the application crashed while the project was open and had unsaved modifications), this flag specifies how to proceed in that case. |
 
 **Result:** [`ProjectEditorSummary`](@ref doc_rpc_api_type_ProjectEditorSummary)
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -1204,6 +1205,7 @@ Get details about an open project.
 
 **Result:** [`ProjectEditorDetails`](@ref doc_rpc_api_type_ProjectEditorDetails)
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1226,6 +1228,7 @@ Set project metadata and settings.
 
 **Result:** [`ProjectEditorDetails`](@ref doc_rpc_api_type_ProjectEditorDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1242,13 +1245,14 @@ Save project to disk.
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
 
 ### ProjectEditor/close {#doc_rpc_api_method_ProjectEditor_close}
 
-Close project. Attention: If there were unsaved changes in the project, they will be discarded. Call `save` first, if desired.
+Close project. Attention: If there were unsaved changes in the project, they will be discarded. Call `save` first, if desired. Permissions: `project:read`, or `project:write` if there are unsaved changes.
 
 **Params:**
 
@@ -1258,6 +1262,7 @@ Close project. Attention: If there were unsaved changes in the project, they wil
 
 **Result:** None
 
+**Permission:** `custom`
 **Since:** 2.2.0
 
 ---
@@ -1281,6 +1286,7 @@ Get the circuit of the project, i.e. all component instances (with their designa
 | `content` | `SExpr` | The complete circuit in its current state, as it would be written to the `circuit/circuit.lp` file. |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1309,6 +1315,7 @@ Get a library element from the project's own library (the copies of the library 
 | `content` | `SExpr` | The complete library element, as stored in its main file within the project (e.g. `library/sym/<uuid>/symbol.lp`). |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1330,6 +1337,7 @@ Add a new, unconnected net to the project (in the default net class). Nets are c
 
 **Result:** [`NetSummary`](@ref doc_rpc_api_type_NetSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1348,6 +1356,7 @@ Rename a net.
 
 **Result:** [`NetSummary`](@ref doc_rpc_api_type_NetSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1366,6 +1375,7 @@ Merge a net into another net (e.g. before wiring two pins of different nets toge
 
 **Result:** [`NetSummary`](@ref doc_rpc_api_type_NetSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1383,6 +1393,7 @@ Remove a net. Fails if the net is still in use (i.e. connected to any pin or con
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1409,6 +1420,7 @@ Set properties of a component instance. Only the passed properties are modified.
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1426,6 +1438,7 @@ Remove a component instance from the project, including all its symbols (with th
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1448,6 +1461,7 @@ Create a new schematic sheet, adding it to the project.
 
 **Result:** [`SchematicEditorSummary`](@ref doc_rpc_api_type_SchematicEditorSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1464,6 +1478,7 @@ Get the content of a schematic.
 
 **Result:** [`SchematicEditorDetails`](@ref doc_rpc_api_type_SchematicEditorDetails)
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1480,6 +1495,7 @@ Remove the schematic sheet from the project, including all its content. Componen
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1503,6 +1519,7 @@ Net segments: Each segment belongs to one existing net (see `Net.add`), and cont
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1519,6 +1536,7 @@ Show the schematic to the user: open it in a tab of the current window (if not o
 
 **Result:** None
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1546,6 +1564,7 @@ List all symbol instances of a schematic, with their pins.
 | `symbols` | `array` of [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails) | All symbol instances. |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1563,6 +1582,7 @@ Get details about a symbol instance.
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1583,6 +1603,7 @@ Move, rotate or mirror a symbol instance. Only the passed properties are modifie
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1610,6 +1631,7 @@ Add a new component to the circuit, and its first gate as symbol to the schemati
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1631,6 +1653,7 @@ Add a symbol of an already existing component (i.e. another gate of a multi-gate
 
 **Result:** [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1653,6 +1676,7 @@ Create a new board, adding it to the project. The board is empty (no outline, no
 
 **Result:** [`BoardEditorSummary`](@ref doc_rpc_api_type_BoardEditorSummary)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1669,6 +1693,7 @@ Get the content of a board.
 
 **Result:** [`BoardEditorDetails`](@ref doc_rpc_api_type_BoardEditorDetails)
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1690,6 +1715,7 @@ Set board settings. Only the passed properties are modified.
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1706,6 +1732,7 @@ Remove the board from the project.
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1732,6 +1759,7 @@ In contrast to other editing methods, `remove` is applied first (then `add` and 
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1755,6 +1783,7 @@ Get all pads of the board with their geometry in board coordinates (e.g. to find
 | `pads` | `array` of [`BoardPad`](@ref doc_rpc_api_type_BoardPad) | All pads of the board. |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1778,6 +1807,7 @@ Get all unrouted connections of the board (the air wires, which are rebuilt befo
 | `airwires` | `array` of [`BoardAirWire`](@ref doc_rpc_api_type_BoardAirWire) | All air wires of the board. |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1794,6 +1824,7 @@ Rebuild (fill) all planes of the board, and wait until it finished. Call this be
 
 **Result:** None
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1811,6 +1842,7 @@ Show the board to the user: open it in a tab of the current window (if not open 
 
 **Result:** None
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1835,6 +1867,7 @@ Order the PCB, like the "Order" panel of the application does: The project is sa
 | `redirect_url` | `string` | The URL where the order process is continued in the web browser (e.g. to choose the manufacturer and the options). |
 
 
+**Permission:** `write`, `project:order`
 **Since:** 2.2.0
 
 ---
@@ -1861,6 +1894,7 @@ Add the device of a component instance to the board (the library elements are co
 
 **Result:** [`DeviceInstanceDetails`](@ref doc_rpc_api_type_DeviceInstanceDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1884,6 +1918,7 @@ Move, rotate, flip or replace a device. Only the passed properties are modified.
 
 **Result:** [`DeviceInstanceDetails`](@ref doc_rpc_api_type_DeviceInstanceDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1904,6 +1939,7 @@ Get the state of the undo stack.
 
 **Result:** [`UndoStackDetails`](@ref doc_rpc_api_type_UndoStackDetails)
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1920,6 +1956,7 @@ Undo the last command, then return the new state. If there is nothing to undo, t
 
 **Result:** [`UndoStackDetails`](@ref doc_rpc_api_type_UndoStackDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1936,6 +1973,7 @@ Redo the last undone the last command, then return the new state. If there is no
 
 **Result:** [`UndoStackDetails`](@ref doc_rpc_api_type_UndoStackDetails)
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -1964,6 +2002,7 @@ Runs the check and return all emitted messages, together with their approved sta
 | `messages` | `array` of [`RuleCheckMessage`](@ref doc_rpc_api_type_RuleCheckMessage) |  |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -1982,6 +2021,7 @@ Set the approved state of multiple messages (bulk setter). The handles of a prev
 
 **Result:** None
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -2010,21 +2050,21 @@ Get all layers (color roles) which can be rendered for the given object, with th
 | `layers` | `array` of [`GraphicsExportLayer`](@ref doc_rpc_api_type_GraphicsExportLayer) | All available layers, each with its default color. |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
 
 ### GraphicsExport/run {#doc_rpc_api_method_GraphicsExport_run}
 
-Render a schematic sheet, a board, a symbol or a package footprint into image files (or a PDF). Rendering errors which allow a partial rendering are streamed in a notification (`errors`); if nothing can be rendered, an RPC error is returned instead.
+Render a schematic sheet, a board, a symbol or a package footprint into image files (or a PDF), returned as binary blobs (to write files into the project, use `OutputJobs`). Rendering errors which allow a partial rendering are streamed in a notification (`errors`); if nothing can be rendered, an RPC error is returned instead.
 
 **Params:**
 
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `path` | `string` | Absolute destination file path. If not provided, the file(s) will be returned as binary blobs in the response. |
-| `format` | `string` (default: `png`) | Image format ("png", "jpg", "svg", "pdf", ...). Only respected if `path` is absent. If `path` is given, the format will be auto-detected from its file extension. |
+| `format` | `string` (default: `png`) | Image format ("png", "jpg", "svg", "pdf", ...). |
 | `dpi` | `int` (default: `300`) | Resolution in pixels per inch (for pixmap formats). May be reduced automatically, see `max_size`. |
 | `max_size` | `int?` | Maximum size of the longest image side in pixels (for pixmap formats). If the image would be larger at the requested `dpi`, the resolution is reduced accordingly (see the `dpi` result). Useful to limit the amount of data, e.g. for AI agents. If omitted, the size is not limited. |
 | `region` | `array` of `Point` | Region to render, as two opposite corners `[<Point>, <Point>]` in scene coordinates (e.g. to render a detail at a high DPI). If omitted, the bounding rectangle of the whole content is rendered. |
@@ -2040,13 +2080,13 @@ Render a schematic sheet, a board, a symbol or a package footprint into image fi
 
 | Name | Type | Description |
 |------|------|-------------|
-| `paths` | `array` of `string` | Absolute file paths to the written output files. Only provided if a `path` was passed (otherwise nil). |
-| `files` | `array` of `binary` | Output files (image or PDF) in the requested format as binary blobs. Only provided if `path` was not passed (otherwise nil). |
-| `regions` | `array` of [`GraphicsExportRegion`](@ref doc_rpc_api_type_GraphicsExportRegion) | The scene region represented by each output file (same order as `paths` or `files`), e.g. to map pixels back to scene coordinates. |
+| `files` | `array` of `binary` | Output files (image or PDF) in the requested format as binary blobs. |
+| `regions` | `array` of [`GraphicsExportRegion`](@ref doc_rpc_api_type_GraphicsExportRegion) | The scene region represented by each output file (same order as `files`), e.g. to map pixels back to scene coordinates. |
 | `dpi` | `int` | The resolution which was actually used (lower than the requested one if limited by `max_size`). |
 | `errors` | `array` of `string` | Any occurred rendering errors if the image could be rendered partially (delivered in a notification before the response). |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -2074,6 +2114,7 @@ List all output jobs of the project.
 | `jobs` | `array` of [`OutputJobSummary`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs, in their configured order. |
 
 
+**Permission:** `read`
 **Since:** 2.2.0
 
 ---
@@ -2097,6 +2138,7 @@ Add the default set of output jobs to the project (the same as the output jobs d
 | `jobs` | `array` of [`OutputJobSummary`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs of the project afterwards. |
 
 
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---
@@ -2123,5 +2165,6 @@ Run output jobs, writing the files into the output directory of the project. Not
 | `warnings` | `array` of `string` | Warnings emitted while running the jobs. |
 
 
+**Permission:** `write`
 **Since:** 2.2.0
 

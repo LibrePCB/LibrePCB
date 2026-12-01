@@ -185,11 +185,14 @@ and frozen while the authentication flow may evolve:
     (@ref doc_rpc_api_errors) — without asking the user.
   - `pubkey` and `signature`: The client's Ed25519 public key (64 hex
     characters) and its signature (128 hex characters) over the `nonce`.
-    If the user has confirmed this key before, the connection is
+    If the user has accepted this key before, the connection is
     authenticated silently. If the key is unknown, the application asks
-    the user whether to accept the client (via a notification): On
-    acceptance the key is remembered and the connection is authenticated;
-    on denial the request is answered with [error code 33]
+    the user whether to accept the client, and the user chooses its
+    permissions (see @ref doc_rpc_api_permissions). Meanwhile, the
+    request is pending and reports this with an `interactive`
+    notification (see @ref doc_rpc_api_notifications). On acceptance the
+    key is remembered (in the workspace settings) and the connection is
+    authenticated; on denial the request is answered with [error code 33]
     (@ref doc_rpc_api_errors); if the client cancels it, with [error code
     99](@ref doc_rpc_api_errors). The application stores only *public*
     keys.
@@ -250,6 +253,73 @@ from the specification to determine which methods the server
 supports: Methods added after the revision of the client's specification
 are unknown to the client (calling them results in
 [error code 31](@ref doc_rpc_api_errors)).
+
+Permissions {#doc_rpc_api_permissions}
+-----------
+
+Every accepted client has its own permissions, chosen by the user when
+accepting the client and editable at any time in the "RPC Clients" popup
+of the application's status bar. They are stored in the workspace
+settings and can never be changed through the RPC interface itself. The
+server checks them before executing a method (see the `permission` of
+each method in the @ref doc_rpc_api_reference), so they apply to every
+client, no matter how it is implemented. Changes take effect with the next
+request.
+
+A permission is a *scope* with one of the values `allow`, `ask` or
+`deny`. Reading libraries is always allowed (remote libraries are
+read-only for clients anyway); everything else needs one of these scopes:
+
+| Scope            | Checked for                          | Default | Description |
+|------------------|--------------------------------------|---------|-------------|
+| `project:read`   | the project directory (or `*.lppz`)  | `allow` | Open and read projects (`project:write` implies it). |
+| `project:write`  | the project directory                | `ask`   | Modify, save, undo/redo, run output jobs, close with unsaved changes. |
+| `project:create` | the new project directory            | `allow` | Create projects (anywhere, in a new or empty directory). |
+| `project:order`  | the project directory                | `allow` | Upload a project to order PCBs (needs `project:write` too). |
+| `library:write`  | the library directory                | `ask`   | Modify local libraries (only libraries in `libraries/local/` of the workspace). |
+| `library:create` | the new library directory            | `allow` | Create local libraries. |
+| `library:manage` | –                                    | `allow` | Install, update and uninstall remote libraries. |
+
+Permissions can be set for a path (a project or library directory, or any
+parent directory of it, with symbolic links resolved) or for `*`
+(fallback); the most specific path wins. In the settings file, paths
+located in the workspace are stored relative to the workspace directory:
+
+~~~{.lisp}
+(rpc_clients
+ (client "<public key>"
+  (name "LibrePCB MCP Server")
+  (path "*"
+   (scope "project:read" allow)
+   (scope "project:write" ask)
+  )
+  (path "projects/blinky"
+   (scope "project:write" allow)
+  )
+ )
+)
+~~~
+
+- `allow`: The request is executed.
+- `deny` (also for unknown values and unknown scopes): The request is
+  answered with [error code 33](@ref doc_rpc_api_errors), with the
+  additional error properties `scope` and `path`.
+- `ask`: The user is asked to allow the operation, and the request is
+  pending meanwhile (reported with an `interactive` notification). Once
+  allowed, the permission is stored for that path (`allow`) and the
+  request is executed; otherwise it is answered with error code 33. Only
+  one question per client is shown at a time: Requests which need another
+  permission are answered with [error code 50](@ref doc_rpc_api_errors)
+  meanwhile. If the client cancels the request, the question is still
+  shown, so the user can allow it later (and the client retries).
+- Projects and libraries created by a client get the permission
+  `project:write` resp. `library:write` for that client automatically.
+
+Methods which take file paths only accept paths within the workspace's
+libraries directory for libraries, and project files (`*.lpp`, `*.lppz`)
+anywhere for projects, so the permissions cannot be bypassed by writing
+other files. File paths in responses are relative to the workspace (or a
+directory in it), if located in the workspace.
 
 Messages {#doc_rpc_api_messages}
 --------
@@ -357,9 +427,10 @@ The payload is a map built from the following members (all optional):
 | `step`     | int | The current step of a fixed-step operation, 1-based (e.g. "copying the 3rd of 10 files"). |
 | `steps`    | int | The total number of steps (may grow while the operation runs). |
 | `message`  | string | An optional human-readable message line (e.g. "Copying can2usb.lpp…"). |
+| `interactive` | bool | Whether the request is currently blocked by a user interaction, e.g. waiting for the user to accept the connection or to allow an operation (see @ref doc_rpc_api_permissions). Clients should tell their user, and should not run into a timeout too early. Set to `false` when the request continues. |
 | `result`   | map | Partial result data, see below. |
 
-The members `progress`, `step`, `steps` and `message` are *state*: The
+The members `progress`, `step`, `steps`, `message` and `interactive` are *state*: The
 latest value replaces the previous one. The `result` member carries
 *result data*: Its layout shall be the same as the documented result of
 the method, with any subset of members present (data which is not known

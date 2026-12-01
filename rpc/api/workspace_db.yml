@@ -10,6 +10,7 @@ since: "2.2.0"
 
 methods:
   - name: wait
+    permission: none
     description: >-
       Wait for the library rescan to complete. If the database is already
       up-to-date, this method returns immediately. If a scan is currently
@@ -19,9 +20,11 @@ methods:
     result: []
 
   - name: query_sql
+    permission: none
     description: >-
       Query the SQLite database directly (read-only). To inspect the
       database scheme, you may use this query:
+      Only queries starting with `SELECT` or `WITH` are allowed.
 
           SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL
 
@@ -39,6 +42,7 @@ methods:
         description: Result rows.
 
   - name: get
+    permission: none
     description: >-
       Get the content of a specific library element (e.g. to inspect the
       pins of a symbol or the signals of a component). This accesses not
@@ -56,9 +60,9 @@ methods:
       - name: path
         type: string?
         description: >-
-          File path to the library elements directory, relative to the
-          workspace libraries root folder. If omitted, the `uuid` argument
-          must be passed instead.
+          File path to the library element directory, relative to the
+          workspace libraries root folder (it must be located within). If
+          omitted, the `uuid` argument must be passed instead.
       - name: uuid
         type: uuid?
         description: >-

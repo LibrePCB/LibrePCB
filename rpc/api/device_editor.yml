@@ -22,21 +22,24 @@ structs:
 
 methods:
   - name: create
+    permission: custom
     description: >-
       Create a new device and open it in an editor tab. The device is empty
       and not saved yet (it will be saved to the given library by
       `LibraryElementEditor.save`).
+      Permissions: `library:write` for the target library.
     params:
       - name: library
         type: string
         description: >-
-          File path to the (local) library directory, relative to the
-          workspace libraries root folder.
+          File path to the local library directory, relative to the
+          workspace libraries root folder (it must be located within).
       - name: name
         type: string
         description: Device name.
     result: LibraryElementEditorSummary
   - name: set
+    permission: write
     description: >-
       Set the metadata and properties of the device. Only the passed
       properties are modified.

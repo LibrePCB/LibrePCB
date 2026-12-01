@@ -120,9 +120,16 @@ public:
 };
 
 /**
- * @brief The authentication failed, e.g. because the provided proof or
- *        token was invalid, or an interactive connection request was denied
- *        by the user.
+ * @brief The authentication failed (e.g. because the provided proof or
+ *        token was invalid, or the connection request was denied by the
+ *        user), or the client lacks a permission for the requested
+ *        operation (denied in the client's permissions, or the user did not
+ *        confirm it). In the latter case, the error has the additional
+ *        properties `scope` (the missing permission, e.g. "project:write")
+ *        and `path` (the affected project or library, workspace-relative if
+ *        located in the workspace; "*" if the scope is not related to a
+ *        path). Do not retry the operation without asking the user to grant
+ *        the permission.
  */
 class RpcAccessDenied final : public RpcError {
 public:

@@ -21,6 +21,7 @@ structs:
 
 methods:
   - name: list
+    permission: read
     description: List all output jobs of the project.
     params:
       - name: obj
@@ -31,6 +32,7 @@ methods:
         description: All output jobs, in their configured order.
 
   - name: add_defaults
+    permission: write
     description: >-
       Add the default set of output jobs to the project (the same as the
       output jobs dialog of the application adds), e.g. for a new project
@@ -45,6 +47,7 @@ methods:
         description: All output jobs of the project afterwards.
 
   - name: run
+    permission: write
     description: >-
       Run output jobs, writing the files into the output directory of the
       project. Note that planes are not rebuilt automatically, call

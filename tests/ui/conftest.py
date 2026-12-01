@@ -750,6 +750,27 @@ class Helpers:
                 raise TimeoutError(f"Notification not emitted: {title}")
             time.sleep(0.02)
 
+    @staticmethod
+    def accept_rpc_client(app, name, allow=(), timeout=10.0):
+        """
+        Wait for the connection request of an RPC client in the RPC clients
+        popup, set the permissions with the given labels (e.g.
+        "Modify projects") to "Allow" and accept it
+        """
+        start = time.time()
+        while True:
+            for item in app.get("#RpcClientsPopup #RpcClientItem *"):
+                if item.label == name:
+                    time.sleep(0.5)  # Wait until the popup is fully shown.
+                    for option in app.get("#RpcClientsPopup PermissionSelector::option *"):
+                        if option.label in [f"{a}: Allow" for a in allow]:
+                            option.trigger()
+                    item.trigger()
+                    return
+            if time.time() > (start + timeout):
+                raise TimeoutError(f"RPC client not shown: {name}")
+            time.sleep(0.02)
+
 
 class ApiServerMock:
     """

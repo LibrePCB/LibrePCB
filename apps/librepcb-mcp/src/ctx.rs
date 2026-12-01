@@ -113,15 +113,28 @@ impl Ctx {
       .request(method, params)
       .map_err(|e| rpc_error(method, e))?;
     let mut cancelled = false;
+    let mut interactive = false;
     loop {
       if !cancelled && self.cancel.load(Ordering::SeqCst) {
         call.cancel();
         cancelled = true;
       }
-      let outcome = call
-        .wait_timeout(Duration::from_millis(200), &mut |n| self.progress(n));
-      if let Some(r) = outcome {
-        return r.map_err(|e| rpc_error(method, e));
+      let outcome = call.wait_timeout(Duration::from_millis(200), &mut |n| {
+        if let Some(i) = get(n, "interactive").and_then(Mp::as_bool) {
+          interactive = i;
+        }
+        self.progress(n)
+      });
+      match outcome {
+        Some(Err(Error::Rpc(e))) if interactive && (e.code == 99) => {
+          return Err(ToolError(format!(
+            "Cancelled while LibrePCB was waiting for the user to allow \
+             {method}. The request is still shown in LibrePCB: Ask the user \
+             to allow it there, then retry."
+          )));
+        }
+        Some(r) => return r.map_err(|e| rpc_error(method, e)),
+        None => {}
       }
     }
   }
@@ -159,6 +172,11 @@ pub fn rpc_error(method: &str, e: Error) -> ToolError {
   };
   let hint = match e.code {
     31 => "This LibrePCB version does not support this operation (too old?).",
+    33 => {
+      "This client lacks the permission (or the user denied it). Do not \
+       retry; if needed, ask the user to change the permissions of this \
+       client in LibrePCB (status bar, RPC clients)."
+    }
     39 => "This is a bug in LibrePCB.",
     40 => {
       "Check the arguments (and the S-expression syntax/units: mm, degrees)."

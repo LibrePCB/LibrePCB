@@ -16,9 +16,10 @@ New commands are added in four steps:
 
 1. **Declare the method in the specification** (`rpc/api/`): add it to
    the file of its class (e.g. `rpc/api/project_editor.yml`), with
-   description, params, result and `since`. Results are always a map
-   (declared as field list or struct name) or nil. A new class needs its
-   own file, listed in the `includes` of `rpc/api/api.yml`.
+   description, params, result, `since` and `permission` (mandatory, see
+   below). Results are always a map (declared as field list or struct
+   name) or nil. A new class needs its own file, listed in the `includes`
+   of `rpc/api/api.yml`.
 2. **Run the generator** (`uv run gen.py` in `rpc/`): it regenerates
    the C++ command headers (`rpc/api/{classname}rpc.h`), the dispatcher
    (`rpc/api/commands.cpp`), the error classes (`rpc/api/rpcerrors.h`) and
@@ -36,6 +37,32 @@ everything else is generated. New *classes* additionally get an empty
 implementation file (created by the generator if it does not exist yet)
 and are registered in `libs/librepcb/editor/CMakeLists.txt`
 automatically.
+
+Permissions
+-----------
+
+Every method declares its `permission` in the specification (the
+generator refuses methods without it), and the generated dispatcher checks
+it before calling the handler (see \ref doc_rpc_api_permissions):
+
+- `none`: No check. Only for methods which neither modify anything nor
+  read project data (e.g. library queries).
+- `read` / `write`: Read/write access to the project or library of the
+  `obj` handle (project, schematic, board or library element editor).
+- A scope name like `"library:manage"`, or a list of these values (all are
+  required).
+- `custom`: The handler checks the permissions itself, because they depend
+  on its arguments (e.g. a file path). It calls
+  `app.getRpcClients().check(request, scope, path)` **before any side
+  effect**: If the user is asked, the check throws and the whole request is
+  executed again from the beginning once the user allowed it. Document the
+  checks in the method description.
+
+Never add a method which modifies the permissions (or the workspace
+settings in general): Only the user may change them. Methods which take
+file paths must not allow bypassing the permissions, i.e. library paths
+must be located in the libraries directory (`parseLibraryPath()`) and
+files must not be written outside of the project or library directories.
 
 Handler Implementation
 ----------------------

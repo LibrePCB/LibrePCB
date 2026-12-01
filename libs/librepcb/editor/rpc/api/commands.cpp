@@ -24,6 +24,7 @@
 /*******************************************************************************
  *  Includes
  ******************************************************************************/
+#include "../rpcclients.h"
 #include "../rpcrequest.h"
 #include "boardeditorrpc.h"
 #include "componenteditorrpc.h"
@@ -47,7 +48,6 @@
 #include "symbolinstancerpc.h"
 #include "undostackrpc.h"
 #include "workspacedbrpc.h"
-#include "workspacerpc.h"
 
 #include <QtCore>
 
@@ -69,90 +69,97 @@ namespace rpc {
 
 void rpcDispatchCommand(GuiApplication& app, RpcObjectRegistry& registry,
                         RpcRequest& request) {
-  using RpcCommand = void (*)(GuiApplication&, RpcObjectRegistry&, RpcRequest&);
-  static const QHash<QString, RpcCommand> sCommands = {
-      {"initialize", &ProtocolRpc::initialize},
-      {"authenticate", &ProtocolRpc::authenticate},
-      {"ping", &ProtocolRpc::ping},
-      {"Workspace/get", &WorkspaceRpc::get},
-      {"WorkspaceDb/wait", &WorkspaceDbRpc::wait},
-      {"WorkspaceDb/query_sql", &WorkspaceDbRpc::query_sql},
-      {"WorkspaceDb/get", &WorkspaceDbRpc::get},
-      {"RemoteLibrary/list", &RemoteLibraryRpc::list},
-      {"RemoteLibrary/apply", &RemoteLibraryRpc::apply},
-      {"RemoteLibrary/get", &RemoteLibraryRpc::get},
-      {"PartInformation/query", &PartInformationRpc::query},
-      {"Library/create", &LibraryRpc::create},
-      {"LibraryElementEditor/list", &LibraryElementEditorRpc::list},
-      {"LibraryElementEditor/open", &LibraryElementEditorRpc::open},
-      {"LibraryElementEditor/get", &LibraryElementEditorRpc::get},
-      {"LibraryElementEditor/save", &LibraryElementEditorRpc::save},
-      {"LibraryElementEditor/close", &LibraryElementEditorRpc::close},
-      {"SymbolEditor/create", &SymbolEditorRpc::create},
-      {"SymbolEditor/set", &SymbolEditorRpc::set},
-      {"SymbolEditor/edit", &SymbolEditorRpc::edit},
-      {"PackageEditor/create", &PackageEditorRpc::create},
-      {"PackageEditor/set", &PackageEditorRpc::set},
-      {"PackageEditor/edit", &PackageEditorRpc::edit},
-      {"ComponentEditor/create", &ComponentEditorRpc::create},
-      {"ComponentEditor/set", &ComponentEditorRpc::set},
-      {"ComponentEditor/edit", &ComponentEditorRpc::edit},
-      {"DeviceEditor/create", &DeviceEditorRpc::create},
-      {"DeviceEditor/set", &DeviceEditorRpc::set},
-      {"ProjectEditor/list", &ProjectEditorRpc::list},
-      {"ProjectEditor/create", &ProjectEditorRpc::create},
-      {"ProjectEditor/open", &ProjectEditorRpc::open},
-      {"ProjectEditor/get", &ProjectEditorRpc::get},
-      {"ProjectEditor/set", &ProjectEditorRpc::set},
-      {"ProjectEditor/save", &ProjectEditorRpc::save},
-      {"ProjectEditor/close", &ProjectEditorRpc::close},
-      {"ProjectEditor/get_circuit", &ProjectEditorRpc::get_circuit},
-      {"ProjectEditor/get_library_element",
-       &ProjectEditorRpc::get_library_element},
-      {"Net/add", &NetRpc::add},
-      {"Net/set", &NetRpc::set},
-      {"Net/merge", &NetRpc::merge},
-      {"Net/remove", &NetRpc::remove},
-      {"ComponentInstance/set", &ComponentInstanceRpc::set},
-      {"ComponentInstance/remove", &ComponentInstanceRpc::remove},
-      {"SchematicEditor/create", &SchematicEditorRpc::create},
-      {"SchematicEditor/get", &SchematicEditorRpc::get},
-      {"SchematicEditor/remove", &SchematicEditorRpc::remove},
-      {"SchematicEditor/edit", &SchematicEditorRpc::edit},
-      {"SchematicEditor/show", &SchematicEditorRpc::show},
-      {"SymbolInstance/list", &SymbolInstanceRpc::list},
-      {"SymbolInstance/get", &SymbolInstanceRpc::get},
-      {"SymbolInstance/set", &SymbolInstanceRpc::set},
-      {"SymbolInstance/add", &SymbolInstanceRpc::add},
-      {"SymbolInstance/add_gate", &SymbolInstanceRpc::add_gate},
-      {"BoardEditor/create", &BoardEditorRpc::create},
-      {"BoardEditor/get", &BoardEditorRpc::get},
-      {"BoardEditor/set", &BoardEditorRpc::set},
-      {"BoardEditor/remove", &BoardEditorRpc::remove},
-      {"BoardEditor/edit", &BoardEditorRpc::edit},
-      {"BoardEditor/get_pads", &BoardEditorRpc::get_pads},
-      {"BoardEditor/get_airwires", &BoardEditorRpc::get_airwires},
-      {"BoardEditor/rebuild_planes", &BoardEditorRpc::rebuild_planes},
-      {"BoardEditor/show", &BoardEditorRpc::show},
-      {"BoardEditor/order", &BoardEditorRpc::order},
-      {"DeviceInstance/add", &DeviceInstanceRpc::add},
-      {"DeviceInstance/set", &DeviceInstanceRpc::set},
-      {"UndoStack/get", &UndoStackRpc::get},
-      {"UndoStack/undo", &UndoStackRpc::undo},
-      {"UndoStack/redo", &UndoStackRpc::redo},
-      {"RuleCheck/run", &RuleCheckRpc::run},
-      {"RuleCheck/set", &RuleCheckRpc::set},
-      {"GraphicsExport/get_layers", &GraphicsExportRpc::get_layers},
-      {"GraphicsExport/run", &GraphicsExportRpc::run},
-      {"OutputJobs/list", &OutputJobsRpc::list},
-      {"OutputJobs/add_defaults", &OutputJobsRpc::add_defaults},
-      {"OutputJobs/run", &OutputJobsRpc::run},
+  struct RpcCommand {
+    void (*func)(GuiApplication&, RpcObjectRegistry&, RpcRequest&);
+    QStringList permissions;
   };
-  if (auto func = sCommands.value(request.getMethod(), nullptr)) {
-    func(app, registry, request);
-    return;
+  static const QHash<QString, RpcCommand> sCommands = {
+      {"initialize", {&ProtocolRpc::initialize, {"none"}}},
+      {"authenticate", {&ProtocolRpc::authenticate, {"none"}}},
+      {"ping", {&ProtocolRpc::ping, {"none"}}},
+      {"WorkspaceDb/wait", {&WorkspaceDbRpc::wait, {"none"}}},
+      {"WorkspaceDb/query_sql", {&WorkspaceDbRpc::query_sql, {"none"}}},
+      {"WorkspaceDb/get", {&WorkspaceDbRpc::get, {"none"}}},
+      {"RemoteLibrary/list", {&RemoteLibraryRpc::list, {"none"}}},
+      {"RemoteLibrary/apply", {&RemoteLibraryRpc::apply, {"library:manage"}}},
+      {"RemoteLibrary/get", {&RemoteLibraryRpc::get, {"none"}}},
+      {"PartInformation/query", {&PartInformationRpc::query, {"none"}}},
+      {"Library/create", {&LibraryRpc::create, {"custom"}}},
+      {"LibraryElementEditor/list", {&LibraryElementEditorRpc::list, {"none"}}},
+      {"LibraryElementEditor/open", {&LibraryElementEditorRpc::open, {"none"}}},
+      {"LibraryElementEditor/get", {&LibraryElementEditorRpc::get, {"none"}}},
+      {"LibraryElementEditor/save",
+       {&LibraryElementEditorRpc::save, {"write"}}},
+      {"LibraryElementEditor/close",
+       {&LibraryElementEditorRpc::close, {"custom"}}},
+      {"SymbolEditor/create", {&SymbolEditorRpc::create, {"custom"}}},
+      {"SymbolEditor/set", {&SymbolEditorRpc::set, {"write"}}},
+      {"SymbolEditor/edit", {&SymbolEditorRpc::edit, {"write"}}},
+      {"PackageEditor/create", {&PackageEditorRpc::create, {"custom"}}},
+      {"PackageEditor/set", {&PackageEditorRpc::set, {"write"}}},
+      {"PackageEditor/edit", {&PackageEditorRpc::edit, {"write"}}},
+      {"ComponentEditor/create", {&ComponentEditorRpc::create, {"custom"}}},
+      {"ComponentEditor/set", {&ComponentEditorRpc::set, {"write"}}},
+      {"ComponentEditor/edit", {&ComponentEditorRpc::edit, {"write"}}},
+      {"DeviceEditor/create", {&DeviceEditorRpc::create, {"custom"}}},
+      {"DeviceEditor/set", {&DeviceEditorRpc::set, {"write"}}},
+      {"ProjectEditor/list", {&ProjectEditorRpc::list, {"none"}}},
+      {"ProjectEditor/create", {&ProjectEditorRpc::create, {"custom"}}},
+      {"ProjectEditor/open", {&ProjectEditorRpc::open, {"custom"}}},
+      {"ProjectEditor/get", {&ProjectEditorRpc::get, {"read"}}},
+      {"ProjectEditor/set", {&ProjectEditorRpc::set, {"write"}}},
+      {"ProjectEditor/save", {&ProjectEditorRpc::save, {"write"}}},
+      {"ProjectEditor/close", {&ProjectEditorRpc::close, {"custom"}}},
+      {"ProjectEditor/get_circuit", {&ProjectEditorRpc::get_circuit, {"read"}}},
+      {"ProjectEditor/get_library_element",
+       {&ProjectEditorRpc::get_library_element, {"read"}}},
+      {"Net/add", {&NetRpc::add, {"write"}}},
+      {"Net/set", {&NetRpc::set, {"write"}}},
+      {"Net/merge", {&NetRpc::merge, {"write"}}},
+      {"Net/remove", {&NetRpc::remove, {"write"}}},
+      {"ComponentInstance/set", {&ComponentInstanceRpc::set, {"write"}}},
+      {"ComponentInstance/remove", {&ComponentInstanceRpc::remove, {"write"}}},
+      {"SchematicEditor/create", {&SchematicEditorRpc::create, {"write"}}},
+      {"SchematicEditor/get", {&SchematicEditorRpc::get, {"read"}}},
+      {"SchematicEditor/remove", {&SchematicEditorRpc::remove, {"write"}}},
+      {"SchematicEditor/edit", {&SchematicEditorRpc::edit, {"write"}}},
+      {"SchematicEditor/show", {&SchematicEditorRpc::show, {"read"}}},
+      {"SymbolInstance/list", {&SymbolInstanceRpc::list, {"read"}}},
+      {"SymbolInstance/get", {&SymbolInstanceRpc::get, {"read"}}},
+      {"SymbolInstance/set", {&SymbolInstanceRpc::set, {"write"}}},
+      {"SymbolInstance/add", {&SymbolInstanceRpc::add, {"write"}}},
+      {"SymbolInstance/add_gate", {&SymbolInstanceRpc::add_gate, {"write"}}},
+      {"BoardEditor/create", {&BoardEditorRpc::create, {"write"}}},
+      {"BoardEditor/get", {&BoardEditorRpc::get, {"read"}}},
+      {"BoardEditor/set", {&BoardEditorRpc::set, {"write"}}},
+      {"BoardEditor/remove", {&BoardEditorRpc::remove, {"write"}}},
+      {"BoardEditor/edit", {&BoardEditorRpc::edit, {"write"}}},
+      {"BoardEditor/get_pads", {&BoardEditorRpc::get_pads, {"read"}}},
+      {"BoardEditor/get_airwires", {&BoardEditorRpc::get_airwires, {"read"}}},
+      {"BoardEditor/rebuild_planes",
+       {&BoardEditorRpc::rebuild_planes, {"read"}}},
+      {"BoardEditor/show", {&BoardEditorRpc::show, {"read"}}},
+      {"BoardEditor/order",
+       {&BoardEditorRpc::order, {"write", "project:order"}}},
+      {"DeviceInstance/add", {&DeviceInstanceRpc::add, {"write"}}},
+      {"DeviceInstance/set", {&DeviceInstanceRpc::set, {"write"}}},
+      {"UndoStack/get", {&UndoStackRpc::get, {"read"}}},
+      {"UndoStack/undo", {&UndoStackRpc::undo, {"write"}}},
+      {"UndoStack/redo", {&UndoStackRpc::redo, {"write"}}},
+      {"RuleCheck/run", {&RuleCheckRpc::run, {"read"}}},
+      {"RuleCheck/set", {&RuleCheckRpc::set, {"write"}}},
+      {"GraphicsExport/get_layers", {&GraphicsExportRpc::get_layers, {"read"}}},
+      {"GraphicsExport/run", {&GraphicsExportRpc::run, {"read"}}},
+      {"OutputJobs/list", {&OutputJobsRpc::list, {"read"}}},
+      {"OutputJobs/add_defaults", {&OutputJobsRpc::add_defaults, {"write"}}},
+      {"OutputJobs/run", {&OutputJobsRpc::run, {"write"}}},
+  };
+  auto it = sCommands.find(request.getMethod());
+  if (it == sCommands.end()) {
+    throw RpcMethodNotFound(request.getMethod());
   }
-  throw RpcMethodNotFound(request.getMethod());
+  checkRpcPermissions(app, registry, request, it->permissions);  // can throw
+  it->func(app, registry, request);
 }
 
 /*******************************************************************************

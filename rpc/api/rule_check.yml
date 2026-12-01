@@ -48,6 +48,7 @@ structs:
 
 methods:
   - name: run
+    permission: read
     description: >-
       Runs the check and return all emitted messages, together with
       their approved state.
@@ -67,6 +68,7 @@ methods:
         items: RuleCheckMessage
 
   - name: set
+    permission: write
     description: >-
       Set the approved state of multiple messages (bulk setter).
       The handles of a previous `run()` call are only valid as long as

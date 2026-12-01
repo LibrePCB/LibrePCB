@@ -28,6 +28,7 @@
 #include "{{ (cls.name or "Protocol") | lower }}rpc.h"
 {% endfor %}
 #include "rpcerrors.h"
+#include "../rpcclients.h"
 #include "../rpcrequest.h"
 
 #include <QtCore>
@@ -50,20 +51,23 @@ namespace rpc {
 
 void rpcDispatchCommand(GuiApplication& app, RpcObjectRegistry& registry,
                         RpcRequest& request) {
-  using RpcCommand = void (*)(GuiApplication&, RpcObjectRegistry&,
-                              RpcRequest&);
+  struct RpcCommand {
+    void (*func)(GuiApplication&, RpcObjectRegistry&, RpcRequest&);
+    QStringList permissions;
+  };
   static const QHash<QString, RpcCommand> sCommands = {
 {% for cls in spec.classes %}
 {%- for method in cls.methods %}
-      {"{% if cls.name %}{{ cls.name }}/{% endif %}{{ method.name }}", &{{ cls.name or "Protocol" }}Rpc::{{ method.name }}},
+      {"{% if cls.name %}{{ cls.name }}/{% endif %}{{ method.name }}", {&{{ cls.name or "Protocol" }}Rpc::{{ method.name }}, { {%- for p in method.permission %}"{{ p }}"{{ ", " if not loop.last }}{% endfor -%} }}},
 {% endfor %}
 {%- endfor %}
   };
-  if (auto func = sCommands.value(request.getMethod(), nullptr)) {
-    func(app, registry, request);
-    return;
+  auto it = sCommands.find(request.getMethod());
+  if (it == sCommands.end()) {
+    throw RpcMethodNotFound(request.getMethod());
   }
-  throw RpcMethodNotFound(request.getMethod());
+  checkRpcPermissions(app, registry, request, it->permissions);  // can throw
+  it->func(app, registry, request);
 }
 
 /*******************************************************************************

@@ -24,6 +24,7 @@
 
 #include "../../dialogs/directorylockhandlerdialog.h"
 #include "../../guiapplication.h"
+#include "../rpcclients.h"
 #include "../rpcobjectregistry.h"
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
@@ -52,7 +53,7 @@ static TTab& openElement(GuiApplication& app, const RpcRequest& request) {
   Workspace& ws = app.getWorkspace();
   FilePath fp;
   if (auto path = getOptionalArg<QString>(request, "path")) {
-    fp = parseFilePath(*path, ws.getLibrariesPath());
+    fp = parseLibraryPath(*path, ws.getLibrariesPath());
   } else if (auto uuid = getOptionalArg<Uuid>(request, "uuid")) {
     fp = ws.getLibraryDb().getLatest<TElement>(*uuid);  // can throw
     if (!fp.isValid()) {
@@ -163,8 +164,11 @@ void LibraryElementEditorRpc::save(GuiApplication& app,
 void LibraryElementEditorRpc::close(GuiApplication& app,
                                     RpcObjectRegistry& registry,
                                     RpcRequest& request) {
-  Q_UNUSED(app);
   LibraryEditorTab& tab = getLibraryElementTab(registry, request.getArg("obj"));
+  if (tab.isDirty()) {
+    app.getRpcClients().check(request, "library:write",
+                              tab.getEditor().getFilePath());  // can throw
+  }
   emit tab.closeEnforced();
   request.send();
 }

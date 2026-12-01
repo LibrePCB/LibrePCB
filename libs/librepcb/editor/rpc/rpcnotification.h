@@ -84,6 +84,17 @@ public:
   }
 
   /**
+   * @brief Set whether the request is blocked by a user interaction
+   *
+   * @param interactive   True while the request waits for the user (e.g.
+   *                      for a confirmation), false when it continues.
+   */
+  RpcNotification& interactive(bool interactive) noexcept {
+    mPayload.insert("interactive", QVariant(interactive));
+    return *this;
+  }
+
+  /**
    * @brief Set a human-readable message line
    */
   RpcNotification& message(const QString& message) noexcept {

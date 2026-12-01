@@ -103,6 +103,7 @@ public:
                            bool zoomTo) noexcept;
   void setCurrentLibrary(int index) noexcept;
   void setCurrentProject(int index) noexcept;
+  void setRpcServerEnabled(bool enabled) noexcept;
   int getCurrentProjectIndex() const noexcept;
   void openLibraryTab(const FilePath& fp, bool wizardMode) noexcept;
   void openComponentCategoryTab(LibraryEditor& editor,

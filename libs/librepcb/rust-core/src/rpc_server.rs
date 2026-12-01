@@ -130,6 +130,11 @@ pub type DispatchFn =
 /// The callback must eventually make sure the request is replied exactly
 /// once (typically with a "cancelled" error, or with the normal result if
 /// the work already completed).
+///
+/// When a connection is closed (by the client, by [RpcServer::close] or by
+/// stopping the server), the callback is invoked once with the reserved
+/// msg_id 0, which never refers to a request: All its pending requests are
+/// implicitly cancelled, and their replies are dropped.
 pub type CancelFn = Arc<dyn Fn(u32, u32) + Send + Sync>;
 
 /// Internal shared state of the [RpcServer], used by all its threads.
@@ -357,6 +362,17 @@ impl RpcServer {
         eprintln!("librepcb-rust: Failed to encode a request message: {e}");
         false
       }
+    }
+  }
+
+  /// Close a connection (e.g. if the client is no longer authorized).
+  ///
+  /// The connection's threads finish asynchronously, then the cancel
+  /// callback is invoked with msg_id 0 (see [CancelFn]). Closing an unknown
+  /// connection is a no-op.
+  pub fn close(&self, conn_id: u32) {
+    if let Some(conn) = lock(&self.inner.clients).get(&conn_id) {
+      let _ = conn.stream.shutdown(Shutdown::Both);
     }
   }
 
@@ -925,6 +941,20 @@ mod tests {
     emulate_cpp_ping(&server, &dispatch);
     client.read_response(2);
     assert!(cancel.try_recv().is_err());
+  }
+
+  #[test]
+  fn test_close_connection() {
+    let (server, port, dispatch, cancel) = spawn_server();
+    let mut client = TestClient::new(port, &server, &dispatch);
+    client.request(1, "Project/list", Value::Map(Vec::new()));
+    let (conn_id, _, _, _) =
+      dispatch.recv_timeout(Duration::from_secs(10)).unwrap();
+    // Closing the connection notifies the closed connection with msg_id 0.
+    server.close(conn_id);
+    let closed = cancel.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(closed, (conn_id, 0));
+    assert!(client.read().is_none());
   }
 
   #[test]

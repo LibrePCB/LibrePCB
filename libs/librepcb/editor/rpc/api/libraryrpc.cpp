@@ -23,6 +23,7 @@
 #include "libraryrpc.h"
 
 #include "../../guiapplication.h"
+#include "../rpcclients.h"
 #include "../rpcobjectregistry.h"
 #include "../rpcrequest.h"
 #include "rpcerrors.h"
@@ -89,6 +90,7 @@ void LibraryRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
     throw RpcInvalidArgs(
         QString("The library directory exists already: '%1'").arg(dirName));
   }
+  app.getRpcClients().check(request, "library:create", fp);  // can throw
 
   // Create the library (same as CreateLibraryTab does).
   std::shared_ptr<TransactionalFileSystem> fs =
@@ -132,6 +134,7 @@ void LibraryRpc::create(GuiApplication& app, RpcObjectRegistry& registry,
 
   // Force rescan to index the new library.
   ws.getLibraryDb().startLibraryRescan();
+  app.getRpcClients().grant(request, "library:write", fp);
 
   request.send({{"path", fp.toRelative(ws.getLibrariesPath())}});
 }

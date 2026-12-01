@@ -77,6 +77,46 @@ WorkspaceSettings::ApiEndpoint deserialize(const SExpression& node) {
   return ep;
 }
 
+template <>
+std::unique_ptr<SExpression> serialize(
+    const WorkspaceSettings::RpcClient& obj) {
+  std::unique_ptr<SExpression> node = SExpression::createList("client");
+  node->appendChild(obj.key);
+  node->ensureLineBreak();
+  node->appendChild("name", obj.name);
+  for (auto it = obj.permissions.begin(); it != obj.permissions.end(); ++it) {
+    node->ensureLineBreak();
+    SExpression& pathNode = node->appendList("path");
+    pathNode.appendChild(it.key());
+    for (auto s = it->begin(); s != it->end(); ++s) {
+      pathNode.ensureLineBreak();
+      SExpression& scopeNode = pathNode.appendList("scope");
+      scopeNode.appendChild(s.key());
+      scopeNode.appendChild(SExpression::createToken(s.value()));
+    }
+    pathNode.ensureLineBreak();
+  }
+  node->ensureLineBreak();
+  return node;
+}
+
+template <>
+WorkspaceSettings::RpcClient deserialize(const SExpression& node) {
+  WorkspaceSettings::RpcClient client{
+      node.getChild("@0").getValue(),
+      node.getChild("name/@0").getValue(),
+      {},
+  };
+  for (const SExpression* pathNode : node.getChildren("path")) {
+    auto& scopes = client.permissions[pathNode->getChild("@0").getValue()];
+    for (const SExpression* scopeNode : pathNode->getChildren("scope")) {
+      scopes.insert(scopeNode->getChild("@0").getValue(),
+                    scopeNode->getChild("@1").getValue());
+    }
+  }
+  return client;
+}
+
 /*******************************************************************************
  *  Constructors / Destructor
  ******************************************************************************/
@@ -93,6 +133,7 @@ WorkspaceSettings::WorkspaceSettings(QObject* parent)
     projectAutosaveIntervalSeconds("project_autosave_interval", 600U, this),
     useOpenGl("use_opengl", false, this),
     enableRpcServer("enable_rpc_server", false, this),
+    rpcClients("rpc_clients", "client", QList<RpcClient>(), this),
     userName("user", "", this),
     libraryLocaleOrder("library_locale_order", "locale", QStringList(), this),
     libraryNormOrder("library_norm_order", "norm", QStringList(), this),

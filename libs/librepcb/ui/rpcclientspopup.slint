@@ -1,0 +1,246 @@
+import {
+    Button,
+    ControlIconButton,
+} from "widgets.slint";
+import {
+    Data,
+    RpcClientAction,
+    RpcClientData,
+    RpcPermission,
+} from "api.slint";
+
+component PermissionSelector inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <RpcPermission> value;
+
+    callback edited(RpcPermission);
+
+    spacing: 5px;
+
+    Text {
+        horizontal-stretch: 1;
+        vertical-alignment: center;
+        font-size: 11px;
+        color: Data.theme.control-text;
+        text: label;
+    }
+
+    for item[i] in [
+        { value: RpcPermission.allow, text: @tr("Allow") },
+        { value: RpcPermission.ask, text: @tr("Ask") },
+        { value: RpcPermission.deny, text: @tr("Deny") },
+    ]: option := Rectangle {
+        width: 45px;
+        border-radius: 3px;
+        background: (item.value == value) ? Data.theme.accent : (ta.has-hover ? Data.theme.control-hovered : Data.theme.control-checked);
+
+        // Accessibility
+        accessible-role: button;
+        accessible-label: "\{label}: \{item.text}";
+        accessible-checked: item.value == value;
+        accessible-action-default => {
+            ta.clicked();
+        }
+
+        Text {
+            font-size: 11px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            color: (item.value == value) ? Data.theme.accent-text : Data.theme.control-text;
+            text: item.text;
+            accessible-role: none;
+        }
+
+        ta := TouchArea {
+            clicked => {
+                edited(item.value);
+            }
+        }
+    }
+}
+
+component RpcClientItem inherits Rectangle {
+    in property <int> index;
+    in property <RpcClientData> client;
+
+    function set-action(action: RpcClientAction) {
+        Data.rpc-clients[index].action = action;
+    }
+
+    // Accessibility (the default action accepts a pending client)
+    accessible-role: list-item;
+    accessible-label: client.name;
+    accessible-description: client.fingerprint;
+    accessible-item-index: index;
+    accessible-action-default => {
+        if client.pending {
+            set-action(RpcClientAction.accept);
+        }
+    }
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 5px;
+
+        Text {
+            font-size: 13px;
+            font-weight: 700;
+            color: Data.theme.control-text;
+            text: client.name;
+            accessible-role: none;
+        }
+
+        Text {
+            font-size: 10px;
+            color: Data.theme.control-text-muted;
+            text: client.pending ? @tr("Requests to connect. Only accept it if you trust this client and the request was triggered by yourself. Key: {}", client.fingerprint) : @tr("Connected. Key: {}", client.fingerprint);
+            wrap: word-wrap;
+            accessible-role: none;
+        }
+
+        PermissionSelector {
+            label: @tr("Read projects");
+            value: client.project-read;
+            edited(v) => {
+                Data.rpc-clients[index].project-read = v;
+            }
+        }
+
+        PermissionSelector {
+            label: @tr("Modify projects");
+            value: client.project-write;
+            edited(v) => {
+                Data.rpc-clients[index].project-write = v;
+            }
+        }
+
+        PermissionSelector {
+            label: @tr("Create projects");
+            value: client.project-create;
+            edited(v) => {
+                Data.rpc-clients[index].project-create = v;
+            }
+        }
+
+        PermissionSelector {
+            label: @tr("Order PCBs");
+            value: client.project-order;
+            edited(v) => {
+                Data.rpc-clients[index].project-order = v;
+            }
+        }
+
+        PermissionSelector {
+            label: @tr("Modify local libraries");
+            value: client.library-write;
+            edited(v) => {
+                Data.rpc-clients[index].library-write = v;
+            }
+        }
+
+        PermissionSelector {
+            label: @tr("Create local libraries");
+            value: client.library-create;
+            edited(v) => {
+                Data.rpc-clients[index].library-create = v;
+            }
+        }
+
+        PermissionSelector {
+            label: @tr("Install/remove libraries");
+            value: client.library-manage;
+            edited(v) => {
+                Data.rpc-clients[index].library-manage = v;
+            }
+        }
+
+        HorizontalLayout {
+            padding-top: 5px;
+            spacing: 5px;
+            alignment: end;
+
+            if client.pending: Button {
+                text: @tr("Deny");
+                clicked => {
+                    set-action(RpcClientAction.deny);
+                }
+            }
+
+            if client.pending: Button {
+                primary: true;
+                text: @tr("Accept");
+                clicked => {
+                    set-action(RpcClientAction.accept);
+                }
+            }
+
+            if !client.pending: Button {
+                text: @tr("Forget Granted Paths");
+                status-tip: @tr("Remove the permissions which were granted for specific projects or libraries");
+                enabled: client.has-paths;
+                clicked => {
+                    set-action(RpcClientAction.forget-paths);
+                }
+            }
+
+            if !client.pending: Button {
+                text: @tr("Remove");
+                status-tip: @tr("Disconnect the client and remove its permissions");
+                clicked => {
+                    set-action(RpcClientAction.remove);
+                }
+            }
+        }
+    }
+}
+
+export component RpcClientsPopup inherits Rectangle {
+    background: Data.theme.control;
+    border-color: Data.theme.control-border;
+    border-width: 1px;
+
+    VerticalLayout {
+        padding: 1px;
+
+        Rectangle {
+            background: Data.theme.control-checked;
+
+            HorizontalLayout {
+                padding-left: 5px;
+                padding-right: 2px;
+
+                header-txt := Text {
+                    height: self.preferred-height + 10px;
+                    font-weight: 700;
+                    color: Data.theme.control-text;
+                    vertical-alignment: center;
+                    text: @tr("RPC Clients");
+                }
+
+                collapse-btn := ControlIconButton {
+                    height: header-txt.height;
+                    style: hyperlink;
+                    icon-size: 16px;
+                    icon-rotation: 90deg;
+                    icon: @image-url("../../font-awesome/svgs/solid/angle-right.svg");
+
+                    clicked => {
+                        Data.rpc-clients-shown = false;
+                    }
+                }
+            }
+        }
+
+        for client[i] in Data.rpc-clients: VerticalLayout {
+            if i > 0: Rectangle {
+                height: 1px;
+                background: Data.theme.control-border;
+            }
+
+            RpcClientItem {
+                index: i;
+                client: client;
+            }
+        }
+    }
+}

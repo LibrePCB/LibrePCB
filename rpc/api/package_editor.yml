@@ -22,21 +22,24 @@ enums:
 
 methods:
   - name: create
+    permission: custom
     description: >-
       Create a new package and open it in an editor tab. The package is empty
       and not saved yet (it will be saved to the given library by
       `LibraryElementEditor.save`).
+      Permissions: `library:write` for the target library.
     params:
       - name: library
         type: string
         description: >-
-          File path to the (local) library directory, relative to the
-          workspace libraries root folder.
+          File path to the local library directory, relative to the
+          workspace libraries root folder (it must be located within).
       - name: name
         type: string
         description: Package name.
     result: LibraryElementEditorSummary
   - name: set
+    permission: write
     description: >-
       Set the metadata and properties of the package. Only the passed
       properties are modified.
@@ -75,6 +78,7 @@ methods:
     result: LibraryElementEditorSummary
 
   - name: edit
+    permission: write
     description: >-
       Add, update and remove items of the package, as one undo command (see
       "Item editing" in the API conventions). The items are exactly as

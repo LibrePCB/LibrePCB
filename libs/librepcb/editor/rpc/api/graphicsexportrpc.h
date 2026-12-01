@@ -75,9 +75,11 @@ public:
 
   /**
    * @brief Render a schematic sheet, a board, a symbol or a package footprint
-   *        into image files (or a PDF). Rendering errors which allow a
-   *        partial rendering are streamed in a notification (`errors`); if
-   *        nothing can be rendered, an RPC error is returned instead.
+   *        into image files (or a PDF), returned as binary blobs (to write
+   *        files into the project, use `OutputJobs`). Rendering errors which
+   *        allow a partial rendering are streamed in a notification
+   *        (`errors`); if nothing can be rendered, an RPC error is returned
+   *        instead.
    */
   static void run(GuiApplication& app, RpcObjectRegistry& registry,
                   RpcRequest& request);

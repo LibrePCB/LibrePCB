@@ -66,7 +66,8 @@ public:
   /**
    * @brief Create a new component and open it in an editor tab. The component
    *        is empty and not saved yet (it will be saved to the given library
-   *        by `LibraryElementEditor.save`).
+   *        by `LibraryElementEditor.save`). Permissions: `library:write` for
+   *        the target library.
    */
   static void create(GuiApplication& app, RpcObjectRegistry& registry,
                      RpcRequest& request);

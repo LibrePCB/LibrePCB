@@ -66,7 +66,8 @@ public:
   /**
    * @brief Create a new package and open it in an editor tab. The package is
    *        empty and not saved yet (it will be saved to the given library by
-   *        `LibraryElementEditor.save`).
+   *        `LibraryElementEditor.save`). Permissions: `library:write` for the
+   *        target library.
    */
   static void create(GuiApplication& app, RpcObjectRegistry& registry,
                      RpcRequest& request);

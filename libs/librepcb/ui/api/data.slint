@@ -22,6 +22,8 @@ import {
     PanelPage,
     ProjectData,
     ProjectLibraryTabData,
+    RpcClientData,
+    RpcPermission,
     RuleCheckData,
     RuleCheckState,
     RuleCheckType,
@@ -1389,6 +1391,28 @@ export global Data {
 
     // Notifications: Popup shown status
     in property <bool> notifications-shown: false;
+
+    // RPC clients: Whether the RPC server is running
+    in property <bool> rpc-server-enabled: true;
+
+    // RPC clients: Connected clients and pending connection requests
+    in property <[RpcClientData]> rpc-clients: [
+        {
+            name: "LibrePCB MCP Server",
+            fingerprint: "3f2a9c01…77d0e1b2",
+            pending: true,
+            project-read: RpcPermission.allow,
+            project-write: RpcPermission.ask,
+            project-create: RpcPermission.allow,
+            project-order: RpcPermission.allow,
+            library-write: RpcPermission.ask,
+            library-create: RpcPermission.allow,
+            library-manage: RpcPermission.allow,
+        },
+    ];
+
+    // RPC clients: Popup shown status
+    in-out property <bool> rpc-clients-shown: false;
 
     // Locally installed libraries (may be filtered)
     in property <[LibraryInfoData]> local-libraries: [

@@ -748,6 +748,20 @@ inline FilePath parseFilePath(const QString& path, const FilePath& base) {
       QString("The value '%1' is not a valid file path.").arg(path));
 }
 
+/// Parse a file path argument which is relative to the workspace libraries
+/// directory (absolute paths are accepted too, but they must be located
+/// within the libraries directory as well).
+inline FilePath parseLibraryPath(const QString& path,
+                                 const FilePath& librariesDir) {
+  const FilePath fp = parseFilePath(path, librariesDir);
+  if (!fp.isLocatedInDir(librariesDir)) {
+    throw RpcInvalidArgs(
+        QString("The path '%1' is not located in the libraries directory.")
+            .arg(path));
+  }
+  return fp;
+}
+
 /*******************************************************************************
  *  End of File
  ******************************************************************************/

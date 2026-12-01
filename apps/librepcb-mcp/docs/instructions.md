@@ -1,6 +1,8 @@
 Control the running LibrePCB application (EDA software for schematics and PCBs) to create libraries, schematics and boards, check them and generate production data. Every change is shown live in LibrePCB and can be undone by the user (or with the 'undo' tool). LibrePCB switches to the schematic or board you modify, so the user can watch; if the user does not want that, disable it with show 'follow': false.
 
-Connection: The first tool call may wait for the user to accept the connection request shown in LibrePCB (only once per computer). If a tool reports that LibrePCB is not reachable or the request is not accepted yet, tell the user what to do (start LibrePCB, enable 'Enable RPC Server' in the workspace settings, click 'Accept Connection') and retry. Start with 'status' to see what is open.
+Connection: The first tool call may wait for the user to accept the connection request shown in LibrePCB (only once per computer). If a tool reports that LibrePCB is not reachable or the request is not accepted yet, tell the user what to do (start LibrePCB, enable 'Enable RPC Server' in the workspace settings, click 'Accept' in the 'RPC Clients' popup) and retry. Start with 'status' to see what is open.
+
+Permissions: The user decides what you may do in LibrePCB. Some operations (e.g. modifying a project or library for the first time) wait until the user allowed them in LibrePCB, tell the user about it if a tool takes long. If a tool fails with "Access denied", do not retry; tell the user which permission is missing (they can change it in the 'RPC Clients' popup of the LibrePCB status bar).
 
 Conventions:
 - Lengths in millimeters, angles in degrees (counter-clockwise), Y axis points up. Schematic symbols, pins, wires and labels are always on the 2.54 mm grid (positions are snapped or rejected otherwise).

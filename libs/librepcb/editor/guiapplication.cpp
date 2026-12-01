@@ -33,6 +33,7 @@
 #include "notificationsmodel.h"
 #include "project/newprojectwizard/newprojectwizard.h"
 #include "project/projecteditor.h"
+#include "rpc/rpcclients.h"
 #include "rpc/rpcserver.h"
 #include "utils/editortoolbox.h"
 #include "utils/slinthelpers.h"
@@ -121,6 +122,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
     mPreviewLayers(GraphicsLayerList::previewLayers(&ws.getSettings())),
     mLibraryElementCache(new LibraryElementCache(ws.getLibraryDb())),
     mNotifications(new NotificationsModel(ws)),
+    mRpcClients(new RpcClients(ws, *mNotifications)),
     mQuickAccessModel(new QuickAccessModel(ws)),
     mLocalLibraries(new LibrariesModel(ws, LibrariesModel::Mode::LocalLibs)),
     mRemoteLibraries(new LibrariesModel(ws, LibrariesModel::Mode::RemoteLibs)),
@@ -380,6 +382,9 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
       std::unique_ptr<RpcServer> server = std::move(mRpcServer);
       updateInstanceFile();
       server.reset();
+    }
+    for (auto win : mWindows->values()) {
+      win->setRpcServerEnabled(mRpcServer != nullptr);
     }
   };
   updateRpcServerEnabled();
@@ -841,6 +846,8 @@ std::shared_ptr<MainWindow> GuiApplication::createNewWindow(
   d.set_about_librepcb_details(q2s(Application::buildFullVersionDetails()));
   d.set_workspace_path(q2s(mWorkspace.getPath().toNative()));
   d.set_notifications(mNotifications);
+  d.set_rpc_clients(mRpcClients);
+  d.set_rpc_server_enabled(mRpcServer != nullptr);
   d.set_quick_access_items(mQuickAccessModel);
   d.set_local_libraries(filteredLibs(mLocalLibraries));
   d.set_remote_libraries(sortedLibs(filteredLibs(mRemoteLibraries)));

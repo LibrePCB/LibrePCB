@@ -70,7 +70,9 @@ public:
   /**
    * @brief Create a new project and open it. The project contains no
    *        schematic and no board yet, use `SchematicEditor.create` and
-   *        `BoardEditor.create` to add them.
+   *        `BoardEditor.create` to add them. Permissions: `project:create`
+   *        for the new project directory. Afterwards, the client has
+   *        `project:write` permission for the created project.
    */
   static void create(GuiApplication& app, RpcObjectRegistry& registry,
                      RpcRequest& request);
@@ -78,7 +80,8 @@ public:
   /**
    * @brief Open a project by file path. If the project is already open,
    *        nothing is changed and the summary of the already open project is
-   *        returned.
+   *        returned. Permissions: `project:read` for the project, or
+   *        `project:write` if `backup` is `discard`.
    */
   static void open(GuiApplication& app, RpcObjectRegistry& registry,
                    RpcRequest& request);
@@ -104,6 +107,8 @@ public:
   /**
    * @brief Close project. Attention: If there were unsaved changes in the
    *        project, they will be discarded. Call `save` first, if desired.
+   *        Permissions: `project:read`, or `project:write` if there are
+   *        unsaved changes.
    */
   static void close(GuiApplication& app, RpcObjectRegistry& registry,
                     RpcRequest& request);

@@ -267,23 +267,18 @@ void GraphicsExportRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
   }
   settings->setPixmapDpi(dpi);
 
-  // Determine the output file.
-  const auto path = getOptionalArg<QString>(request, "path");
-  FilePath fp;
-  if (path) {
-    fp = FilePath(*path);
-    if (!fp.isValid()) {
-      throw RpcInvalidArgs(
-          QString("The path must be absolute: '%1'").arg(*path));
-    }
-  } else {
-    const QString format =
-        getOptionalArg<QString>(request, "format").value_or("png");
-    fp = FilePath(Application::getRandomTempPath().toStr() % "." % format);
+  // Render into a temporary file (the format must be a plain file
+  // extension, so the file cannot end up outside the temporary directory).
+  const QString format =
+      getOptionalArg<QString>(request, "format").value_or("png");
+  static const QRegularExpression sFormatRegex("^[a-zA-Z0-9]{1,10}$");
+  if (!sFormatRegex.match(format).hasMatch()) {
+    throw RpcInvalidArgs(QString("Invalid format: '%1'").arg(format));
   }
+  const FilePath fp(Application::getRandomTempPath().toStr() % "." % format);
   GraphicsExport* exporter = new GraphicsExport();
 
-  auto sendResponse = [&request, exporter, fp, path, region,
+  auto sendResponse = [&request, exporter, fp, region,
                        dpi](const QString& error = QString()) {
     if (request.isCancelled()) {
       request.send(RpcCancelled());
@@ -291,29 +286,17 @@ void GraphicsExportRpc::run(GuiApplication& app, RpcObjectRegistry& registry,
       request.send(RpcCommandFailed(error));
     } else {
       try {
-        if (path) {
-          request.send({
-              {"paths", QVariantList{fp.toStr()}},
-              {"files", QVariant()},
-              {"regions", QVariantList{region}},
-              {"dpi", dpi},
-          });
-        } else {
-          request.send({
-              {"paths", QVariant()},
-              {"files",
-               rpc::toVariant(QList<QByteArray>{FileUtils::readFile(fp)})},
-              {"regions", QVariantList{region}},
-              {"dpi", dpi},
-          });
-        }
+        request.send({
+            {"files",
+             rpc::toVariant(QList<QByteArray>{FileUtils::readFile(fp)})},
+            {"regions", QVariantList{region}},
+            {"dpi", dpi},
+        });
       } catch (const Exception& e) {
         request.send(RpcCommandFailed(e.getMsg()));
       }
     }
-    if (!path) {
-      QFile(fp.toStr()).remove();
-    }
+    QFile(fp.toStr()).remove();
     exporter->deleteLater();
   };
 

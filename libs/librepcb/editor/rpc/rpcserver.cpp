@@ -26,6 +26,7 @@
 #include "../notification.h"
 #include "../notificationsmodel.h"
 #include "api/rpcerrors.h"
+#include "rpcclients.h"
 
 #include <librepcb/core/application.h>
 #include <librepcb/core/exceptions.h>
@@ -71,11 +72,17 @@ RpcServer::RpcServer(GuiApplication& app) noexcept
     mPort(0),  // Will be initialized by construct()
     mHandle(construct(&onRequestCallback, &onCancelCallback, this, mPort)),
     mRequestEventSlot(*this, &RpcServer::requestEvent) {
+  connect(&mApp.getRpcClients(), &RpcClients::executeRequested, this,
+          &RpcServer::execute);
+  connect(
+      &mApp.getRpcClients(), &RpcClients::closeRequested, this,
+      [this](uint32_t connId) { rs::ffi_rpc_server_close(*mHandle, connId); });
   qInfo().nospace() << "RPC server is listening on 127.0.0.1, port " << mPort
                     << ".";
 }
 
 RpcServer::~RpcServer() noexcept {
+  mApp.getRpcClients().clearConnections();
 }
 
 /*******************************************************************************
@@ -91,11 +98,21 @@ void RpcServer::handleRequest(uint32_t connId, uint32_t msgId,
       std::make_shared<RpcRequest>(connId, msgId, method, args.toMap());
   request->onEvent.attach(mRequestEventSlot);
   mPendingRequests.insert(requestKey(connId, msgId), request);
+  execute(connId, msgId);
+}
+
+void RpcServer::execute(uint32_t connId, uint32_t msgId) noexcept {
+  const auto request = mPendingRequests.value(requestKey(connId, msgId));
+  if (!request) {
+    return;  // Already replied in the meantime.
+  }
 
   // Dispatch the command to its handler (generated code, see commands.cpp)
   // and translate thrown errors into error responses.
   try {
     rpcDispatchCommand(mApp, mObjectRegistry, *request);
+  } catch (const RpcClients::Deferred&) {
+    return;  // Waiting for the user, executed again once allowed.
   } catch (const RpcError& e) {
     request->send(e);
   } catch (const std::exception& e) {
@@ -114,6 +131,16 @@ void RpcServer::handleRequest(uint32_t connId, uint32_t msgId,
 }
 
 void RpcServer::handleCancel(uint32_t connId, uint32_t msgId) noexcept {
+  // The reserved msgId 0 signals that the connection was closed.
+  if (msgId == 0) {
+    for (const auto& request : mPendingRequests.values()) {
+      if (request->getConnId() == connId) {
+        request->cancel();
+      }
+    }
+    mApp.getRpcClients().removeConnection(connId);
+    return;
+  }
   // Note: The Rust server only forwards cancels for requests which are
   // still pending, but the request might have been replied in the
   // meantime (between marshalling and executing this call), so the lookup

@@ -151,21 +151,21 @@ def call_error(client, name, arguments=None):
 
 
 def approve_connection(client, app, helpers):
-    """Wait for the first-connection approval notification and click it.
+    """Wait for the connection request in the RPC clients popup and accept
+    it, allowing to modify projects and libraries without asking.
 
     The client key is unknown to the application, so the connection
     request has to be confirmed interactively.
     """
     try:
-        notification = helpers.wait_for_notification(
-            app, "RPC Connection Request", timeout=30
+        helpers.accept_rpc_client(
+            app, "LibrePCB MCP Server",
+            allow=["Modify projects", "Modify local libraries"], timeout=30
         )
     except TimeoutError as e:
         raise AssertionError(
-            "The RPC connection request notification did not appear.\n"
-            + client.stderr()
+            "The RPC connection request did not appear.\n" + client.stderr()
         ) from e
-    notification.trigger()
 
 
 def wait_for_project(client, name, timeout=10):
@@ -220,8 +220,6 @@ def test_mcp_server(librepcb, helpers, tmp_path, mcp_executable):
             assert project["path"].endswith("Empty Project.lpp"), project
             status = call_ok(client, "status")
             assert status["connection"] == "connected", status
-            workspace = librepcb.workspace_path.replace("\\", "/")
-            assert status["workspace"].replace("\\", "/") == workspace, status
 
             # The client key was stored in the configuration directory.
             assert (tmp_path / "config" / "rpc-client-key").is_file()

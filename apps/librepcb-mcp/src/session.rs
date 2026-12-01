@@ -170,9 +170,9 @@ impl Session {
       self.cond.notify_all();
       return Err(ToolError(
         "The user denied the connection request in LibrePCB. A new \
-         connection request is now shown in LibrePCB (as a notification). \
-         Ask the user to click 'Accept Connection' if they want you to \
-         access LibrePCB, then retry."
+         connection request is now shown in LibrePCB (in the 'RPC Clients' \
+         popup of the status bar). Ask the user to click 'Accept' if they \
+         want you to access LibrePCB, then retry."
           .into(),
       ));
     }
@@ -203,9 +203,10 @@ impl Session {
         return Err(ToolError(match data.state {
           State::WaitingForUser => {
             "Waiting for the user to accept the connection request in \
-             LibrePCB. Ask the user to click 'Accept Connection' in the \
-             notification shown in the LibrePCB window (it appears only on \
-             the first connection), then retry. The request stays open."
+             LibrePCB. Ask the user to choose the permissions and click \
+             'Accept' in the 'RPC Clients' popup shown in the LibrePCB \
+             window (it appears only on the first connection), then retry. \
+             The request stays open."
               .into()
           }
           _ => "Timeout while connecting to LibrePCB. Is the application \
@@ -353,7 +354,8 @@ impl Session {
     let outcome = loop {
       let outcome = call.wait_timeout(Duration::from_millis(500), &mut |n| {
         verified |= get(n, "result").is_some_and(verify);
-        if verified && get(n, "message").is_some() {
+        if verified && get(n, "interactive").and_then(Mp::as_bool) == Some(true)
+        {
           // LibrePCB asks the user for confirmation.
           self.set_state(State::WaitingForUser);
         }
