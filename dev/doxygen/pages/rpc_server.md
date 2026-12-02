@@ -273,9 +273,8 @@ read-only for clients anyway); everything else needs one of these scopes:
 | Scope            | Checked for                          | Default | Description |
 |------------------|--------------------------------------|---------|-------------|
 | `project:read`   | the project directory (or `*.lppz`)  | `allow` | Open and read projects (`project:write` implies it). |
-| `project:write`  | the project directory                | `ask`   | Modify, save, undo/redo, run output jobs, close with unsaved changes. |
+| `project:write`  | the project directory                | `ask`   | Modify, save, undo/redo, run output jobs, close with unsaved changes, order PCBs. |
 | `project:create` | the new project directory            | `allow` | Create projects (anywhere, in a new or empty directory). |
-| `project:order`  | the project directory                | `allow` | Upload a project to order PCBs (needs `project:write` too). |
 | `library:write`  | the library directory                | `ask`   | Modify local libraries (only libraries in `libraries/local/` of the workspace). |
 | `library:create` | the new library directory            | `allow` | Create local libraries. |
 | `library:manage` | –                                    | `allow` | Install, update and uninstall remote libraries. |

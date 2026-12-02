@@ -929,7 +929,7 @@ confirmation. Out of scope: remote access, DoS/rate limiting, audit log.
 ### Concept
 
 - A small set of scopes (`project:read`, `project:write`,
-  `project:create`, `project:order`, `library:write`, `library:create`,
+  `project:create`, `library:write`, `library:create`,
   `library:manage`), each `allow`/`ask`/`deny`, set for paths (project or
   library directories, or parent directories) or `*` as fallback; the
   most specific path wins. Reading libraries is always allowed.
@@ -945,8 +945,9 @@ confirmation. Out of scope: remote access, DoS/rate limiting, audit log.
 - The user accepts unknown clients and chooses their permissions in the
   "RPC Clients" popup of the status bar (visible if the RPC server is
   enabled), which also allows changing the permissions of connected
-  clients, forgetting the per-path permissions and removing (and
-  disconnecting) clients. Changes are saved immediately.
+  clients and removing (and disconnecting) clients. Removing also drops
+  the per-path permissions (the client can be accepted again). Changes
+  are saved immediately.
 
 ### Enforcement
 
@@ -989,5 +990,7 @@ confirmation. Out of scope: remote access, DoS/rate limiting, audit log.
 - Projects opened from `*.lppz` are checked by their temporary directory.
 - Several MCP hosts using the same `librepcb-mcp` config share one
   identity (separate them with `LIBREPCB_MCP_CONFIG_DIR`).
+- Per-path permissions are not shown in the UI; to reset them, remove
+  the client and accept it again.
 - Not covered: per-library read restrictions (the library database is
   readable anyway), audit log.

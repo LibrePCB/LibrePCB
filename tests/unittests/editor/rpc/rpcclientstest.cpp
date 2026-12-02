@@ -53,7 +53,6 @@ TEST_F(RpcClientsTest, testDefaults) {
   EXPECT_EQ("allow", get(client, "project:read", "projects/foo"));
   EXPECT_EQ("ask", get(client, "project:write", "projects/foo"));
   EXPECT_EQ("allow", get(client, "project:create", "/tmp/foo"));
-  EXPECT_EQ("allow", get(client, "project:order", "projects/foo"));
   EXPECT_EQ("ask", get(client, "library:write", "libraries/local/a.lplib"));
   EXPECT_EQ("allow", get(client, "library:create", "libraries/local/a"));
   EXPECT_EQ("allow", get(client, "library:manage", "*"));

@@ -1867,7 +1867,7 @@ Order the PCB, like the "Order" panel of the application does: The project is sa
 | `redirect_url` | `string` | The URL where the order process is continued in the web browser (e.g. to choose the manufacturer and the options). |
 
 
-**Permission:** `write`, `project:order`
+**Permission:** `write`
 **Since:** 2.2.0
 
 ---

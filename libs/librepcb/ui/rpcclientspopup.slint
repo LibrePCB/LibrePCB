@@ -9,54 +9,91 @@ import {
     RpcPermission,
 } from "api.slint";
 
-component PermissionSelector inherits HorizontalLayout {
-    in property <string> label;
-    in-out property <RpcPermission> value;
+global RpcPermissionColors {
+    pure public function background(value: RpcPermission) -> color {
+        if value == RpcPermission.allow {
+            Data.theme.accent
+        } else if value == RpcPermission.ask {
+            Data.theme.info
+        } else {
+            Data.theme.error
+        }
+    }
+
+    pure public function text(value: RpcPermission) -> color {
+        if value == RpcPermission.allow {
+            Data.theme.accent-text
+        } else if value == RpcPermission.ask {
+            Data.theme.info-text
+        } else {
+            Data.theme.error-text
+        }
+    }
+
+    pure public function name(value: RpcPermission) -> string {
+        if value == RpcPermission.allow {
+            @tr("Allow")
+        } else if value == RpcPermission.ask {
+            @tr("Ask")
+        } else {
+            @tr("Deny")
+        }
+    }
+}
+
+// A button showing a permission by its color, clicking cycles through the
+// values (allow -> ask -> deny).
+component PermissionButton inherits Rectangle {
+    in property <string> group;
+    in property <string> text;
+    in property <RpcPermission> value;
+    in property <bool> enabled: true;
 
     callback edited(RpcPermission);
 
-    spacing: 5px;
+    min-width: txt.preferred-width + 12px;
+    height: txt.preferred-height + 6px;
+    border-radius: 3px;
+    background: RpcPermissionColors.background(value);
+    opacity: enabled ? (ta.has-hover ? 0.8 : 1) : 0.6;
 
-    Text {
-        horizontal-stretch: 1;
-        vertical-alignment: center;
-        font-size: 11px;
-        color: Data.theme.control-text;
-        text: label;
+    // Accessibility
+    accessible-role: button;
+    accessible-label: "\{group}: \{text}";
+    accessible-value: RpcPermissionColors.name(value);
+    accessible-enabled: enabled;
+    accessible-action-default => {
+        ta.clicked();
     }
 
-    for item[i] in [
-        { value: RpcPermission.allow, text: @tr("Allow") },
-        { value: RpcPermission.ask, text: @tr("Ask") },
-        { value: RpcPermission.deny, text: @tr("Deny") },
-    ]: option := Rectangle {
-        width: 45px;
-        border-radius: 3px;
-        background: (item.value == value) ? Data.theme.accent : (ta.has-hover ? Data.theme.control-hovered : Data.theme.control-checked);
+    txt := Text {
+        font-size: 11px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: RpcPermissionColors.text(value);
+        text: text;
+        accessible-role: none;
+    }
 
-        // Accessibility
-        accessible-role: button;
-        accessible-label: "\{label}: \{item.text}";
-        accessible-checked: item.value == value;
-        accessible-action-default => {
-            ta.clicked();
-        }
-
-        Text {
-            font-size: 11px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            color: (item.value == value) ? Data.theme.accent-text : Data.theme.control-text;
-            text: item.text;
-            accessible-role: none;
-        }
-
-        ta := TouchArea {
-            clicked => {
-                edited(item.value);
+    ta := TouchArea {
+        enabled: enabled;
+        clicked => {
+            if value == RpcPermission.allow {
+                edited(RpcPermission.ask);
+            } else if value == RpcPermission.ask {
+                edited(RpcPermission.deny);
+            } else {
+                edited(RpcPermission.allow);
             }
         }
     }
+}
+
+component GroupLabel inherits Text {
+    min-width: 65px;
+    vertical-alignment: center;
+    font-size: 11px;
+    color: Data.theme.control-text;
 }
 
 component RpcClientItem inherits Rectangle {
@@ -98,59 +135,84 @@ component RpcClientItem inherits Rectangle {
             accessible-role: none;
         }
 
-        PermissionSelector {
-            label: @tr("Read projects");
-            value: client.project-read;
-            edited(v) => {
-                Data.rpc-clients[index].project-read = v;
+        HorizontalLayout {
+            spacing: 5px;
+            alignment: start;
+
+            GroupLabel {
+                text: @tr("Projects:");
+            }
+
+            PermissionButton {
+                group: @tr("Projects");
+                text: @tr("Read");
+                value: client.project-read;
+                edited(v) => {
+                    Data.rpc-clients[index].project-read = v;
+                }
+            }
+
+            PermissionButton {
+                group: @tr("Projects");
+                text: @tr("Modify");
+                value: client.project-write;
+                edited(v) => {
+                    Data.rpc-clients[index].project-write = v;
+                }
+            }
+
+            PermissionButton {
+                group: @tr("Projects");
+                text: @tr("Create");
+                value: client.project-create;
+                edited(v) => {
+                    Data.rpc-clients[index].project-create = v;
+                }
             }
         }
 
-        PermissionSelector {
-            label: @tr("Modify projects");
-            value: client.project-write;
-            edited(v) => {
-                Data.rpc-clients[index].project-write = v;
-            }
-        }
+        HorizontalLayout {
+            spacing: 5px;
+            alignment: start;
 
-        PermissionSelector {
-            label: @tr("Create projects");
-            value: client.project-create;
-            edited(v) => {
-                Data.rpc-clients[index].project-create = v;
+            GroupLabel {
+                text: @tr("Libraries:");
             }
-        }
 
-        PermissionSelector {
-            label: @tr("Order PCBs");
-            value: client.project-order;
-            edited(v) => {
-                Data.rpc-clients[index].project-order = v;
+            PermissionButton {
+                group: @tr("Libraries");
+                text: @tr("Read");
+                value: client.library-read;
+                edited(v) => {
+                    Data.rpc-clients[index].library-read = v;
+                }
             }
-        }
 
-        PermissionSelector {
-            label: @tr("Modify local libraries");
-            value: client.library-write;
-            edited(v) => {
-                Data.rpc-clients[index].library-write = v;
+            PermissionButton {
+                group: @tr("Libraries");
+                text: @tr("Modify");
+                value: client.library-write;
+                edited(v) => {
+                    Data.rpc-clients[index].library-write = v;
+                }
             }
-        }
 
-        PermissionSelector {
-            label: @tr("Create local libraries");
-            value: client.library-create;
-            edited(v) => {
-                Data.rpc-clients[index].library-create = v;
+            PermissionButton {
+                group: @tr("Libraries");
+                text: @tr("Create");
+                value: client.library-create;
+                edited(v) => {
+                    Data.rpc-clients[index].library-create = v;
+                }
             }
-        }
 
-        PermissionSelector {
-            label: @tr("Install/remove libraries");
-            value: client.library-manage;
-            edited(v) => {
-                Data.rpc-clients[index].library-manage = v;
+            PermissionButton {
+                group: @tr("Libraries");
+                text: @tr("Manage");
+                value: client.library-manage;
+                edited(v) => {
+                    Data.rpc-clients[index].library-manage = v;
+                }
             }
         }
 
@@ -175,15 +237,6 @@ component RpcClientItem inherits Rectangle {
             }
 
             if !client.pending: Button {
-                text: @tr("Forget Granted Paths");
-                status-tip: @tr("Remove the permissions which were granted for specific projects or libraries");
-                enabled: client.has-paths;
-                clicked => {
-                    set-action(RpcClientAction.forget-paths);
-                }
-            }
-
-            if !client.pending: Button {
                 text: @tr("Remove");
                 status-tip: @tr("Disconnect the client and remove its permissions");
                 clicked => {
@@ -191,6 +244,27 @@ component RpcClientItem inherits Rectangle {
                 }
             }
         }
+    }
+}
+
+component LegendItem inherits HorizontalLayout {
+    in property <RpcPermission> value;
+
+    spacing: 3px;
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        border-radius: 2px;
+        background: RpcPermissionColors.background(value);
+    }
+
+    Text {
+        vertical-alignment: center;
+        font-size: 10px;
+        color: Data.theme.control-text-muted;
+        text: RpcPermissionColors.name(value);
     }
 }
 
@@ -211,6 +285,7 @@ export component RpcClientsPopup inherits Rectangle {
 
                 header-txt := Text {
                     height: self.preferred-height + 10px;
+                    horizontal-stretch: 1;
                     font-weight: 700;
                     color: Data.theme.control-text;
                     vertical-alignment: center;
@@ -240,6 +315,29 @@ export component RpcClientsPopup inherits Rectangle {
             RpcClientItem {
                 index: i;
                 client: client;
+            }
+        }
+
+        // Legend of the permission colors.
+        Rectangle {
+            background: Data.theme.control-checked;
+
+            HorizontalLayout {
+                padding: 5px;
+                spacing: 8px;
+                alignment: start;
+
+                LegendItem {
+                    value: RpcPermission.allow;
+                }
+
+                LegendItem {
+                    value: RpcPermission.ask;
+                }
+
+                LegendItem {
+                    value: RpcPermission.deny;
+                }
             }
         }
     }

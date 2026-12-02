@@ -160,7 +160,7 @@ def approve_connection(client, app, helpers):
     try:
         helpers.accept_rpc_client(
             app, "LibrePCB MCP Server",
-            allow=["Modify projects", "Modify local libraries"], timeout=30
+            allow=["Projects: Modify", "Libraries: Modify"], timeout=30
         )
     except TimeoutError as e:
         raise AssertionError(

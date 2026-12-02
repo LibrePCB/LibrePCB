@@ -62,7 +62,6 @@ static const ScopeInfo sScopes[] = {
     {"project:read", "allow", &ui::RpcClientData::project_read},
     {"project:write", "ask", &ui::RpcClientData::project_write},
     {"project:create", "allow", &ui::RpcClientData::project_create},
-    {"project:order", "allow", &ui::RpcClientData::project_order},
     {"library:write", "ask", &ui::RpcClientData::library_write},
     {"library:create", "allow", &ui::RpcClientData::library_create},
     {"library:manage", "allow", &ui::RpcClientData::library_manage},
@@ -333,8 +332,6 @@ std::optional<ui::RpcClientData> RpcClients::row_data(std::size_t i) const {
   data.name = q2s(isPending ? pending->name : (client ? client->name : ""));
   data.fingerprint = q2s(key.left(8) % "…" % key.right(8));
   data.pending = isPending;
-  data.has_paths = client &&
-      (client->permissions.count() > client->permissions.contains("*"));
   QMap<QString, QString> scopes = getDefaultScopes();
   if (isPending) {
     scopes = pending->scopes;
@@ -372,13 +369,8 @@ void RpcClients::set_row_data(std::size_t i,
       if (it.value() == key) emit closeRequested(it.key());
     }
   } else {
-    const bool forget = (data.action == ui::RpcClientAction::ForgetPaths);
     modifyClient(key, [&](QList<WorkspaceSettings::RpcClient>& clients, int i) {
-      auto& permissions = clients[i].permissions;
-      if (forget) {
-        permissions = {{"*", permissions.value("*")}};
-      }
-      permissions["*"].insert(scopes);
+      clients[i].permissions["*"].insert(scopes);
     });
   }
   // Note: Accepting or denying clients already resets the whole model.

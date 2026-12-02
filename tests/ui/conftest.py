@@ -755,16 +755,23 @@ class Helpers:
         """
         Wait for the connection request of an RPC client in the RPC clients
         popup, set the permissions with the given labels (e.g.
-        "Modify projects") to "Allow" and accept it
+        "Projects: Modify") to "Allow" and accept it
         """
         start = time.time()
         while True:
             for item in app.get("#RpcClientsPopup #RpcClientItem *"):
                 if item.label == name:
                     time.sleep(0.5)  # Wait until the popup is fully shown.
-                    for option in app.get("#RpcClientsPopup PermissionSelector::option *"):
-                        if option.label in [f"{a}: Allow" for a in allow]:
-                            option.trigger()
+                    for label in allow:
+                        for _ in range(3):  # Clicking cycles the values.
+                            button = [
+                                b
+                                for b in app.get("#RpcClientsPopup #PermissionButton *")
+                                if b.label == label
+                            ][0]
+                            if button.value == "Allow":
+                                break
+                            button.trigger()
                     item.trigger()
                     return
             if time.time() > (start + timeout):

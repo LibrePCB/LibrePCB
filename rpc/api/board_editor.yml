@@ -292,7 +292,7 @@ methods:
     result: []
 
   - name: order
-    permission: [write, "project:order"]
+    permission: write
     description: >-
       Order the PCB, like the "Order" panel of the application does: The
       project is saved (only with a stable file format), exported as a

@@ -415,7 +415,7 @@ export component StatusBar inherits Rectangle {
             // Pending connection requests are listed first, and they always
             // show the popup since the user has to decide.
             property <bool> pending: (Data.rpc-clients.length > 0) && Data.rpc-clients[0].pending;
-            property <bool> shown: (Data.rpc-clients-shown || pending) && (Data.rpc-clients.length > 0);
+            out property <bool> shown: (Data.rpc-clients-shown || pending) && (Data.rpc-clients.length > 0);
 
             visible: Data.rpc-server-enabled;
             width: self.visible ? self.preferred-width : 0;
@@ -448,6 +448,7 @@ export component StatusBar inherits Rectangle {
 
             clicked => {
                 Data.rpc-clients-shown = !Data.rpc-clients-shown;
+                Data.notifications-shown = false;
             }
         }
 
@@ -477,7 +478,8 @@ export component StatusBar inherits Rectangle {
                 x: parent.width - self.width;
                 y: -self.height;
                 width: min(max(self.preferred-width, 300px), root.width * 0.5, 700px);
-                height: Data.notifications-shown ? self.preferred-height : 0;
+                // Hidden while the RPC clients popup is shown (same place).
+                height: (Data.notifications-shown && (!rpc-clients-btn.shown)) ? self.preferred-height : 0;
                 visible: self.height > 0;
                 clip: true;
 
@@ -486,6 +488,7 @@ export component StatusBar inherits Rectangle {
 
             clicked => {
                 Data.notifications-shown = !Data.notifications-shown;
+                Data.rpc-clients-shown = false;
             }
         }
     }
