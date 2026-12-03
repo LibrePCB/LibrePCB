@@ -121,13 +121,13 @@ public:
    *
    * Typically returned paths:
    *
-   * - Windows: `C:/Users/$USER/AppData/Local/Temp/LibrePCB`
+   * - Windows: `C:/Users/$USER/AppData/Local/Temp/LibrePCB/tmp`
    * - MacOS: Random, e.g.
-   *   `/private/var/folders/g3/pffjr_y96bq06blnkf72x_hw0000gn/T/LibrePCB`
+   *   `/private/var/folders/g3/pffjr_y96bq06blnkf72x_hw0000gn/T/LibrePCB/tmp`
    * - Linux:
-   *   - `$XDG_RUNTIME_DIR/LibrePCB` -> `/run/user/$USER/LibrePCB`
-   *   - `$TMPDIR/runtime-$USER/LibrePCB` -> `/tmp/runtime-$USER/LibrePCB`
-   *   - `/tmp/runtime-$USER/LibrePCB`
+   *   - `$XDG_RUNTIME_DIR/LibrePCB/tmp`: `/run/user/$USER/LibrePCB/tmp`
+   *   - `$TMPDIR/runtime-$USER/LibrePCB/tmp`: `/tmp/runtime-$USER/LibrePCB/tmp`
+   *   - `/tmp/runtime-$USER/LibrePCB/tmp`
    *
    * @note This function is thread-safe.
    *
