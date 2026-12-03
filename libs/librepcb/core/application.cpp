@@ -143,7 +143,7 @@ FilePath Application::getTempDir() noexcept {
     if (!fp.isValid()) {
       qCritical() << "Could not determine the system's temporary directory!";
     }
-    return fp.getPathTo("LibrePCB");
+    return fp.getPathTo("LibrePCB/tmp");
   }();
   return sValue;
 }
