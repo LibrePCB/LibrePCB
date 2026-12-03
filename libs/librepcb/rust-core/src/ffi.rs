@@ -3,6 +3,7 @@
 mod angle_ffi;
 mod cpp_ffi;
 mod ibom_ffi;
+mod instance_file_ffi;
 mod length_ffi;
 mod math_ffi;
 mod renumber_components_ffi;

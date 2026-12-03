@@ -174,6 +174,52 @@ FilePath Application::getCacheDir() noexcept {
   return sValue;
 }
 
+FilePath Application::getInstancesDir() noexcept {
+  // Thread-safe static initialization.
+  static const FilePath sValue = []() {
+    // Use different instances directory if supplied by environment variable
+    // "LIBREPCB_INSTANCES_DIR" (e.g. for deployment). However, this is just a
+    // safety fallback which is not communicated publicly. If no problems occur
+    // with the default temp path, we should remove this fallback some day.
+    // IMPORTANT: This must point to a per-user directory!
+    FilePath fp(qEnvironmentVariable("LIBREPCB_INSTANCES_DIR"));
+    if (fp.isValid()) {
+      return fp;
+    }
+    // By default, put instances into $XDG_RUNTIME_DIR/LibrePCB/instances
+    // ($XDG_RUNTIME_DIR is always user-specific). Within a Flatpak sandbox,
+    // the runtime directory is private, except the app-specific subdirectory
+    // "app/$FLATPAK_ID" which is shared with the host (at the same path), so
+    // instance files must be stored there to be discoverable from outside the
+    // sandbox.
+    fp.setPath(qEnvironmentVariable("XDG_RUNTIME_DIR"));
+    if (fp.isValid()) {
+      const QString flatpakId = qEnvironmentVariable("FLATPAK_ID");
+      if (!flatpakId.isEmpty()) {
+        return fp.getPathTo("app/" % flatpakId % "/instances");
+      } else {
+        return fp.getPathTo("LibrePCB/instances");
+      }
+    }
+#if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)  // UNIX/Linux
+    // QStandardPaths::RuntimeLocation is a per-user directory on UNIX systems.
+    fp.setPath(
+        QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation));
+#else
+    // QStandardPaths::RuntimeLocation cannot be used on macOS/Windows since
+    // it would return a really strange/wrong directory. However,
+    // QStandardPaths::TempLocation is a per-user directory on those systems,
+    // so we can use it instead.
+    fp.setPath(QStandardPaths::writableLocation(QStandardPaths::TempLocation));
+#endif
+    if (!fp.isValid()) {
+      qCritical() << "Could not determine the system's runtime directory!";
+    }
+    return fp.getPathTo("LibrePCB/instances");
+  }();
+  return sValue;
+}
+
 const FilePath& Application::getResourcesDir(bool* valid) noexcept {
   // Thread-safe static initialization.
   static const auto sValue = []() {

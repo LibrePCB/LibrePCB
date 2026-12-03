@@ -128,6 +128,36 @@ enum class InteractiveHtmlBomViewMode {
 };
 
 /**
+ * A file announcing a running process.
+ *
+ * An instance file announces a running process to other processes of the
+ * same user (e.g. RPC clients), see the RPC server documentation for
+ * details. This module only implements the file mechanics, it does not
+ * care about the file content (which is provided by the caller):
+ *
+ * * Every instance is represented by two files in a common directory:
+ *   `<name>.json` (the content) and `<name>.lock` (an empty lock file).
+ * * The lock file is created and locked first, and it stays locked for
+ *   the whole lifetime of the [InstanceFile] object. The operating system
+ *   releases the lock when the process terminates (even if it crashed),
+ *   so other processes can detect stale instance files by trying to lock
+ *   the lock file: If that succeeds, the instance is no longer alive.
+ * * The content file is written atomically (temporary file + rename), so
+ *   readers never see partially written content. It can be updated at any
+ *   time (see [InstanceFile::update]). The content file itself is never
+ *   locked since it is replaced on every update, and since locks are
+ *   mandatory on Windows (i.e. readers could not read it).
+ * * The directory is created with permissions 0700 and the files with
+ *   permissions 0600 (on Unix), as the content may contain secrets.
+ * * When the [InstanceFile] object is dropped, both files are removed
+ *   (the content file first, so readers never see a content file without
+ *   an alive lock).
+ * * When creating a new instance file, stale instance files of other
+ *   (crashed) processes in the same directory are removed.
+ */
+struct InstanceFile;
+
+/**
  * Interactive HTML BOM structure
  *
  * The top-level structure to build & generate a HTML BOM.
@@ -501,6 +531,28 @@ void ffi_ibom_add_zone(InteractiveHtmlBom * NONNULL obj,
 bool ffi_ibom_generate_html(const InteractiveHtmlBom * NONNULL obj,
                             QString * NONNULL out,
                             QString * NONNULL err);
+
+/**
+ * Create a new [InstanceFile] object (see [InstanceFile::new])
+ *
+ * Returns `nullptr` on error, with the error message written to `err`.
+ */
+InstanceFile *ffi_instance_file_new(const QString * NONNULL dir,
+                                    const QString * NONNULL name,
+                                    const QByteArray * NONNULL content,
+                                    QString * NONNULL err);
+
+/**
+ * Delete [InstanceFile] object (removes the files)
+ */
+void ffi_instance_file_delete(InstanceFile *obj);
+
+/**
+ * Replace the content of an [InstanceFile] (see [InstanceFile::update])
+ */
+bool ffi_instance_file_update(const InstanceFile * NONNULL obj,
+                              const QByteArray * NONNULL content,
+                              QString * NONNULL err);
 
 /**
  * Wrapper for [Length::from_nm_f]
