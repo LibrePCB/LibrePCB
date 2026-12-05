@@ -745,6 +745,9 @@ void WorkspaceSettingsDialog::loadSettings() noexcept {
   // User Name
   mUi->edtUserName->setText(mSettings.userName.get());
 
+  // Enable RPC Server
+  mUi->cbxEnableRpcServer->setChecked(mSettings.enableRpcServer.get());
+
   // Library Locale Order
   mLibLocaleOrderModel->setValues(mSettings.libraryLocaleOrder.get());
 
@@ -808,6 +811,9 @@ void WorkspaceSettingsDialog::saveSettings() noexcept {
 
     // User Name
     mSettings.userName.set(mUi->edtUserName->text().trimmed());
+
+    // Enable RPC Server
+    mSettings.enableRpcServer.set(mUi->cbxEnableRpcServer->isChecked());
 
     // Library Locale Order
     mSettings.libraryLocaleOrder.set(mLibLocaleOrderModel->getValues());
