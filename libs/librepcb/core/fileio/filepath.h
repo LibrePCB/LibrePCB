@@ -246,9 +246,12 @@ public:  // Methods
    * all point to the same file/directory. But sometimes you want to determine
    * whether two paths point to the same file/directory ("equal paths") or not
    * ("different paths"). For this purpose you can use #toUnique(). This method
-   * will resolve symbolic links if possible (this is only possible if the
-   * filepath exists!). If the filepath does not exist, this method will return
-   * the same as #toStr().
+   * will resolve symbolic links if possible (this is only possible for
+   * existing paths!). If the filepath does not exist (yet), symbolic links are
+   * resolved in its longest existing parent directory and the non-existing
+   * rest of the path is appended unchanged. This way, also paths of files to
+   * be created can be compared reliably, e.g. to check whether they are
+   * located within a particular directory.
    *
    * @return  The filepath with resolved symbolic links (if possible, otherwise
    * the unchanged filepath)

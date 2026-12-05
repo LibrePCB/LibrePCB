@@ -106,6 +106,34 @@ TEST_P(FilePathTest, testToNative) {
 #endif
 }
 
+TEST(FilePathTest, testToUnique) {
+  QTemporaryDir tmpDir;
+  ASSERT_TRUE(tmpDir.isValid());
+  const QString root = QFileInfo(tmpDir.path()).canonicalFilePath();
+  ASSERT_TRUE(QDir(root).mkpath("dir/sub"));
+  // Note: On Windows, this creates a shortcut which requires the *.lnk suffix.
+  ASSERT_TRUE(QFile::link(root % "/dir", root % "/dir.lnk"));
+
+  // Invalid path.
+  EXPECT_FALSE(FilePath().toUnique().isValid());
+
+  // Existing paths without and with symbolic links.
+  EXPECT_EQ(root % "/dir/sub", FilePath(root % "/dir/sub").toUnique().toStr());
+  EXPECT_EQ(root % "/dir", FilePath(root % "/dir.lnk").toUnique().toStr());
+  EXPECT_EQ(root % "/dir/sub",
+            FilePath(root % "/dir.lnk/sub").toUnique().toStr());
+
+  // Non-existing paths without and with symbolic links.
+  EXPECT_EQ(root % "/dir/foo/bar",
+            FilePath(root % "/dir/foo/bar").toUnique().toStr());
+  EXPECT_EQ(root % "/dir/foo/bar",
+            FilePath(root % "/dir.lnk/foo/bar").toUnique().toStr());
+  EXPECT_EQ(root % "/dir/sub/foo",
+            FilePath(root % "/dir.lnk/sub/foo").toUnique().toStr());
+  EXPECT_EQ(root % "/foo/dir.lnk",
+            FilePath(root % "/foo/dir.lnk").toUnique().toStr());
+}
+
 TEST_P(FilePathTest, testToRelative) {
   const FilePathTestData& data = GetParam();
 
