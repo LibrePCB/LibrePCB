@@ -1,0 +1,21 @@
+[project]
+name = "librepcb-rpc"
+version = "0.1.0"
+description = "Client library for the LibrePCB RPC server"
+requires-python = ">=3.10"
+dependencies = [
+    "u-msgpack-python>=2.8",
+    "pynacl>=1.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/librepcb_rpc"]

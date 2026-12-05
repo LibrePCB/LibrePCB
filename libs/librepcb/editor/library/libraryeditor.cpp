@@ -187,6 +187,14 @@ bool LibraryEditor::save() noexcept {
   }
 }
 
+QVector<LibraryEditorTab*> LibraryEditor::getTabs() const noexcept {
+  QVector<LibraryEditorTab*> tabs;
+  for (const auto& tab : mRegisteredTabs) {
+    if (tab) tabs.append(tab.data());
+  }
+  return tabs;
+}
+
 void LibraryEditor::registerTab(LibraryEditorTab& tab) noexcept {
   Q_ASSERT(!mRegisteredTabs.contains(&tab));
   mRegisteredTabs.append(&tab);

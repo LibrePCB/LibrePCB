@@ -1,0 +1,91 @@
+name: RemoteLibrary
+description: >-
+  Allows to list, install, update and uninstall remote libraries (i.e. the
+  libraries provided by the configured API servers). Remote libraries are
+  identified by their UUID, no object handles are involved.
+since: "2.2.0"
+
+structs:
+  - name: RemoteLibrarySummary
+    description: A summary of a remote library.
+    fields:
+      - name: uuid
+        type: uuid
+        description: The remote library UUID.
+      - name: name
+        type: string
+        description: The remote library name.
+      - name: description
+        type: string
+        description: The remote library description.
+      - name: path
+        type: string
+        description: >-
+          The file path of the library directory, relative to the
+          workspace libraries root folder (or absolute if it is located
+          outside of it). Only meaningful if the library is installed.
+      - name: installed_version
+        type: string?
+        description: The installed version, or nil if not installed.
+      - name: online_version
+        type: string?
+        description: The latest available version, or nil if unknown.
+
+methods:
+  - name: list
+    permission: remote_library:read
+    description: >-
+      Fetch all remote libraries. If the application already has the list
+      ready, this method immediately returns all of them. If the list
+      needs to be fetched from the configured servers first, an
+      (empty) notification is sent immediately and the response follows
+      once all libraries are fetched.
+    params: []
+    result:
+      - name: libraries
+        type: array
+        items: RemoteLibrarySummary
+        description: >-
+          All remote libraries, in an unspecified (but stable) order.
+
+  - name: apply
+    permission: remote_library:read
+    description: >-
+      Install/update or uninstall remote libraries in one batch. Note that
+      dependent libraries will automatically be installed/updated or
+      uninstalled too. This behavior may change in future releases. Any
+      pending selection made by the user in the application's library
+      manager is discarded. If the operation takes some time, an (empty)
+      notification is sent immediately and the response follows once the
+      operation is finished.
+      Permissions: `remote_library:write`, or `remote_library:admin` if any
+      library to be uninstalled (including dependent libraries) is not
+      available online (or the online libraries are not fetched yet).
+
+      IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to
+      wait for the library changes to appear in the database!
+    params:
+      - name: install
+        type: array
+        items: uuid
+        description: >-
+          UUIDs of libraries to install or update (may be empty). Unknown
+          UUIDs are rejected.
+      - name: uninstall
+        type: array
+        items: uuid
+        description: >-
+          UUIDs of libraries to uninstall (may be empty). A UUID must not
+          be contained in both `install` and `uninstall`.
+    result: []
+
+  - name: get
+    permission: remote_library:read
+    description: Get information about a remote library.
+    params:
+      - name: obj
+        type: uuid
+        description: >-
+          The UUID of the remote library (not an object handle). Unknown
+          UUIDs result in error 41 (invalid handle).
+    result: RemoteLibrarySummary

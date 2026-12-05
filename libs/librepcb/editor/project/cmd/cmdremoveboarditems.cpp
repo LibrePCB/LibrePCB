@@ -106,6 +106,13 @@ bool CmdRemoveBoardItems::performExecute() {
     netSegmentItemsToRemove[&netline->getNetSegment()].netlines.insert(netline);
   }
 
+  // remove whole netsegments
+  foreach (BI_NetSegment* netsegment, mNetSegments) {
+    Q_ASSERT(netsegment->isAddedToBoard());
+    netSegmentItemsToRemove.remove(netsegment);
+    execNewChildCmd(new CmdBoardNetSegmentRemove(*netsegment));  // can throw
+  }
+
   // remove vias/netlines/netpoints/netsegments
   for (auto it = netSegmentItemsToRemove.begin();
        it != netSegmentItemsToRemove.end(); ++it) {

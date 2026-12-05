@@ -476,6 +476,14 @@ void MainWindow::addTab(std::shared_ptr<WindowTab> tab, int section, int index,
   }
 }
 
+std::shared_ptr<WindowTab> MainWindow::getCurrentTab() noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  if (auto s = mSections->value(d.get_current_section_index())) {
+    return s->getCurrentTab();
+  }
+  return nullptr;
+}
+
 std::shared_ptr<WindowTab> MainWindow::removeTab(
     int section, int tab, bool* wasCurrentTab,
     bool* wasCurrentSection) noexcept {
@@ -546,6 +554,23 @@ void MainWindow::setCurrentLibrary(int index) noexcept {
 void MainWindow::setCurrentProject(int index) noexcept {
   const ui::Data& d = mWindow->global<ui::Data>();
   d.invoke_set_current_project(index);
+}
+
+void MainWindow::setRpcServerEnabled(bool enabled) noexcept {
+  mWindow->global<ui::Data>().set_rpc_server_enabled(enabled);
+}
+
+void MainWindow::updateRpcClientsIndex(const QStringList& oldKeys,
+                                       const QStringList& newKeys) noexcept {
+  // Keep showing the same client in the RPC clients popup.
+  const ui::Data& d = mWindow->global<ui::Data>();
+  const int index = newKeys.indexOf(oldKeys.value(d.get_rpc_clients_index()));
+  d.set_rpc_clients_index(std::max(index, 0));
+}
+
+int MainWindow::getCurrentProjectIndex() const noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  return d.get_current_project_index();
 }
 
 void MainWindow::openLibraryTab(const FilePath& fp, bool wizardMode) noexcept {

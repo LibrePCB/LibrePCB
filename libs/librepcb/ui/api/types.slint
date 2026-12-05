@@ -259,6 +259,43 @@ export struct NotificationData {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// RPC clients
+////////////////////////////////////////////////////////////////////////////////
+
+export enum RpcClientStatus {
+    new,  // Waiting for the user to accept the connection
+    connected,
+    disconnected,
+}
+
+export enum RpcPermissionLevel {
+    none,
+    read,
+    write,
+    admin,
+}
+
+export enum RpcClientAction {
+    none,
+    accept,  // Accept the oldest (connection or permission) request
+    deny,  // Deny the oldest (connection or permission) request
+    reset-directories,  // Remove the permissions granted for directories
+    remove,  // Remove (and disconnect) the client
+}
+
+export struct RpcClientData {
+    name: string,
+    status: RpcClientStatus,
+    project: RpcPermissionLevel,  // Permission level for projects
+    library: RpcPermissionLevel,  // Permission level for libraries
+    remote-library: RpcPermissionLevel,  // Permission level for remote libraries
+    permissions-on-demand: bool,  // Whether more permissions may be requested
+    request: string,  // The oldest request waiting for the user, or empty
+    directory-permissions: int,  // Number of permissions for directories
+    action: RpcClientAction,  // Set by UI, handled in backend
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // Dismissable messages
 ////////////////////////////////////////////////////////////////////////////////
 

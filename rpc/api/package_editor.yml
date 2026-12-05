@@ -1,0 +1,122 @@
+name: PackageEditor
+description: >-
+  Create and modify packages (with their footprints). The handle is a
+  `LibraryElementEditor` handle of a package editor. Use
+  `LibraryElementEditor` for opening, reading, saving and closing.
+since: "2.2.0"
+
+enums:
+  - name: PackageAssemblyType
+    description: The assembly type of a package.
+    values:
+      - name: none
+        description: Nothing to mount (i.e. not a package, just a footprint).
+      - name: tht
+        description: Pure THT package.
+      - name: smt
+        description: Pure SMT package.
+      - name: mixed
+        description: Mixed THT/SMT package.
+      - name: other
+        description: Anything special, e.g. mechanical parts.
+
+methods:
+  - name: create
+    permission: library:write
+    description: >-
+      Create a new package and open it in an editor tab. The package is empty
+      and not saved yet (it will be saved to the given library by
+      `LibraryElementEditor.save`).
+      Permissions: `library:write` for the target library.
+    params:
+      - name: library
+        type: string
+        description: >-
+          File path to the local library directory, relative to the
+          workspace libraries root folder (it must be located within).
+      - name: name
+        type: string
+        description: Package name.
+    result: LibraryElementEditorSummary
+  - name: set
+    permission: library:write
+    description: >-
+      Set the metadata and properties of the package. Only the passed
+      properties are modified.
+    params:
+      - name: obj
+      - name: name
+        type: string
+        description: Name (default locale).
+      - name: description
+        type: string
+        description: Description (default locale).
+      - name: keywords
+        type: string
+        description: Comma-separated keywords (default locale).
+      - name: author
+        type: string
+        description: Author.
+      - name: version
+        type: string
+        description: Version, e.g. "0.1".
+      - name: deprecated
+        type: bool
+        description: Whether the element is deprecated.
+      - name: categories
+        type: array
+        items: uuid
+        description: UUIDs of the package categories.
+      - name: assembly_type
+        type: PackageAssemblyType
+        description: Assembly type.
+      - name: min_copper_clearance
+        type: Length
+        description: >-
+          Minimum copper clearance of the package pads (0 = none, only the
+          board's design rules apply).
+    result: LibraryElementEditorSummary
+
+  - name: edit
+    permission: library:write
+    description: >-
+      Add, update and remove items of the package, as one undo command (see
+      "Item editing" in the API conventions). The items are exactly as
+      within the `package.lp` file (see `LibraryElementEditor.get`).
+
+      Without `footprint`, the items are package-level items: `pad`
+      (package pads, i.e. the logical pads with their names) and
+      `footprint` (whole footprints including their children; updating a
+      footprint replaces all its children, so prefer footprint-level
+      edits instead).
+
+      With `footprint`, the items are children of that footprint: `pad`
+      (footprint pads, i.e. the copper of a package pad), `polygon`,
+      `circle`, `stroke_text`, `zone` (keep-out zones) and `hole`
+      (non-plated holes).
+
+      Note that updating an item keeps its UUID; package pad UUIDs are
+      referenced by devices, so prefer updating pads over replacing them.
+    params:
+      - name: obj
+      - name: footprint
+        type: uuid?
+        description: >-
+          UUID of the footprint whose children are modified. If omitted (or
+          nil), package-level items are modified.
+      - name: add
+        type: array
+        items: SExpr
+        default: "[]"
+        description: Items to add.
+      - name: update
+        type: array
+        items: SExpr
+        default: "[]"
+        description: Items to replace in place, identified by their UUID.
+      - name: remove
+        type: array
+        items: uuid
+        default: "[]"
+        description: UUIDs of items to remove.
+    result: []

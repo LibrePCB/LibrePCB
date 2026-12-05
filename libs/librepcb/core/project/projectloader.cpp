@@ -706,6 +706,11 @@ void ProjectLoader::loadSchematicBusSegment(Schematic& s,
 
 void ProjectLoader::loadSchematicNetSegment(Schematic& s,
                                             const SExpression& node) {
+  s.addNetSegment(*createSchematicNetSegment(s, node));  // can throw
+}
+
+SI_NetSegment* ProjectLoader::createSchematicNetSegment(
+    Schematic& s, const SExpression& node) {
   const Uuid netSignalUuid = deserialize<Uuid>(node.getChild("net/@0"));
   NetSignal* netSignal =
       s.getProject().getCircuit().getNetSignals().value(netSignalUuid);
@@ -716,7 +721,6 @@ void ProjectLoader::loadSchematicNetSegment(Schematic& s,
   }
   SI_NetSegment* netSegment =
       new SI_NetSegment(s, deserialize<Uuid>(node.getChild("@0")), *netSignal);
-  s.addNetSegment(*netSegment);
 
   // Load net points.
   QList<SI_NetPoint*> netPoints;
@@ -798,6 +802,7 @@ void ProjectLoader::loadSchematicNetSegment(Schematic& s,
     SI_NetLabel* netLabel = new SI_NetLabel(*netSegment, NetLabel(*child));
     netSegment->addNetLabel(*netLabel);
   }
+  return netSegment;
 }
 
 void ProjectLoader::loadSchematicUserSettings(Schematic& s) {
@@ -952,6 +957,11 @@ void ProjectLoader::loadBoardDeviceInstance(Board& b, const SExpression& node) {
 }
 
 void ProjectLoader::loadBoardNetSegment(Board& b, const SExpression& node) {
+  b.addNetSegment(*createBoardNetSegment(b, node));  // can throw
+}
+
+BI_NetSegment* ProjectLoader::createBoardNetSegment(Board& b,
+                                                    const SExpression& node) {
   const std::optional<Uuid> netSignalUuid =
       deserialize<std::optional<Uuid>>(node.getChild("net/@0"));
   NetSignal* netSignal = netSignalUuid
@@ -964,7 +974,6 @@ void ProjectLoader::loadBoardNetSegment(Board& b, const SExpression& node) {
   }
   BI_NetSegment* netSegment =
       new BI_NetSegment(b, deserialize<Uuid>(node.getChild("@0")), netSignal);
-  b.addNetSegment(*netSegment);
 
   // Load pads.
   QList<BI_Pad*> pads;
@@ -1057,9 +1066,14 @@ void ProjectLoader::loadBoardNetSegment(Board& b, const SExpression& node) {
 
   // Add vias, net points & net lines.
   netSegment->addElements(pads, vias, netPoints, netLines);
+  return netSegment;
 }
 
 void ProjectLoader::loadBoardPlane(Board& b, const SExpression& node) {
+  b.addPlane(*createBoardPlane(b, node));  // can throw
+}
+
+BI_Plane* ProjectLoader::createBoardPlane(Board& b, const SExpression& node) {
   const std::optional<Uuid> netSignalUuid =
       deserialize<std::optional<Uuid>>(node.getChild("net/@0"));
   NetSignal* netSignal = netSignalUuid
@@ -1090,7 +1104,7 @@ void ProjectLoader::loadBoardPlane(Board& b, const SExpression& node) {
       deserialize<PositiveLength>(node.getChild("thermal_gap/@0")));
   plane->setThermalSpokeWidth(
       deserialize<PositiveLength>(node.getChild("thermal_spoke/@0")));
-  b.addPlane(*plane);
+  return plane;
 }
 
 void ProjectLoader::loadBoardUserSettings(Board& b) {

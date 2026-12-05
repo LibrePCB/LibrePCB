@@ -5,6 +5,7 @@ import {
     ToolTip,
 } from "widgets.slint";
 import { NotificationsPopup } from "notificationspopup.slint";
+import { RpcClientsPopup } from "rpcclientspopup.slint";
 import {
     Backend,
     Data,
@@ -410,6 +411,54 @@ export component StatusBar inherits Rectangle {
             width: 10px;
         }
 
+        rpc-clients-btn := IconButton {
+            // Clients waiting for the user's decision are listed first, and
+            // they show the popup (once) since the user has to decide.
+            property <bool> pending: (Data.rpc-clients.length > 0) && (!Data.rpc-clients[0].request.is-empty);
+            out property <bool> shown: Data.rpc-clients-shown && (Data.rpc-clients.length > 0);
+            changed pending => {
+                if pending {
+                    Data.rpc-clients-index = 0;
+                    Data.rpc-clients-shown = true;
+                    Data.notifications-shown = false;
+                }
+            }
+
+            visible: Data.rpc-server-enabled;
+            width: self.visible ? self.preferred-width : 0;
+            icon: @image-url("../../font-awesome/svgs/solid/plug.svg");
+            icon-scale: 0.7;
+            tooltip: @tr("RPC Clients");
+            tooltip-position: top;
+            background: pending ? Data.theme.accent : transparent;
+            color-enabled: pending ? Data.theme.accent-text : Data.theme.base-text;
+            enabled: Data.rpc-clients.length > 0;
+
+            // Accessibility
+            accessible-expandable: true;
+            accessible-expanded: shown;
+            accessible-label: "RPC Clients";
+            accessible-action-expand => {
+                self.clicked();
+            }
+
+            rpc-clients-popup := RpcClientsPopup {
+                x: parent.width - self.width;
+                y: -self.height;
+                width: min(max(self.preferred-width, 300px), root.width * 0.5, 500px);
+                height: shown ? self.preferred-height : 0;
+                visible: self.height > 0;
+                clip: true;
+
+                animate height { duration: 100ms; }
+            }
+
+            clicked => {
+                Data.rpc-clients-shown = !Data.rpc-clients-shown;
+                Data.notifications-shown = false;
+            }
+        }
+
         notifications-btn := IconButton {
             property <int> item-count: Data.notifications.length;
 
@@ -436,7 +485,8 @@ export component StatusBar inherits Rectangle {
                 x: parent.width - self.width;
                 y: -self.height;
                 width: min(max(self.preferred-width, 300px), root.width * 0.5, 700px);
-                height: Data.notifications-shown ? self.preferred-height : 0;
+                // Hidden while the RPC clients popup is shown (same place).
+                height: (Data.notifications-shown && (!rpc-clients-btn.shown)) ? self.preferred-height : 0;
                 visible: self.height > 0;
                 clip: true;
 
@@ -445,6 +495,7 @@ export component StatusBar inherits Rectangle {
 
             clicked => {
                 Data.notifications-shown = !Data.notifications-shown;
+                Data.rpc-clients-shown = false;
             }
         }
     }

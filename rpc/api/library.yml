@@ -1,0 +1,53 @@
+name: Library
+description: >-
+  Create local libraries. Existing libraries are listed by
+  `WorkspaceDb.query_sql`, library elements are created and modified with
+  the library element editors (e.g. `SymbolEditor`).
+since: "2.2.0"
+
+methods:
+  - name: create
+    permission: library:write
+    description: >-
+      Create a new, empty local library in the workspace (the same way as
+      the "Create Library" tab of the application does). Call
+      `WorkspaceDb.wait()` afterwards before querying the database.
+      Permissions: `library:write` for the new library directory, or
+      `library:admin` (requested from the user) if the client has only
+      `library:read`. Afterwards, the client has `library:admin` permission
+      for the created library.
+    params:
+      - name: name
+        type: string
+        description: Library name, e.g. "My Parts".
+      - name: description
+        type: string
+        default: '""'
+        description: Library description.
+      - name: author
+        type: string?
+        description: Author, defaults to the user name of the workspace.
+      - name: version
+        type: string
+        default: '"0.1"'
+        description: Library version.
+      - name: dependencies
+        type: array
+        items: uuid
+        default: "[]"
+        description: >-
+          UUIDs of libraries whose elements are used by this library (e.g.
+          the "LibrePCB Base" library).
+      - name: directory
+        type: string?
+        description: >-
+          Directory name of the new library within `local/` of the
+          workspace libraries directory, must not exist yet. If omitted,
+          it is derived from the name.
+    result:
+      - name: path
+        type: string
+        description: >-
+          File path to the created library directory, relative to the
+          workspace libraries root folder (to be passed to e.g.
+          `SymbolEditor.create`).

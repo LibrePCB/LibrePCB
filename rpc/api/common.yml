@@ -1,0 +1,61 @@
+# Data types which are shared by multiple classes. Types which are used
+# by only one class are specified in the file of that class instead.
+#
+# Note: The `SExpr` and `uuid` types are not declared here since they are
+# no structs, see the schema notes in api.yml.
+
+enums:
+  - name: AttributeType
+    values:
+      - name: string
+      - name: resistance
+      - name: capacitance
+      - name: inductance
+      - name: voltage
+      - name: current
+      - name: power
+      - name: frequency
+
+  - name: LibraryElementType
+    description: The type of a library element.
+    values:
+      - name: library
+      - name: component_category
+      - name: package_category
+      - name: symbol
+      - name: package
+      - name: component
+      - name: device
+      - name: organization
+
+structs:
+  - name: Attribute
+    description: An attribute.
+    fields:
+      - name: name
+        type: string
+        description: Attribute name (key).
+      - name: type
+        type: AttributeType
+        description: Type of the attribute.
+      - name: value
+        type: string
+        description: >-
+          Value of the attribute. If type is not string, the value has to be
+          a valid number, otherwise it will be rejected.
+      - name: unit
+        type: string?
+        description: >-
+          Unit of the attribute (e.g. "kiloohm"), must be a valid unit of
+          the attribute type. Nil for attributes without unit (e.g. of
+          type string).
+
+  - name: Part
+    description: A manufacturer part (MPN).
+    fields:
+      - name: mpn
+        type: string
+        description: Manufacturer part number.
+      - name: manufacturer
+        type: string
+        description: Manufacturer name.

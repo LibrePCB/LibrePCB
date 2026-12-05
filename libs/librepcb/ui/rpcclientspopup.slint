@@ -1,0 +1,432 @@
+import {
+    Button,
+    CheckBox,
+    ControlIconButton,
+    LinkText,
+    ToolBarSelectorButton,
+    ToolBarWidget,
+} from "widgets.slint";
+import {
+    Data,
+    RpcClientAction,
+    RpcClientData,
+    RpcClientStatus,
+    RpcPermissionLevel,
+} from "api.slint";
+
+component LevelLabel inherits Text {
+    vertical-alignment: center;
+    color: Data.theme.control-text;
+}
+
+// Toggle buttons to choose the permission level of a scope. All buttons up
+// to the current level are checked (higher levels imply the lower ones).
+// Clicking a button sets its level, clicking the highest checked button
+// lowers the level by one.
+component LevelSelector inherits ToolBarWidget {
+    in property <string> scope;
+    in property <RpcPermissionLevel> level;
+    property <int> rank: rank-of(level);
+
+    callback edited(RpcPermissionLevel);
+
+    height: self.preferred-height;
+    focus-on-click: false;
+
+    pure function rank-of(level: RpcPermissionLevel) -> int {
+        if level == RpcPermissionLevel.read {
+            1
+        } else if level == RpcPermissionLevel.write {
+            2
+        } else if level == RpcPermissionLevel.admin {
+            3
+        } else {
+            0
+        }
+    }
+
+    function set-rank(rank: int) {
+        if rank <= 0 {
+            edited(RpcPermissionLevel.none);
+        } else if rank == 1 {
+            edited(RpcPermissionLevel.read);
+        } else if rank == 2 {
+            edited(RpcPermissionLevel.write);
+        } else {
+            edited(RpcPermissionLevel.admin);
+        }
+    }
+
+    function toggle(rank: int) {
+        set-rank((root.rank == rank) ? (rank - 1) : rank);
+    }
+
+    accessible-role: none;
+
+    read-btn := ToolBarSelectorButton {
+        icon: @image-url("../../font-awesome/svgs/solid/eye.svg");
+        checked: rank >= 1;
+        tooltip: @tr("Read");
+        accessible-label: scope + ": " + self.tooltip;
+
+        clicked => {
+            toggle(1);
+        }
+    }
+
+    write-btn := ToolBarSelectorButton {
+        icon: @image-url("../../font-awesome/svgs/solid/pen.svg");
+        checked: rank >= 2;
+        tooltip: @tr("Write");
+        accessible-label: scope + ": " + self.tooltip;
+
+        clicked => {
+            toggle(2);
+        }
+    }
+
+    admin-btn := ToolBarSelectorButton {
+        icon: @image-url("../../font-awesome/svgs/solid/shield-halved.svg");
+        checked: rank >= 3;
+        tooltip: @tr("Admin");
+        accessible-label: scope + ": " + self.tooltip;
+
+        clicked => {
+            toggle(3);
+        }
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.LeftArrow {
+            set-rank(rank - 1);
+            return accept;
+        } else if event.text == Key.RightArrow {
+            set-rank(min(rank + 1, 3));
+            return accept;
+        }
+        reject
+    }
+}
+
+// The request of a client waiting for the user's decision.
+component RequestPanel inherits Rectangle {
+    in property <string> text;
+
+    callback accept();
+    callback deny();
+
+    // Avoid accepting a request by accident (e.g. if it pops up while
+    // the user is clicking somewhere else) by delaying the button.
+    property <bool> accept-enabled: false;
+    init => {
+        accept-timer.running = true;
+    }
+    changed text => {
+        accept-enabled = false;
+        accept-timer.running = true;
+    }
+
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Data.theme.base-text-info;
+    background: Data.theme.control-checked;
+
+    accept-timer := Timer {
+        interval: 500ms;
+        running: false;
+
+        triggered => {
+            accept-enabled = true;
+            self.running = false;
+        }
+    }
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 8px;
+
+        Text {
+            color: Data.theme.control-text;
+            text: text;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 5px;
+            alignment: end;
+
+            Button {
+                text: @tr("Deny");
+
+                clicked => {
+                    deny();
+                }
+            }
+
+            Button {
+                primary: true;
+                enabled: accept-enabled;
+                text: @tr("Accept");
+
+                clicked => {
+                    accept();
+                }
+            }
+        }
+    }
+}
+
+component RpcClientItem inherits VerticalLayout {
+    in property <int> index;
+    in property <RpcClientData> client;
+
+    function set-action(action: RpcClientAction) {
+        Data.rpc-clients[index].action = action;
+    }
+
+    padding: 10px;
+    spacing: 8px;
+
+    // Accessibility
+    accessible-role: list-item;
+    accessible-label: client.name;
+    accessible-description: client.request;
+    accessible-item-index: index;
+
+    HorizontalLayout {
+        spacing: 6px;
+
+        Image {
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: self.width;
+            source: {
+                if client.status == RpcClientStatus.new {
+                    @image-url("../../font-awesome/svgs/solid/plug-circle-plus.svg")
+                } else if client.status == RpcClientStatus.connected {
+                    @image-url("../../font-awesome/svgs/solid/plug-circle-check.svg")
+                } else {
+                    @image-url("../../font-awesome/svgs/solid/plug-circle-xmark.svg")
+                }
+            };
+            colorize: {
+                if client.status == RpcClientStatus.new {
+                    Data.theme.base-text-info
+                } else if client.status == RpcClientStatus.connected {
+                    Data.theme.base-text-success
+                } else {
+                    Data.theme.base-text-error
+                }
+            };
+            accessible-role: image;
+            accessible-label: {
+                if client.status == RpcClientStatus.new {
+                    @tr("Requests to connect")
+                } else if client.status == RpcClientStatus.connected {
+                    @tr("Connected")
+                } else {
+                    @tr("Disconnected")
+                }
+            };
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            font-weight: 700;
+            color: Data.theme.control-text;
+            text: client.name;
+            overflow: elide;
+            accessible-role: none;
+        }
+
+        if client.status != RpcClientStatus.new: ControlIconButton {
+            width: 22px;
+            height: self.width;
+            icon: @image-url("../../font-awesome/svgs/solid/trash-can.svg");
+            icon-scale: 0.7;
+            tooltip: @tr("Remove");
+            status-tip: @tr("Disconnect the client and remove its permissions");
+
+            clicked => {
+                set-action(RpcClientAction.remove);
+            }
+        }
+    }
+
+    Rectangle {
+        height: 1px;
+        background: Data.theme.control-border;
+    }
+
+    if !client.request.is-empty: RequestPanel {
+        text: client.request;
+
+        accept => {
+            set-action(RpcClientAction.accept);
+        }
+        deny => {
+            set-action(RpcClientAction.deny);
+        }
+    }
+
+    Text {
+        color: Data.theme.control-text;
+        text: @tr("Permissions:");
+    }
+
+    HorizontalLayout {
+        alignment: start;
+
+        GridLayout {
+            spacing-horizontal: 10px;
+            spacing-vertical: 5px;
+
+            Row {
+                LevelLabel {
+                    text: @tr("Projects:");
+                }
+
+                LevelSelector {
+                    scope: @tr("Projects");
+                    level: client.project;
+
+                    edited(level) => {
+                        Data.rpc-clients[index].project = level;
+                    }
+                }
+            }
+
+            Row {
+                LevelLabel {
+                    text: @tr("Libraries:");
+                }
+
+                LevelSelector {
+                    scope: @tr("Libraries");
+                    level: client.library;
+
+                    edited(level) => {
+                        Data.rpc-clients[index].library = level;
+                    }
+                }
+            }
+
+            Row {
+                LevelLabel {
+                    text: @tr("Remote Libraries:");
+                }
+
+                LevelSelector {
+                    scope: @tr("Remote Libraries");
+                    level: client.remote-library;
+
+                    edited(level) => {
+                        Data.rpc-clients[index].remote-library = level;
+                    }
+                }
+            }
+        }
+    }
+
+    CheckBox {
+        font-size: 13px;
+        text: @tr("Allow requesting more permissions");
+        status-tip: @tr("Allow the client to ask for more permissions when needed");
+        checked: client.permissions-on-demand;
+
+        toggled(checked) => {
+            Data.rpc-clients[index].permissions-on-demand = checked;
+        }
+    }
+
+    if client.directory-permissions > 0: LinkText {
+        text: @tr("Reset directory permissions ({})", client.directory-permissions);
+        status-tip: @tr("Remove the permissions granted for single projects and libraries");
+
+        clicked => {
+            set-action(RpcClientAction.reset-directories);
+        }
+    }
+}
+
+export component RpcClientsPopup inherits Rectangle {
+    property <int> count: Data.rpc-clients.length;
+    property <int> index: max(0, min(Data.rpc-clients-index, count - 1));
+
+    background: Data.theme.control;
+    border-color: Data.theme.control-border;
+    border-width: 1px;
+
+    VerticalLayout {
+        padding: 1px;
+
+        Rectangle {
+            background: Data.theme.control-checked;
+
+            HorizontalLayout {
+                padding-left: 5px;
+                padding-right: 2px;
+                spacing: 2px;
+
+                header-txt := Text {
+                    height: self.preferred-height + 10px;
+                    horizontal-stretch: 1;
+                    font-weight: 700;
+                    color: Data.theme.control-text;
+                    vertical-alignment: center;
+                    text: @tr("RPC Clients");
+                }
+
+                ControlIconButton {
+                    height: header-txt.height;
+                    style: hyperlink;
+                    icon-size: 16px;
+                    icon: @image-url("../../font-awesome/svgs/solid/angle-left.svg");
+                    tooltip: @tr("Previous Client");
+                    enabled: index > 0;
+
+                    clicked => {
+                        Data.rpc-clients-index = index - 1;
+                    }
+                }
+
+                Text {
+                    vertical-alignment: center;
+                    color: Data.theme.control-text;
+                    text: "\{min(index + 1, count)} / \{count}";
+                }
+
+                ControlIconButton {
+                    height: header-txt.height;
+                    style: hyperlink;
+                    icon-size: 16px;
+                    icon: @image-url("../../font-awesome/svgs/solid/angle-right.svg");
+                    tooltip: @tr("Next Client");
+                    enabled: index < (count - 1);
+
+                    clicked => {
+                        Data.rpc-clients-index = index + 1;
+                    }
+                }
+
+                ControlIconButton {
+                    height: header-txt.height;
+                    style: hyperlink;
+                    icon-size: 16px;
+                    icon-rotation: 90deg;
+                    icon: @image-url("../../font-awesome/svgs/solid/angle-right.svg");
+
+                    clicked => {
+                        Data.rpc-clients-shown = false;
+                    }
+                }
+            }
+        }
+
+        if count > 0: RpcClientItem {
+            index: index;
+            client: Data.rpc-clients[index];
+        }
+    }
+}

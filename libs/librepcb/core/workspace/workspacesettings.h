@@ -72,6 +72,19 @@ public:
 
     bool operator==(const ApiEndpoint& rhs) const noexcept = default;
   };
+  /// An RPC client which the user has accepted, with its permissions
+  struct RpcClient {
+    QString key;  ///< Public key of the client (hex)
+    QString name;  ///< Name of the client, as reported by itself
+    bool permissionsOnDemand;  ///< Whether the client may request more
+                               ///< permissions from the user
+    /// Permission levels (e.g. "write") by scope (e.g. "project") and
+    /// path ("*" for the whole scope, otherwise a relative or absolute
+    /// directory path). Unknown scopes and levels are kept.
+    QMap<QString, QMap<QString, QString>> permissions;
+
+    bool operator==(const RpcClient& rhs) const noexcept = default;
+  };
 
   // Constructors / Destructor
   WorkspaceSettings(const WorkspaceSettings& other) = delete;
@@ -213,6 +226,25 @@ public:
    * Default: False
    */
   WorkspaceSettingsItem_GenericValue<bool> useOpenGl;
+
+  /**
+   * @brief Enable the RPC server for external tools (MCP, plugins, ...)
+   *
+   * If enabled, the application accepts JSON-RPC commands on a local TCP
+   * socket, which allows external tools to control the running application.
+   * See `dev/plans/rpc-server.md` for details.
+   *
+   * Default: False
+   */
+  WorkspaceSettingsItem_GenericValue<bool> enableRpcServer;
+
+  /**
+   * @brief RPC clients accepted by the user, with their permissions
+   *
+   * Only modified by the user (through the UI), never through the RPC
+   * interface itself.
+   */
+  WorkspaceSettingsItem_GenericValueList<QList<RpcClient>, true> rpcClients;
 
   /**
    * @brief User name

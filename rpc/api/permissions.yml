@@ -1,0 +1,61 @@
+# Permissions of RPC clients (see the permissions section of the transport
+# protocol documentation).
+#
+# A permission is a scope with a level, e.g. "project:write". Every client
+# has a level per scope (chosen by the user), optionally raised for single
+# directories (e.g. a project created by the client). The levels are
+# ordered, each level includes all lower levels.
+
+levels:
+  - name: none
+    description: >-
+      No access at all.
+  - name: read
+    description: >-
+      Read access, without modifying anything.
+  - name: write
+    description: >-
+      Create and modify things (includes `read`).
+  - name: admin
+    description: >-
+      Irreversible operations, e.g. deleting things (includes `write`).
+
+scopes:
+  - name: project
+    title: Projects
+    path: >-
+      The project directory.
+    read: >-
+      Open projects, read their content, render them, run checks, query
+      part information.
+    write: >-
+      Create, modify and save projects, undo/redo, run output jobs, order
+      PCBs, close projects with unsaved changes.
+    admin: >-
+      Discard auto-save backups when opening projects.
+
+  - name: library
+    title: Libraries
+    path: >-
+      The library directory (the permissions apply to all elements of
+      the library). Only libraries in the workspace's libraries directory
+      are accessible, and only local libraries can be modified.
+    read: >-
+      Read installed libraries and their elements, query the workspace
+      library database.
+    write: >-
+      Create local libraries, create and modify their elements.
+    admin: >-
+      Delete library elements and libraries.
+
+  - name: remote_library
+    title: Remote Libraries
+    path: >-
+      None (the permissions always apply to all remote libraries).
+    read: >-
+      List the libraries available online.
+    write: >-
+      Install and update remote libraries, and uninstall libraries which
+      are still available online.
+    admin: >-
+      Uninstall libraries which are not available online (anymore).

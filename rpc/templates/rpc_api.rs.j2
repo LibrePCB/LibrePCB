@@ -6,10 +6,10 @@
 /// Error codes for the RPC protocol, as listed in the error types section of
 /// the API specification.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[repr(i32)]
+#[repr(u32)]
 pub enum RpcErrorCode {
 {% for error in spec.errors %}
-{{ error.description | multiline_comment("  ///") }}
+  /// {{ error.description | multiline_comment("  /// ") }}
   {{ error.name }} = {{ error.code }},
 {% endfor %}
 }
@@ -26,10 +26,10 @@ impl RpcErrorCode {
   }
 }
 
-impl TryFrom<i32> for RpcErrorCode {
+impl TryFrom<u32> for RpcErrorCode {
   type Error = ();
 
-  fn try_from(code: i32) -> Result<Self, Self::Error> {
+  fn try_from(code: u32) -> Result<Self, Self::Error> {
     match code {
 {% for error in spec.errors %}
       {{ error.code }} => Ok(Self::{{ error.name }}),

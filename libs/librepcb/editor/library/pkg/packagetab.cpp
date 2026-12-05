@@ -1287,6 +1287,18 @@ bool PackageTab::requestClose() noexcept {
   }
 }
 
+LibraryBaseElement* PackageTab::getLibraryElement() noexcept {
+  return mPackage.get();
+}
+
+Package& PackageTab::getPackage() noexcept {
+  return *mPackage;
+}
+
+std::shared_ptr<Footprint> PackageTab::getCurrentFootprint() noexcept {
+  return mFsm->getCurrentFootprint();
+}
+
 /*******************************************************************************
  *  IF_GraphicsViewEventHandler Methods
  ******************************************************************************/
@@ -2758,42 +2770,46 @@ void PackageTab::commitUiData() noexcept {
 
 bool PackageTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mPackage->setMessageApprovals(mPackage->getMessageApprovals() -
-                                  mDisappearedApprovals);
-
-    mPackage->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Package>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mPackage->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mPackage->saveTo(dir);
-    }
-    mPackage->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    memorizeInterface();
-    updateWatchedFiles();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-    if (mWizardMode && (mCurrentPageIndex == 0)) {
-      ++mCurrentPageIndex;
-      scheduleChecks();
-    }
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
     refreshUiData();
     return false;
   }
+}
+
+void PackageTab::saveNonInteractive() {
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronosuly.
+  runChecks();
+  mPackage->setMessageApprovals(mPackage->getMessageApprovals() -
+                                mDisappearedApprovals);
+
+  mPackage->save();
+  if (isPathOutsideLibDir()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Package>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mPackage->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mPackage->saveTo(dir);
+  }
+  mPackage->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  memorizeInterface();
+  updateWatchedFiles();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
+  if (mWizardMode && (mCurrentPageIndex == 0)) {
+    ++mCurrentPageIndex;
+    scheduleChecks();
+  }
+  refreshUiData();
 }
 
 void PackageTab::memorizeInterface() noexcept {

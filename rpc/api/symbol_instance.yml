@@ -1,0 +1,204 @@
+name: SymbolInstance
+description: >-
+  Read, add and place the symbol instances of a schematic. The handle is a
+  `SchematicEditor` handle, the symbols are addressed by UUID. Symbols are
+  removed by `SchematicEditor.edit` (or together with their component by
+  `ComponentInstance.remove`). Component properties (designator, value,
+  attributes, device) are modified by `ComponentInstance.set`.
+since: "2.2.0"
+
+structs:
+  - name: SymbolPinInstance
+    description: A pin of a symbol in a schematic.
+    fields:
+      - name: uuid
+        type: uuid
+        description: The UUID of the library symbol pin.
+      - name: name
+        type: string
+        description: >-
+          The name of the library symbol pin, e.g. "1" (only informative,
+          symbol pins of generic symbols are often just numbered).
+      - name: signal
+        type: uuid
+        description: The UUID of the component signal which the pin is mapped to.
+      - name: signal_name
+        type: string
+        description: >-
+          The name of the component signal which the pin is mapped to, e.g.
+          "VCC" (unique within the component).
+      - name: net
+        type: uuid?
+        description: The UUID of the connected net, or nil if unconnected.
+      - name: wired
+        type: bool
+        description: Whether any wire is attached to the pin.
+      - name: position
+        type: Point
+        description: >-
+          The position of the pin's connection point in schematic
+          coordinates.
+      - name: rotation
+        type: Angle
+        description: The rotation of the pin in schematic coordinates.
+
+  - name: SymbolInstanceDetails
+    description: Details about a symbol instance.
+    fields:
+      - name: uuid
+        type: uuid
+        description: The symbol instance UUID.
+      - name: component
+        type: uuid
+        description: The UUID of the component instance.
+      - name: gate
+        type: uuid
+        description: The UUID of the component gate.
+      - name: name
+        type: string
+        description: >-
+          The symbol name (designator plus gate suffix, e.g. "U1A").
+      - name: value
+        type: string
+        description: The component value, in substituted form.
+      - name: position
+        type: Point
+        description: The symbol position.
+      - name: rotation
+        type: Angle
+        description: The symbol rotation.
+      - name: mirror
+        type: bool
+        description: Whether the symbol is mirrored.
+      - name: pins
+        type: array
+        items: SymbolPinInstance
+        description: All pins of the symbol.
+
+methods:
+  - name: list
+    permission: project:read
+    description: List all symbol instances of a schematic, with their pins.
+    params:
+      - name: obj
+    result:
+      - name: symbols
+        description: All symbol instances.
+        type: array
+        items: SymbolInstanceDetails
+
+  - name: get
+    permission: project:read
+    description: Get details about a symbol instance.
+    params:
+      - name: obj
+      - name: uuid
+        type: uuid
+        description: The symbol instance UUID.
+    result: SymbolInstanceDetails
+
+  - name: set
+    permission: project:write
+    description: >-
+      Move, rotate or mirror a symbol instance. Only the passed properties
+      are modified. Wires attached to the pins follow them (but are not
+      re-routed, update the net segments afterwards if needed).
+    params:
+      - name: obj
+      - name: uuid
+        type: uuid
+        description: The symbol instance UUID.
+      - name: position
+        type: Point
+        description: The symbol position.
+      - name: rotation
+        type: Angle
+        description: The symbol rotation.
+      - name: mirror
+        type: bool
+        description: Whether the symbol is mirrored.
+    result: SymbolInstanceDetails
+
+  - name: add
+    permission: [project:write, library:read]
+    description: >-
+      Add a new component to the circuit, and its first gate as symbol to
+      the schematic (the library elements are copied into the project
+      library automatically). For components with several gates, add the
+      other gates with `add_gate`.
+    params:
+      - name: obj
+      - name: component
+        description: Library component UUID.
+        type: uuid
+      - name: representation
+        description: Library component symbol variant UUID.
+        type: uuid
+      - name: gate
+        description: Gate UUID (of the symbol variant).
+        type: uuid
+      - name: device
+        description: >-
+          Library device UUID. If provided, the component becomes a
+          real (assembled) part. If omitted, no device is chosen yet.
+        type: uuid?
+      - name: part
+        type: Part?
+        description: >-
+          The part to add (only relevant together with `device`).
+      - name: name
+        type: string
+        description: >-
+          The designator, e.g. "R1". If omitted, the next free designator
+          is assigned automatically.
+      - name: value
+        type: string
+        description: >-
+          The value. If omitted, the default value of the component is
+          used.
+      - name: attributes
+        type: array
+        items: Attribute
+        description: >-
+          The attributes of the component instance (replaces all of them).
+          If omitted, the default attributes of the component are used.
+      - name: position
+        type: Point
+        description: The symbol position.
+      - name: rotation
+        type: Angle
+        default: "0"
+        description: The symbol rotation.
+      - name: mirror
+        type: bool
+        default: "false"
+        description: Whether the symbol is mirrored.
+    result: SymbolInstanceDetails
+
+  - name: add_gate
+    permission: project:write
+    description: >-
+      Add a symbol of an already existing component (i.e. another gate of
+      a multi-gate component) to the schematic.
+    params:
+      - name: obj
+      - name: component
+        description: Component instance UUID.
+        type: uuid
+      - name: gate
+        description: >-
+          Gate UUID (of the component instance's symbol variant). Each gate
+          can be placed only once.
+        type: uuid
+      - name: position
+        type: Point
+        description: The symbol position.
+      - name: rotation
+        type: Angle
+        default: "0"
+        description: The symbol rotation.
+      - name: mirror
+        type: bool
+        default: "false"
+        description: Whether the symbol is mirrored.
+    result: SymbolInstanceDetails

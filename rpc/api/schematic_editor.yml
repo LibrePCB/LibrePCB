@@ -1,0 +1,135 @@
+name: SchematicEditor
+description: >-
+  A schematic sheet of an open project. The handles are obtained from
+  `ProjectEditor.get`. A handle becomes invalid when the schematic is
+  removed or the project is closed. All modifications are done on the
+  project's undo stack.
+since: "2.2.0"
+
+structs:
+  - name: SchematicEditorDetails
+    description: Details about a schematic sheet.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the schematic.
+      - name: uuid
+        type: uuid
+        description: The schematic UUID.
+      - name: name
+        type: string
+        description: The schematic name.
+      - name: content
+        type: SExpr
+        description: >-
+          The complete schematic in its current state, as it would be
+          written to its `schematic.lp` file (symbols with their positions,
+          net segments with their junctions, lines and labels, polygons and
+          texts). Pin positions are not contained, see
+          `SymbolInstance.list`.
+
+methods:
+  - name: create
+    permission: project:write
+    description: Create a new schematic sheet, adding it to the project.
+    params:
+      - name: obj
+        description: A `ProjectEditor` handle.
+      - name: name
+        type: string
+        description: The schematic name, e.g. "Power Supply".
+      - name: show
+        type: bool
+        default: true
+        description: >-
+          Open the new schematic in a tab of the current window and switch to
+          it (like the "New Sheet" action does), so the user can watch it.
+    result: SchematicEditorSummary
+
+  - name: get
+    permission: project:read
+    description: Get the content of a schematic.
+    params:
+      - name: obj
+    result: SchematicEditorDetails
+
+  - name: remove
+    permission: project:write
+    description: >-
+      Remove the schematic sheet from the project, including all its
+      content. Components whose last symbol is removed are removed from
+      the circuit as well.
+    params:
+      - name: obj
+    result: []
+
+  - name: edit
+    permission: project:write
+    description: >-
+      Add, update and remove items of the schematic, as one undo command
+      (see "Item editing" in the API conventions). The items are exactly as
+      within the `schematic.lp` file (see `get`).
+
+      Supported S-expression types for `add`: `netsegment`, `polygon` and
+      `text`. For `update`: `polygon` and `text` (net segments can not be
+      updated in place: to modify one, add the new one with a new UUID and
+      remove the old one in the same call; the new one must connect all pins
+      of the old one, and these pins keep their net and their board traces).
+
+      Net segments: Each segment belongs to one existing net (see
+      `Net.add`), and contains junctions, lines and labels. Line ends refer
+      to a junction of the same segment or to a symbol pin
+      (`(symbol <symbol-uuid>) (pin <lib-pin-uuid>)`), which allows to
+      draw any kind of wire, from pin to pin or between many pins. Pins
+      which are not connected to any net yet are connected to the net of
+      the segment automatically. Pins which are connected to another net
+      cause an error (use `Net.merge` first). All lines at a pin must be in
+      the same segment: existing segments (of the same net) with lines at
+      pins of a new segment are merged into the new segment, so wires,
+      labels or supply symbols can be added to already wired pins. All
+      lines of a segment must be connected to each other (this is not
+      checked).
+
+      `remove` accepts UUIDs of symbols (the symbol and the wires attached
+      to its pins are removed; the component is removed when its last
+      symbol is removed), net segments, lines, labels and junctions within
+      net segments (remaining wires are split into separate net segments
+      automatically), polygons and texts. Pins which lose their last wire
+      are disconnected from their net, which also removes the board traces
+      attached to the corresponding pads.
+    params:
+      - name: obj
+      - name: add
+        type: array
+        items: SExpr
+        default: "[]"
+        description: Items to add.
+      - name: update
+        type: array
+        items: SExpr
+        default: "[]"
+        description: Items to replace in place, identified by their UUID.
+      - name: remove
+        type: array
+        items: uuid
+        default: "[]"
+        description: UUIDs of items to remove.
+      - name: simplify
+        type: bool
+        default: false
+        description: >-
+          Clean up all net segments modified by this call like the wire tool
+          does (merge redundant junctions and collinear lines, remove
+          zero-length lines, split lines at junctions on their path). This
+          may change or remove junctions and lines passed in `add`.
+    result: []
+
+  - name: show
+    permission: project:read
+    description: >-
+      Show the schematic to the user: open it in a tab of the current window
+      (if not open yet) and switch to that tab. Useful to let the user watch
+      the modifications done through the API live.
+    params:
+      - name: obj
+    result: []

@@ -136,6 +136,17 @@ TEST_F(WorkspaceSettingsTest, testStoreAndLoad) {
   obj1.schematicGridStyle.set(GridStyle::None);
   obj1.boardGridStyle.set(GridStyle::Lines);
   obj1.dismissedMessages.set({"foo", "bar"});
+  obj1.rpcClients.set({
+      WorkspaceSettings::RpcClient{
+          "0123abcd",
+          "Foo",
+          true,
+          {
+              {"project", {{"*", "read"}, {"projects/foo", "admin"}}},
+              {"library", {{"*", "write"}}},
+          }},
+      WorkspaceSettings::RpcClient{"4567cdef", "Bar", false, {}},
+  });
   const std::unique_ptr<const SExpression> root1 = obj1.serialize();
 
   // Load
@@ -162,6 +173,7 @@ TEST_F(WorkspaceSettingsTest, testStoreAndLoad) {
   EXPECT_EQ(obj1.schematicGridStyle.get(), obj2.schematicGridStyle.get());
   EXPECT_EQ(obj1.boardGridStyle.get(), obj2.boardGridStyle.get());
   EXPECT_EQ(obj1.dismissedMessages.get(), obj2.dismissedMessages.get());
+  EXPECT_EQ(obj1.rpcClients.get(), obj2.rpcClients.get());
   const std::unique_ptr<const SExpression> root2 = obj2.serialize();
 
   // Check if serialization of loaded settings leads to same file content

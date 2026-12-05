@@ -1,0 +1,189 @@
+{% macro type_link(t) -%}
+{%- set name = t.type if t is mapping else t -%}
+{%- if name in (spec.structs | map(attribute="name") | list) or name in (spec.enums | map(attribute="name") | list) -%}
+[`{{ name }}`](@ref doc_rpc_api_type_{{ name }})
+{%- elif name in ((spec.ext_types | map(attribute="name") | list) if spec.ext_types else []) -%}
+[`{{ name }}`](@ref doc_rpc_api_ext_types)
+{%- else -%}
+`{{ name }}`
+{%- endif -%}
+{%- endmacro -%}
+
+{% macro fields_table(fields, heading="Fields:") -%}
+{% if fields %}
+**{{ heading }}**
+
+| Name | Type | Description |
+|------|------|-------------|
+{% for field in fields %}
+{% if field.name == "obj" and not field.get("type") %}
+| `obj` | `handle` | The opaque receiver handle of this method. |
+{% else %}
+| `{{ field.name }}` | {{ type_link(field.type) }}{% if field.get("items") %} of {{ type_link(field.get("items")) }}{% endif %}{% if field.get("default") %} (default: `{{ field["default"] }}`){% endif %} | {{ field.description or "" }} |
+{% endif %}
+{% endfor %}
+{% endif %}
+{%- endmacro -%}
+
+{% macro result_block(result) -%}
+{% if result is none or (result is sequence and result is not string and not result) %}
+**Result:** Empty map
+{% elif result is string %}
+**Result:** {{ type_link(result) }}
+{% else %}
+**Result:**
+
+{{ fields_table(result) }}
+{% endif %}
+{%- endmacro -%}
+
+RPC API Reference {{ "{" }}#doc_rpc_api_reference}
+==================
+
+[TOC]
+
+This reference documents the commands (data types, error types, classes with their methods and events) which the RPC server offers. It is generated from the specification files in `rpc/api/`, the single source of truth of the API. The transport protocol (framing, handshake, conventions) is described in @ref doc_rpc_api.
+
+> Note: This reference is about controlling a *running* LibrePCB application. For the *online* REST API used to fetch libraries, see @ref doc_server_api.
+
+{% if spec.ext_types %}
+# Extension Types {{ "{" }}#doc_rpc_api_ext_types}
+
+MessagePack extension types: Tagged raw bytes which are opaque to the transport layer (only the ext code and the raw payload cross the wire). Their interpretation is up to the client/server.
+
+| ID | Name | Description |
+|----|------|-------------|
+{% for ext in spec.ext_types %}
+| {{ ext.code | int(0, 16) }} | `{{ ext.name }}` | {{ ext.description or "" }} |
+{% endfor %}
+
+---
+
+{% endif %}
+# Error Types {{ "{" }}#doc_rpc_api_errors}
+
+A failed command responds with the error code as the response status; the
+response payload is a map with the keys `message` (and possibly additional
+properties, listed below). The message is the canonical
+message of the error code, optionally followed by an application-specific
+detail (separated by a colon). The codes are grouped by category:
+Transport errors are never sent (the connection is closed instead),
+protocol errors keep the connection open, and command errors are specific
+to the executed command.
+
+| Code | Type | Message | Description |
+|------|------|---------|-------------|
+{% for error in spec.errors %}
+| {{ error.code }} | `{{ error.name }}` | {{ error.message }} | {{ error.description or "" }} |
+{% endfor %}
+
+---
+
+# Permissions {{ "{" }}#doc_rpc_api_permission_scopes}
+
+Every method requires permissions of the form `<scope>:<level>` (see
+@ref doc_rpc_api_permissions). The levels are ordered, each level includes
+all lower levels:
+
+| Level | Description |
+|-------|-------------|
+{% for level in spec.permissions.levels %}
+| `{{ level.name }}` | {{ level.description }} |
+{% endfor %}
+
+The scopes, with the directory the permissions are granted for and the
+operations covered by each level:
+
+| Scope | Directory | `read` | `write` | `admin` |
+|-------|-----------|--------|---------|---------|
+{% for scope in spec.permissions.scopes %}
+| `{{ scope.name }}` ({{ scope.title }}) | {{ scope.path }} | {{ scope.read }} | {{ scope.write }} | {{ scope.admin }} |
+{% endfor %}
+
+---
+
+# Data Types {{ "{" }}#doc_rpc_api_types}
+
+{% for struct in spec.structs %}
+## {{ struct.name }} {{ "{" }}#doc_rpc_api_type_{{ struct.name }}}
+{% if struct.description %}
+
+{{ struct.description }}
+
+{% endif %}
+{{ fields_table(struct.fields) }}
+---
+
+{% endfor %}
+{% for enum in spec.enums %}
+## {{ enum.name }} (Enum) {{ "{" }}#doc_rpc_api_type_{{ enum.name }}}
+{% if enum.description %}
+
+{{ enum.description }}
+
+{% endif %}
+| Value | Description |
+|-------|-------------|
+{% for value in enum.get("values") %}
+| `{{ value.name }}` | {{ value.description or "" }} |
+{% endfor %}
+
+---
+{% endfor %}
+
+# Commands {{ "{" }}#doc_rpc_api_commands}
+
+All commands below are dispatched to the application and executed on its GUI thread. Method names are `ClassName/method_name` (the protocol-level methods are named without a class prefix). Methods which operate on an object instance declare the receiver handle explicitly as their first parameter `obj` (an opaque handle, see @ref doc_rpc_api_handles).
+
+{% for cls in spec.classes %}
+{% if cls.name %}
+## Class {{ cls.name }} {{ "{" }}#doc_rpc_api_class_{{ cls.name }}}
+{% else %}
+## Protocol-Level Methods {{ "{" }}#doc_rpc_api_class_protocol_methods}
+{% endif %}
+{% if cls.description %}
+
+{{ cls.description }}
+
+{% endif %}
+{% set prefix = cls.name ~ "/" if cls.name else "" %}
+{% for method in cls.methods %}
+### {{ prefix }}{{ method.name }} {{ "{" }}#doc_rpc_api_method_{{ prefix | replace("/", "_") }}{{ method.name }}}
+{% if method.description %}
+
+{{ method.description }}
+
+{% endif %}
+{% if method.params %}
+{{ fields_table(method.params, heading="Params:") }}
+{% else %}
+**Params:** None
+
+{% endif %}
+{{ result_block(method.result) }}
+**Permission:** {% for p in method.permission %}`{{ p }}`{{ ", " if not loop.last }}{% endfor %}
+
+{% set since = method.get("since") or cls.get("since") %}
+{% if since %}
+**Since:** {{ since }}
+
+{% endif %}
+---
+
+{% endfor %}
+{% endfor %}
+{% if spec.events %}
+# Events {{ "{" }}#doc_rpc_api_events}
+
+{% for event in spec.events %}
+## {{ event.name }} {{ "{" }}#doc_rpc_api_event_{{ event.name }}}
+{% if event.description %}
+
+{{ event.description }}
+
+{% endif %}
+{{ result_block(event.params) }}
+
+---
+{% endfor %}
+{% endif %}

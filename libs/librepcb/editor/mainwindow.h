@@ -91,6 +91,7 @@ public:
   void addSection(int newIndex, bool makeCurrent) noexcept;
   void addTab(std::shared_ptr<WindowTab> tab, int section = -1, int index = -1,
               bool switchToTab = true, bool switchToSection = true) noexcept;
+  std::shared_ptr<WindowTab> getCurrentTab() noexcept;
   std::shared_ptr<WindowTab> removeTab(
       int section, int tab, bool* wasCurrentTab = nullptr,
       bool* wasCurrentSection = nullptr) noexcept;
@@ -102,6 +103,10 @@ public:
                            bool zoomTo) noexcept;
   void setCurrentLibrary(int index) noexcept;
   void setCurrentProject(int index) noexcept;
+  void setRpcServerEnabled(bool enabled) noexcept;
+  void updateRpcClientsIndex(const QStringList& oldKeys,
+                             const QStringList& newKeys) noexcept;
+  int getCurrentProjectIndex() const noexcept;
   void openLibraryTab(const FilePath& fp, bool wizardMode) noexcept;
   void openComponentCategoryTab(LibraryEditor& editor,
                                 const FilePath& fp) noexcept;

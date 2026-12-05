@@ -31,6 +31,7 @@
 
 #include <QtCore>
 
+#include <functional>
 #include <memory>
 
 /*******************************************************************************
@@ -56,6 +57,8 @@ class OrganizationsDbModel;
 class ProjectEditor;
 class ProjectLibraryUpdater;
 class QuickAccessModel;
+class RpcClientsModel;
+class RpcServer;
 class SlintKeyEventTextBuilder;
 
 /*******************************************************************************
@@ -121,6 +124,9 @@ public:
   }
   std::shared_ptr<LibraryEditor> getLibrary(const FilePath& libDir) noexcept;
   std::shared_ptr<LibraryEditor> openLibrary(const FilePath& libDir) noexcept;
+  std::shared_ptr<LibraryEditor> openLibraryNonInteractive(
+      const FilePath& libDir,
+      std::function<bool(const FilePath&)> restoreCallback);
   void closeLibrary(const FilePath& libDir) noexcept;
   bool requestClosingAllLibraries() noexcept;
 
@@ -141,6 +147,8 @@ public:
    */
   std::shared_ptr<ProjectEditor> openProject(FilePath fp,
                                              QWidget* parent) noexcept;
+  std::shared_ptr<ProjectEditor> openProjectNonInteractive(
+      const FilePath& fp, std::function<bool(const FilePath&)> restoreCallback);
   void closeProject(int index) noexcept;
   bool requestClosingAllProjects() noexcept;
   void openProjectLibraryUpdater(const FilePath& project) noexcept;
@@ -192,6 +200,7 @@ private:
   std::unique_ptr<GraphicsLayerList> mPreviewLayers;
   std::shared_ptr<LibraryElementCache> mLibraryElementCache;
   std::shared_ptr<NotificationsModel> mNotifications;
+  std::shared_ptr<RpcClientsModel> mRpcClients;
   std::shared_ptr<Notification> mNotificationNoLibrariesInstalled;
   std::shared_ptr<Notification> mNotificationDesktopIntegration;
   std::shared_ptr<QuickAccessModel> mQuickAccessModel;
@@ -202,6 +211,7 @@ private:
   std::shared_ptr<UiObjectList<LibraryEditor, ui::LibraryData>> mLibraries;
   std::unique_ptr<ProjectLibraryUpdater> mProjectLibraryUpdater;
   std::shared_ptr<UiObjectList<MainWindow, int>> mWindows;
+  std::unique_ptr<RpcServer> mRpcServer;
   std::unique_ptr<InstanceFile> mInstanceFile;
   QTimer mSaveOpenedWindowsCountdown;
 

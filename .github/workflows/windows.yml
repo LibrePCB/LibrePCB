@@ -32,11 +32,11 @@ jobs:
         name: Restore .cargo
         uses: actions/cache/restore@v5
         with:
-          key: cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-${{ github.ref }}-${{ github.run_id }}
+          key: cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-${{ github.ref }}-${{ github.run_id }}
           restore-keys: |
-            cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-${{ github.ref }}
-            cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-refs/heads/master
-            cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}
+            cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-${{ github.ref }}
+            cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-refs/heads/master
+            cargo-${{ github.job }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}
             cargo-${{ github.job }}
           path: |
             ./build/.cargo-home/bin/
@@ -45,6 +45,7 @@ jobs:
             ./build/.cargo-home/git/db/
             ./build/cargo/
             ./libs/librepcb/rust-core/target/
+            ./apps/librepcb-mcp/target/
 
       # Start Docker Container
       # Workaround for spurious job failures due to Docker error.
@@ -93,6 +94,9 @@ jobs:
       # Test
       - name: Run rust-core tests
         run: docker exec -w C:/work/libs/librepcb/rust-core ci cargo test --features=fail-on-warnings
+        if: ${{ (steps.build.outcome == 'success') && (!cancelled()) }}
+      - name: Run librepcb-mcp tests
+        run: docker exec -w C:/work/apps/librepcb-mcp ci cargo test --features=fail-on-warnings
         if: ${{ (steps.build.outcome == 'success') && (!cancelled()) }}
       - name: Run LibrePCB Unittests
         run: docker exec ci build\\tests\\unittests\\librepcb-unittests.exe
@@ -153,4 +157,5 @@ jobs:
             ./build/.cargo-home/git/db/
             ./build/cargo/
             ./libs/librepcb/rust-core/target/
+            ./apps/librepcb-mcp/target/
         if: ${{ steps.restore_cargo && (!cancelled()) }}

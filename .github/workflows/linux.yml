@@ -69,11 +69,11 @@ jobs:
         name: Restore .cargo
         uses: actions/cache/restore@v5
         with:
-          key: cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-${{ github.ref }}-${{ github.run_id }}
+          key: cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-${{ github.ref }}-${{ github.run_id }}
           restore-keys: |
-            cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-${{ github.ref }}
-            cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-refs/heads/master
-            cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}
+            cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-${{ github.ref }}
+            cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-refs/heads/master
+            cargo-${{ matrix.image }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}
             cargo-${{ matrix.image }}
           path: |
             ${{ env.CARGO_HOME }}/bin/
@@ -82,6 +82,7 @@ jobs:
             ${{ env.CARGO_HOME }}/git/db/
             ./build/cargo/
             ./libs/librepcb/rust-core/target/
+            ./apps/librepcb-mcp/target/
 
       # Install Dependencies
       - name: Install Python Packages
@@ -113,6 +114,9 @@ jobs:
           --fail-uncovered-regions 0
           --fail-uncovered-functions 0
           --show-missing-lines
+        if: ${{ (steps.build.outcome == 'success') && (!cancelled()) }}
+      - name: Run librepcb-mcp Tests
+        run: cd apps/librepcb-mcp && cargo test --features=fail-on-warnings
         if: ${{ (steps.build.outcome == 'success') && (!cancelled()) }}
       - name: Run LibrePCB Unittests
         run: xvfb-run -a ./build/tests/unittests/librepcb-unittests
@@ -169,4 +173,5 @@ jobs:
             ${{ env.CARGO_HOME }}/git/db/
             ./build/cargo/
             ./libs/librepcb/rust-core/target/
+            ./apps/librepcb-mcp/target/
         if: ${{ steps.restore_cargo && (!cancelled()) }}

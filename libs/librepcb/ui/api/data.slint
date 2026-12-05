@@ -22,6 +22,9 @@ import {
     PanelPage,
     ProjectData,
     ProjectLibraryTabData,
+    RpcClientData,
+    RpcClientStatus,
+    RpcPermissionLevel,
     RuleCheckData,
     RuleCheckState,
     RuleCheckType,
@@ -1389,6 +1392,38 @@ export global Data {
 
     // Notifications: Popup shown status
     in property <bool> notifications-shown: false;
+
+    // RPC clients: Whether the RPC server is running
+    in property <bool> rpc-server-enabled: true;
+
+    // RPC clients: Clients waiting for the user, connected clients and
+    // disconnected clients (in this order)
+    in property <[RpcClientData]> rpc-clients: [
+        {
+            name: "LibrePCB MCP Server",
+            status: RpcClientStatus.connected,
+            project: RpcPermissionLevel.read,
+            library: RpcPermissionLevel.read,
+            remote-library: RpcPermissionLevel.read,
+            permissions-on-demand: true,
+            request: "Requests write access to the project \"projects/blinky\".",
+            directory-permissions: 2,
+        },
+        {
+            name: "Some Plugin",
+            status: RpcClientStatus.disconnected,
+            project: RpcPermissionLevel.write,
+            library: RpcPermissionLevel.none,
+            remote-library: RpcPermissionLevel.none,
+            permissions-on-demand: false,
+        },
+    ];
+
+    // RPC clients: Index of the client shown in the popup
+    in-out property <int> rpc-clients-index: 0;
+
+    // RPC clients: Popup shown status
+    in-out property <bool> rpc-clients-shown: false;
 
     // Locally installed libraries (may be filtered)
     in property <[LibraryInfoData]> local-libraries: [

@@ -77,6 +77,49 @@ WorkspaceSettings::ApiEndpoint deserialize(const SExpression& node) {
   return ep;
 }
 
+template <>
+std::unique_ptr<SExpression> serialize(
+    const WorkspaceSettings::RpcClient& obj) {
+  std::unique_ptr<SExpression> node = SExpression::createList("client");
+  node->appendChild(obj.key);
+  node->ensureLineBreak();
+  node->appendChild("name", obj.name);
+  node->ensureLineBreak();
+  node->appendChild("permissions_on_demand", obj.permissionsOnDemand);
+  for (auto it = obj.permissions.begin(); it != obj.permissions.end(); ++it) {
+    node->ensureLineBreak();
+    SExpression& scopeNode = node->appendList("scope");
+    scopeNode.appendChild(SExpression::createToken(it.key()));
+    for (auto p = it->begin(); p != it->end(); ++p) {
+      scopeNode.ensureLineBreak();
+      SExpression& pathNode = scopeNode.appendList("path");
+      pathNode.appendChild(p.key());
+      pathNode.appendChild(SExpression::createToken(p.value()));
+    }
+    scopeNode.ensureLineBreak();
+  }
+  node->ensureLineBreak();
+  return node;
+}
+
+template <>
+WorkspaceSettings::RpcClient deserialize(const SExpression& node) {
+  WorkspaceSettings::RpcClient client{
+      node.getChild("@0").getValue(),
+      node.getChild("name/@0").getValue(),
+      deserialize<bool>(node.getChild("permissions_on_demand/@0")),
+      {},
+  };
+  for (const SExpression* scopeNode : node.getChildren("scope")) {
+    auto& paths = client.permissions[scopeNode->getChild("@0").getValue()];
+    for (const SExpression* pathNode : scopeNode->getChildren("path")) {
+      paths.insert(pathNode->getChild("@0").getValue(),
+                   pathNode->getChild("@1").getValue());
+    }
+  }
+  return client;
+}
+
 /*******************************************************************************
  *  Constructors / Destructor
  ******************************************************************************/
@@ -92,6 +135,8 @@ WorkspaceSettings::WorkspaceSettings(QObject* parent)
     defaultLengthUnit("default_length_unit", LengthUnit::millimeters(), this),
     projectAutosaveIntervalSeconds("project_autosave_interval", 600U, this),
     useOpenGl("use_opengl", false, this),
+    enableRpcServer("enable_rpc_server", false, this),
+    rpcClients("rpc_clients", "client", QList<RpcClient>(), this),
     userName("user", "", this),
     libraryLocaleOrder("library_locale_order", "locale", QStringList(), this),
     libraryNormOrder("library_norm_order", "norm", QStringList(), this),

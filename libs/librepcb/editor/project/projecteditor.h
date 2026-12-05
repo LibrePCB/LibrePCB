@@ -27,6 +27,7 @@
 #include "ui.h"
 
 #include <librepcb/core/project/projectloader.h>
+#include <librepcb/core/rulecheck/rulecheckmessage.h>
 #include <librepcb/core/serialization/sexpression.h>
 #include <librepcb/core/utils/signalslot.h>
 
@@ -107,6 +108,9 @@ public:
   void undo() noexcept;
   void redo() noexcept;
 
+  void scheduleErcRun() noexcept;
+  std::optional<RuleCheckMessageList> runErc() noexcept;
+
   /**
    * @brief Request to close the project
    *
@@ -129,6 +133,8 @@ public:
    * @return true on success, false on failure
    */
   bool saveProject() noexcept;
+
+  void saveProjectNonInteractive();
 
   /**
    * @brief Make a automatic backup of the project (save to temporary files)
@@ -204,8 +210,6 @@ private:
    * @return File path to the temporary migration log.
    */
   FilePath openMigrationLog() noexcept;
-  void scheduleErcRun() noexcept;
-  void runErc() noexcept;
   void projectSettingsChanged() noexcept;
   void refreshBuses() noexcept;
 

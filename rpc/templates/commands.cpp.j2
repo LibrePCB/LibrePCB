@@ -1,0 +1,97 @@
+/*
+ * LibrePCB - Professional EDA for everyone!
+ * Copyright (C) 2013 LibrePCB Developers, see AUTHORS.md for contributors.
+ * https://librepcb.org/
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// GENERATED FILE! DO NOT MODIFY!
+// Run `rpc/gen.py` to re-generate.
+
+// clang-format off
+
+/*******************************************************************************
+ *  Includes
+ ******************************************************************************/
+{% for cls in spec.classes %}
+#include "{{ (cls.name or "Protocol") | lower }}rpc.h"
+{% endfor %}
+
+#include "../rpccontext.h"
+#include "../rpcrequest.h"
+#include "rpcerrors.h"
+
+#include <QtCore>
+
+#include <optional>
+
+/*******************************************************************************
+ *  Namespace
+ ******************************************************************************/
+namespace librepcb {
+namespace editor {
+namespace rpc {
+
+/*******************************************************************************
+ *  Command Dispatching
+ ******************************************************************************/
+
+void rpcDispatchCommand(RpcContext& ctx, RpcRequest& request) {
+  struct RpcCommand {
+    void (*func)(RpcContext&, RpcRequest&);
+    std::optional<QSet<QString>> permissions;  // std::nullopt: Custom
+  };
+  static const QHash<QString, RpcCommand> sCommands = {
+{% for cls in spec.classes %}
+{% if not loop.first %}
+
+{% endif %}
+      // {{ cls.name or 'Protocol' }}
+{% for method in cls.methods %}
+      {"{% if cls.name %}{{ cls.name }}/{% endif %}{{ method.name }}",{{ ' ' -}}
+        {&{{ cls.name or "Protocol" }}Rpc::{{ method.name }},{{ ' ' -}}
+        {% if method.permission == ["custom"] %}std::nullopt}},
+        {% else %}QSet<QString>{
+        {% for p in method.permission %}
+        {% if p != "none" %}
+        "{{ p }}",
+        {% else %}
+        // Permissions: None
+        {% endif %}
+        {% endfor %}
+      }}},
+        {% endif %}
+{% endfor %}
+{%- endfor %}
+  };
+  auto it = sCommands.find(request.getMethod());
+  if (it == sCommands.end()) {
+    throw RpcMethodNotFound(request.getMethod());
+  }
+  // The permissions are checked by the handler, the request only verifies that
+  // they match the specification.
+  request.setSpecifiedPermissions(it->permissions);
+  it->func(ctx, request);
+}
+
+/*******************************************************************************
+ *  End of File
+ ******************************************************************************/
+
+// clang-format on
+
+}  // namespace rpc
+}  // namespace editor
+}  // namespace librepcb

@@ -585,6 +585,18 @@ class LibrePcbFixture:
         # Disable desktop integration by default, since the notification
         # disturbes some tests.
         self.env["LIBREPCB_ENABLE_DESKTOP_INTEGRATION"] = "0"
+        # Use a separate runtime/temporary directory to isolate the instance
+        # files (see the RPC server documentation) from other LibrePCB
+        # processes. It must be private (0700), as required by Qt.
+        self.runtime_dir = os.path.join(self.tmpdir, "runtime")
+        os.makedirs(self.runtime_dir, mode=0o700)
+        if platform.system() == "Windows":
+            self.env["TEMP"] = self.env["TMP"] = self.runtime_dir
+        elif platform.system() == "Darwin":
+            self.env["TMPDIR"] = self.runtime_dir
+        else:
+            self.env["XDG_RUNTIME_DIR"] = self.runtime_dir
+        self.instances_dir = os.path.join(self.runtime_dir, "LibrePCB", "instances")
 
     def abspath(self, relpath):
         return os.path.join(self.tmpdir, relpath)
@@ -736,6 +748,57 @@ class Helpers:
                 return None
             if time.time() > (start + timeout):
                 raise TimeoutError(f"Notification not emitted: {title}")
+            time.sleep(0.02)
+
+    @staticmethod
+    def set_rpc_level(app, scope, level):
+        """
+        Set the permission level of a scope (e.g. "Projects") of the client
+        shown in the RPC clients popup to "None", "Read", "Write" or "Admin"
+        """
+        names = ["None", "Read", "Write", "Admin"]
+        query = "#RpcClientsPopup #LevelSelector #ToolBarSelectorButton *"
+        while True:
+            buttons = app.get(query)
+            buttons.wait_for_item(lambda b: b.label == f"{scope}: Read")
+            checked = [b.label for b in buttons if b.checked]
+            current = max(
+                [i for i, n in enumerate(names) if f"{scope}: {n}" in checked],
+                default=0,
+            )
+            target = names.index(level)
+            if current == target:
+                return
+            # Clicking the highest checked button lowers the level by one.
+            index = target if target > 0 else current
+            [b for b in buttons if b.label == f"{scope}: {names[index]}"][0].trigger()
+            buttons.wait_for_item(
+                lambda b: (
+                    b.label.startswith(f"{scope}: ")
+                    and (b.checked != (b.label in checked))
+                )
+            )
+
+    @staticmethod
+    def accept_rpc_request(app, name, levels=None, timeout=10.0):
+        """
+        Wait until the RPC clients popup shows a (connection or permission)
+        request of the given client, optionally set its permission levels
+        (e.g. {"Projects": "Write"}) and accept the request
+        """
+        start = time.time()
+        while True:
+            items = app.get("#RpcClientsPopup #RpcClientItem *")
+            panels = app.get("#RpcClientsPopup #RequestPanel *")
+            if any(item.label == name for item in items) and len(panels):
+                for scope, level in (levels or {}).items():
+                    Helpers.set_rpc_level(app, scope, level)
+                button = app.get("#RpcClientsPopup #RequestPanel #Button *")
+                button.wait_for_item(lambda b: b.label == "Accept" and b.enabled)
+                [b for b in button if b.label == "Accept"][0].trigger()
+                return
+            if time.time() > (start + timeout):
+                raise TimeoutError(f"RPC request not shown: {name}")
             time.sleep(0.02)
 
 

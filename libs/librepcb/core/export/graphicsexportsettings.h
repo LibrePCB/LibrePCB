@@ -24,6 +24,7 @@
  *  Includes
  ******************************************************************************/
 #include "../types/length.h"
+#include "../types/point.h"
 #include "../types/ratio.h"
 
 #include <QtCore>
@@ -79,6 +80,9 @@ public:
     return mScale;
   }
   int getPixmapDpi() const noexcept { return mPixmapDpi; }
+  const std::optional<std::pair<Point, Point>>& getRegion() const noexcept {
+    return mRegion;
+  }
   bool getBlackWhite() const noexcept { return mBlackWhite; }
   const QColor& getBackgroundColor() const noexcept { return mBackgroundColor; }
   const UnsignedLength& getMinLineWidth() const noexcept {
@@ -117,6 +121,10 @@ public:
     mScale = scale;
   }
   void setPixmapDpi(int dpi) noexcept { mPixmapDpi = dpi; }
+  void setRegion(
+      const std::optional<std::pair<Point, Point>>& region) noexcept {
+    mRegion = region;
+  }
   void setBlackWhite(bool blackWhite) noexcept { mBlackWhite = blackWhite; }
   void setBackgroundColor(const QColor& c) noexcept { mBackgroundColor = c; }
   void setMinLineWidth(const UnsignedLength& width) noexcept {
@@ -192,6 +200,7 @@ private:  // Data
   bool mMirror;
   std::optional<UnsignedRatio> mScale;
   int mPixmapDpi;
+  std::optional<std::pair<Point, Point>> mRegion;  ///< Region to export
   bool mBlackWhite;
   QColor mBackgroundColor;
   UnsignedLength mMinLineWidth;
