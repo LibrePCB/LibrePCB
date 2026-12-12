@@ -60,8 +60,7 @@ methods:
           supported for boards.
     result:
       - name: layers
-        type: array
-        items: GraphicsExportLayer
+        type: [GraphicsExportLayer]
         description: All available layers, each with its default color.
 
   - name: run
@@ -95,16 +94,14 @@ methods:
           to limit the amount of data, e.g. for AI agents. If omitted, the
           size is not limited.
       - name: region
-        type: array
-        items: Point
+        type: [Point]
         description: >-
           Region to render, as two opposite corners `[<Point>, <Point>]`
           in scene coordinates (e.g. to render a detail at a high DPI). If
           omitted, the bounding rectangle of the whole content is
           rendered.
       - name: layers
-        type: array
-        items: GraphicsExportLayer
+        type: [GraphicsExportLayer]
         description: >-
           Layers to render, ordered from top-most to bottom-most (later
           layers are painted below earlier ones). If omitted, all default
@@ -133,14 +130,12 @@ methods:
         description: Hex RGB(A) background color.
     result:
       - name: files
-        type: array
-        items: binary
+        type: [binary]
         description: >-
           Output files (image or PDF) in the requested format as binary
           blobs.
       - name: regions
-        type: array
-        items: GraphicsExportRegion
+        type: [GraphicsExportRegion]
         description: >-
           The scene region represented by each output file (same order as
           `files`), e.g. to map pixels back to scene
@@ -151,8 +146,7 @@ methods:
           The resolution which was actually used (lower than the requested
           one if limited by `max_size`).
       - name: errors
-        type: array
-        items: string
+        type: [string]
         description: >-
           Any occurred rendering errors if the image could be rendered
           partially (delivered in a notification before the response).

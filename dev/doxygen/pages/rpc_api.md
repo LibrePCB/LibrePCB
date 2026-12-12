@@ -130,7 +130,7 @@ Details about an open library element editor.
 | `dirty` | `bool` | Whether the editor has unsaved changes. |
 | `writable` | `bool` | Whether the element can be modified. |
 | `current` | `bool` | Whether the editor is the currently active tab. |
-| `content` | `S-Expression` | The complete library element in its current state (including unsaved modifications), as it would be written to its main file (e.g. `package.lp`). It contains all metadata and all items with their UUIDs, which are needed for `edit`. |
+| `content` | `sexpr` | The complete library element in its current state (including unsaved modifications), as it would be written to its main file (e.g. `package.lp`). It contains all metadata and all items with their UUIDs, which are needed for `edit`. |
 
 ---
 
@@ -180,11 +180,11 @@ Details about an open project.
 | `version` | `string` | The project version. |
 | `path` | `string` | The absolute path of the project file. |
 | `dirty` | `bool` | Whether the project has unsaved changes (i.e. its undo stack is not clean). |
-| `attributes` | `array` of `S-Expression` | The project attributes, as `attribute` S-expressions. |
-| `locale_order` | `array` of `string` | Locale order. |
-| `norm_order` | `array` of `string` | Norm order. |
-| `sheets` | `array` of [`SchematicEditorSummary`](@ref doc_rpc_api_type_SchematicEditorSummary) | All schematic sheets of the project. |
-| `boards` | `array` of [`BoardEditorSummary`](@ref doc_rpc_api_type_BoardEditorSummary) | All boards of the project. |
+| `attributes` | `[sexpr]` | The project attributes, as `attribute` S-expressions. |
+| `locale_order` | `[string]` | Locale order. |
+| `norm_order` | `[string]` | Norm order. |
+| `sheets` | [`[SchematicEditorSummary]`](@ref doc_rpc_api_type_SchematicEditorSummary) | All schematic sheets of the project. |
+| `boards` | [`[BoardEditorSummary]`](@ref doc_rpc_api_type_BoardEditorSummary) | All boards of the project. |
 
 ---
 
@@ -243,7 +243,7 @@ Details about a schematic sheet.
 | `obj` | `handle` | The opaque handle of the schematic. |
 | `uuid` | `uuid` | The schematic UUID. |
 | `name` | `string` | The schematic name. |
-| `content` | `S-Expression` | The complete schematic in its current state, as it would be written to its `schematic.lp` file (symbols with their positions, net segments with their junctions, lines and labels, polygons and texts). Pin positions are not contained, see `SymbolInstance.list`. |
+| `content` | `sexpr` | The complete schematic in its current state, as it would be written to its `schematic.lp` file (symbols with their positions, net segments with their junctions, lines and labels, polygons and texts). Pin positions are not contained, see `SymbolInstance.list`. |
 
 ---
 
@@ -282,7 +282,7 @@ Details about a symbol instance.
 | `position` | `Point` | The symbol position. |
 | `rotation` | `Angle` | The symbol rotation. |
 | `mirror` | `bool` | Whether the symbol is mirrored. |
-| `pins` | `array` of [`SymbolPinInstance`](@ref doc_rpc_api_type_SymbolPinInstance) | All pins of the symbol. |
+| `pins` | [`[SymbolPinInstance]`](@ref doc_rpc_api_type_SymbolPinInstance) | All pins of the symbol. |
 
 ---
 
@@ -297,7 +297,7 @@ Details about a board.
 | `obj` | `handle` | The opaque handle of the board. |
 | `uuid` | `uuid` | The board UUID. |
 | `name` | `string` | The board name. |
-| `content` | `S-Expression` | The complete board in its current state, as it would be written to its `board.lp` file (settings, design rules, DRC settings, devices with their placement, net segments with their vias, junctions and traces, planes, zones, polygons including the board outline and cutouts, texts and holes). Pad geometries are not contained, see `get_pads`. |
+| `content` | `sexpr` | The complete board in its current state, as it would be written to its `board.lp` file (settings, design rules, DRC settings, devices with their placement, net segments with their vias, junctions and traces, planes, zones, polygons including the board outline and cutouts, texts and holes). Pad geometries are not contained, see `get_pads`. |
 
 ---
 
@@ -310,8 +310,8 @@ The geometry of a pad on one layer, in board coordinates.
 | Name | Type | Description |
 |------|------|-------------|
 | `layer` | `string` | The layer ID, e.g. "top_cu". |
-| `outlines` | `array` of `array` | The outlines of the copper area, each as an array of `Vertex` (closed paths). |
-| `holes` | `array` of `array` | The holes of the pad, each as `[<diameter>, <path>]` where `<diameter>` is a `Length` and `<path>` an array of `Vertex` (a single vertex for round holes, more vertices for slots). |
+| `outlines` | `[array]` | The outlines of the copper area, each as an array of `Vertex` (closed paths). |
+| `holes` | `[array]` | The holes of the pad, each as `[<diameter>, <path>]` where `<diameter>` is a `Length` and `<path>` an array of `Vertex` (a single vertex for round holes, more vertices for slots). |
 
 ---
 
@@ -332,7 +332,7 @@ A pad on a board (of a device or of a net segment).
 | `position` | `Point` | The pad position in board coordinates. |
 | `rotation` | `Angle` | The pad rotation in board coordinates. |
 | `mirror` | `bool` | Whether the pad is mirrored (i.e. on the bottom side). |
-| `geometries` | `array` of [`BoardPadGeometry`](@ref doc_rpc_api_type_BoardPadGeometry) | The pad geometry on every layer it exists on. |
+| `geometries` | [`[BoardPadGeometry]`](@ref doc_rpc_api_type_BoardPadGeometry) | The pad geometry on every layer it exists on. |
 
 ---
 
@@ -396,7 +396,7 @@ A rule check message.
 | `message` | `string` | The human-readable message. |
 | `description` | `string?` | An optional, more detailed description of the message, if available. |
 | `approved` | `bool` | Whether the message is currently approved. |
-| `locations` | `array` of `array` | The locations (areas) the message refers to, each as an array of `Vertex` (closed paths) in the coordinates of the checked schematic, board or library element. May be empty. |
+| `locations` | `[array]` | The locations (areas) the message refers to, each as an array of `Vertex` (closed paths) in the coordinates of the checked schematic, board or library element. May be empty. |
 
 ---
 
@@ -605,7 +605,7 @@ ATTENTION: This is a low-level, unstable method! The SQLite database scheme may 
 
 | Name | Type | Description |
 |------|------|-------------|
-| `rows` | `array` of `map` | Result rows. |
+| `rows` | `[map]` | Result rows. |
 
 
 **Permission:** `library:read`
@@ -635,7 +635,7 @@ Get the content of a specific library element (e.g. to inspect the pins of a sym
 | `version` | `string` | Version of the library element. |
 | `name` | `string` | Name of the library element (default locale). |
 | `path` | `string` | File path to the library elements directory, relative to the workspace libraries root folder. |
-| `content` | `S-Expression` | The complete library element, as stored in its main file (e.g. `symbol.lp`). |
+| `content` | `sexpr` | The complete library element, as stored in its main file (e.g. `symbol.lp`). |
 
 
 **Permission:** `library:read`
@@ -659,7 +659,7 @@ Fetch all remote libraries. If the application already has the list ready, this 
 
 | Name | Type | Description |
 |------|------|-------------|
-| `libraries` | `array` of [`RemoteLibrarySummary`](@ref doc_rpc_api_type_RemoteLibrarySummary) | All remote libraries, in an unspecified (but stable) order. |
+| `libraries` | [`[RemoteLibrarySummary]`](@ref doc_rpc_api_type_RemoteLibrarySummary) | All remote libraries, in an unspecified (but stable) order. |
 
 
 **Permission:** `remote_library:read`
@@ -676,8 +676,8 @@ IMPORTANT: After calling this method, use `WorkspaceDb.wait()` to wait for the l
 
 | Name | Type | Description |
 |------|------|-------------|
-| `install` | `array` of `uuid` | UUIDs of libraries to install or update (may be empty). Unknown UUIDs are rejected. |
-| `uninstall` | `array` of `uuid` | UUIDs of libraries to uninstall (may be empty). A UUID must not be contained in both `install` and `uninstall`. |
+| `install` | `[uuid]` | UUIDs of libraries to install or update (may be empty). Unknown UUIDs are rejected. |
+| `uninstall` | `[uuid]` | UUIDs of libraries to uninstall (may be empty). A UUID must not be contained in both `install` and `uninstall`. |
 
 **Result:** Empty map
 
@@ -715,7 +715,7 @@ Get the information about the given parts. Cached parts are returned immediately
 
 | Name | Type | Description |
 |------|------|-------------|
-| `parts` | `array` of [`Part`](@ref doc_rpc_api_type_Part) | The parts to query. MPN and manufacturer must not be empty. Duplicates are ignored. |
+| `parts` | [`[Part]`](@ref doc_rpc_api_type_Part) | The parts to query. MPN and manufacturer must not be empty. Duplicates are ignored. |
 | `fetch` | `bool` (default: `false`) | If true, parts which are not cached are fetched from the API server. If false, only cached information is returned. Note that this argument is independent of the `autofetch` workspace setting (it's up to the client to respect that setting). |
 
 **Result:**
@@ -724,8 +724,8 @@ Get the information about the given parts. Cached parts are returned immediately
 
 | Name | Type | Description |
 |------|------|-------------|
-| `content` | `S-Expression` | All available information of the requested parts, as a `(parts (part ...) ...)` node in the format of the parts cache file. Parts without information (not cached and not fetched, or fetching failed) are not contained. A `(results 0)` child means the API server does not know the part. |
-| `skipped` | `array` of [`Part`](@ref doc_rpc_api_type_Part) | The requested parts which are not cached and were not fetched due to `fetch` being false, the per-call limit or the quota. |
+| `content` | `sexpr` | All available information of the requested parts, as a `(parts (part ...) ...)` node in the format of the parts cache file. Parts without information (not cached and not fetched, or fetching failed) are not contained. A `(results 0)` child means the API server does not know the part. |
+| `skipped` | [`[Part]`](@ref doc_rpc_api_type_Part) | The requested parts which are not cached and were not fetched due to `fetch` being false, the per-call limit or the quota. |
 | `available` | `bool` | Whether the API server is available, i.e. an API endpoint for parts information is configured and (if parts were to be fetched) the service became operational. If false, no parts were fetched (they are not contained in `skipped` either). |
 | `autofetch` | `bool` | The workspace setting whether live parts information shall be fetched automatically. If disabled, clients should fetch parts only on explicit user request. |
 | `quota_remaining` | `int` | The number of parts which can still be fetched (global rolling window of 24 hours). |
@@ -752,7 +752,7 @@ Create a new, empty local library in the workspace (the same way as the "Create 
 | `description` | `string` (default: `""`) | Library description. |
 | `author` | `string?` | Author, defaults to the user name of the workspace. |
 | `version` | `string` (default: `"0.1"`) | Library version. |
-| `dependencies` | `array` of `uuid` (default: `[]`) | UUIDs of libraries whose elements are used by this library (e.g. the "LibrePCB Base" library). |
+| `dependencies` | `[uuid]` (default: `[]`) | UUIDs of libraries whose elements are used by this library (e.g. the "LibrePCB Base" library). |
 | `directory` | `string?` | Directory name of the new library within `local/` of the workspace libraries directory, must not exist yet. If omitted, it is derived from the name. |
 
 **Result:**
@@ -787,7 +787,7 @@ List all open library element editors (of all windows), e.g. to find the element
 
 | Name | Type | Description |
 |------|------|-------------|
-| `editors` | `array` of [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary) | All open library element editors. |
+| `editors` | [`[LibraryElementEditorSummary]`](@ref doc_rpc_api_type_LibraryElementEditorSummary) | All open library element editors. |
 
 
 **Permission:** `library:read`
@@ -902,7 +902,7 @@ Set the metadata of the symbol. Only the passed properties are modified.
 | `author` | `string` | Author. |
 | `version` | `string` | Version, e.g. "0.1". |
 | `deprecated` | `bool` | Whether the element is deprecated. |
-| `categories` | `array` of `uuid` | UUIDs of the component categories. |
+| `categories` | `[uuid]` | UUIDs of the component categories. |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
@@ -920,9 +920,9 @@ Add, update and remove items of the symbol, as one undo command (see "Item editi
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `add` | `array` of `S-Expression` (default: `[]`) | Items to add. |
-| `update` | `array` of `S-Expression` (default: `[]`) | Items to replace in place, identified by their UUID. |
-| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+| `add` | `[sexpr]` (default: `[]`) | Items to add. |
+| `update` | `[sexpr]` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `[uuid]` (default: `[]`) | UUIDs of items to remove. |
 
 **Result:** Empty map
 
@@ -968,7 +968,7 @@ Set the metadata and properties of the package. Only the passed properties are m
 | `author` | `string` | Author. |
 | `version` | `string` | Version, e.g. "0.1". |
 | `deprecated` | `bool` | Whether the element is deprecated. |
-| `categories` | `array` of `uuid` | UUIDs of the package categories. |
+| `categories` | `[uuid]` | UUIDs of the package categories. |
 | `assembly_type` | [`PackageAssemblyType`](@ref doc_rpc_api_type_PackageAssemblyType) | Assembly type. |
 | `min_copper_clearance` | `Length` | Minimum copper clearance of the package pads (0 = none, only the board's design rules apply). |
 
@@ -992,9 +992,9 @@ Note that updating an item keeps its UUID; package pad UUIDs are referenced by d
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
 | `footprint` | `uuid?` | UUID of the footprint whose children are modified. If omitted (or nil), package-level items are modified. |
-| `add` | `array` of `S-Expression` (default: `[]`) | Items to add. |
-| `update` | `array` of `S-Expression` (default: `[]`) | Items to replace in place, identified by their UUID. |
-| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+| `add` | `[sexpr]` (default: `[]`) | Items to add. |
+| `update` | `[sexpr]` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `[uuid]` (default: `[]`) | UUIDs of items to remove. |
 
 **Result:** Empty map
 
@@ -1040,11 +1040,11 @@ Set the metadata and properties of the component. Only the passed properties are
 | `author` | `string` | Author. |
 | `version` | `string` | Version, e.g. "0.1". |
 | `deprecated` | `bool` | Whether the element is deprecated. |
-| `categories` | `array` of `uuid` | UUIDs of the component categories. |
+| `categories` | `[uuid]` | UUIDs of the component categories. |
 | `schematic_only` | `bool` | Whether the component is schematic-only (e.g. a supply symbol or frame, without package). |
 | `default_value` | `string` | Default value, e.g. "{{MPN or DEVICE}}". |
 | `prefix` | `string` | Designator prefix, e.g. "U". |
-| `attributes` | `array` of `S-Expression` | Attributes of the component as `attribute` S-expressions (replaces all existing attributes). |
+| `attributes` | `[sexpr]` | Attributes of the component as `attribute` S-expressions (replaces all existing attributes). |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
@@ -1066,9 +1066,9 @@ Note that updating an item keeps its UUID; signal UUIDs are referenced by device
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
 | `variant` | `uuid?` | UUID of the symbol variant whose gates are modified. If omitted (or nil), component-level items are modified. |
-| `add` | `array` of `S-Expression` (default: `[]`) | Items to add. |
-| `update` | `array` of `S-Expression` (default: `[]`) | Items to replace in place, identified by their UUID. |
-| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+| `add` | `[sexpr]` (default: `[]`) | Items to add. |
+| `update` | `[sexpr]` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `[uuid]` (default: `[]`) | UUIDs of items to remove. |
 
 **Result:** Empty map
 
@@ -1114,12 +1114,12 @@ Set the metadata and properties of the device. Only the passed properties are mo
 | `author` | `string` | Author. |
 | `version` | `string` | Version, e.g. "0.1". |
 | `deprecated` | `bool` | Whether the element is deprecated. |
-| `categories` | `array` of `uuid` | UUIDs of the component categories. |
+| `categories` | `[uuid]` | UUIDs of the component categories. |
 | `component` | `uuid` | UUID of the component. Changing it unassigns all pads from signals which do not exist in the new component. |
 | `package` | `uuid` | UUID of the package. Changing it re-creates the pinout for the pads of the new package (all unassigned). Applied before `pinout`. |
-| `pinout` | `array` of [`DevicePadSignal`](@ref doc_rpc_api_type_DevicePadSignal) | Signal assignments of pads to modify (pads not contained are kept as they are). |
-| `attributes` | `array` of `S-Expression` | Attributes of the device as `attribute` S-expressions (replaces all existing attributes). |
-| `parts` | `array` of `S-Expression` | Parts of the device as `part` S-expressions (replaces all existing parts). |
+| `pinout` | [`[DevicePadSignal]`](@ref doc_rpc_api_type_DevicePadSignal) | Signal assignments of pads to modify (pads not contained are kept as they are). |
+| `attributes` | `[sexpr]` | Attributes of the device as `attribute` S-expressions (replaces all existing attributes). |
+| `parts` | `[sexpr]` | Parts of the device as `part` S-expressions (replaces all existing parts). |
 
 **Result:** [`LibraryElementEditorSummary`](@ref doc_rpc_api_type_LibraryElementEditorSummary)
 
@@ -1144,7 +1144,7 @@ List all open projects.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `projects` | `array` of [`ProjectEditorSummary`](@ref doc_rpc_api_type_ProjectEditorSummary) | All open projects, in the order of their editor tabs. |
+| `projects` | [`[ProjectEditorSummary]`](@ref doc_rpc_api_type_ProjectEditorSummary) | All open projects, in the order of their editor tabs. |
 
 
 **Permission:** `project:read`
@@ -1218,9 +1218,9 @@ Set project metadata and settings.
 | `name` | `string` | Project name. |
 | `author` | `string` | Project author. |
 | `version` | `string` | Project version. |
-| `attributes` | `array` of `S-Expression` | Project attributes as `attribute` S-expressions (replaces all existing attributes). |
-| `locale_order` | `array` of `string` | Locale order. |
-| `norm_order` | `array` of `string` | Norm order. |
+| `attributes` | `[sexpr]` | Project attributes as `attribute` S-expressions (replaces all existing attributes). |
+| `locale_order` | `[string]` | Locale order. |
+| `norm_order` | `[string]` | Norm order. |
 
 **Result:** [`ProjectEditorDetails`](@ref doc_rpc_api_type_ProjectEditorDetails)
 
@@ -1279,7 +1279,7 @@ Get the circuit of the project, i.e. all component instances (with their designa
 
 | Name | Type | Description |
 |------|------|-------------|
-| `content` | `S-Expression` | The complete circuit in its current state, as it would be written to the `circuit/circuit.lp` file. |
+| `content` | `sexpr` | The complete circuit in its current state, as it would be written to the `circuit/circuit.lp` file. |
 
 
 **Permission:** `project:read`
@@ -1308,7 +1308,7 @@ Get a library element from the project's own library (the copies of the library 
 | `uuid` | `uuid` | UUID of the library element. |
 | `version` | `string` | Version of the library element. |
 | `name` | `string` | Name of the library element (default locale). |
-| `content` | `S-Expression` | The complete library element, as stored in its main file within the project (e.g. `library/sym/<uuid>/symbol.lp`). |
+| `content` | `sexpr` | The complete library element, as stored in its main file within the project (e.g. `library/sym/<uuid>/symbol.lp`). |
 
 
 **Permission:** `project:read`
@@ -1410,7 +1410,7 @@ Set properties of a component instance. Only the passed properties are modified.
 | `uuid` | `uuid` | The component instance UUID. |
 | `name` | `string` | The designator, e.g. "R1". Must be unique in the project. |
 | `value` | `string` | The value, e.g. "{{RESISTANCE}}" or "LM358". |
-| `attributes` | `array` of `S-Expression` | The attributes as `attribute` S-expressions (replaces all existing attributes). |
+| `attributes` | `[sexpr]` | The attributes as `attribute` S-expressions (replaces all existing attributes). |
 | `device` | `uuid?` | Library device UUID of the assembly option (replaces all existing assembly options by a single one). Nil to remove all assembly options (no device chosen). The board device is not changed by this, see `DeviceInstance.set`. |
 | `part` | `Part?` | The part of the assembly option (only relevant together with `device`). Nil or omitted for none. |
 
@@ -1508,9 +1508,9 @@ Net segments: Each segment belongs to one existing net (see `Net.add`), and cont
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `add` | `array` of `S-Expression` (default: `[]`) | Items to add. |
-| `update` | `array` of `S-Expression` (default: `[]`) | Items to replace in place, identified by their UUID. |
-| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+| `add` | `[sexpr]` (default: `[]`) | Items to add. |
+| `update` | `[sexpr]` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `[uuid]` (default: `[]`) | UUIDs of items to remove. |
 | `simplify` | `bool` | Clean up all net segments modified by this call like the wire tool does (merge redundant junctions and collinear lines, remove zero-length lines, split lines at junctions on their path). This may change or remove junctions and lines passed in `add`. |
 
 **Result:** Empty map
@@ -1557,7 +1557,7 @@ List all symbol instances of a schematic, with their pins.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `symbols` | `array` of [`SymbolInstanceDetails`](@ref doc_rpc_api_type_SymbolInstanceDetails) | All symbol instances. |
+| `symbols` | [`[SymbolInstanceDetails]`](@ref doc_rpc_api_type_SymbolInstanceDetails) | All symbol instances. |
 
 
 **Permission:** `project:read`
@@ -1620,7 +1620,7 @@ Add a new component to the circuit, and its first gate as symbol to the schemati
 | `part` | `Part?` | The part to add (only relevant together with `device`). |
 | `name` | `string` | The designator, e.g. "R1". If omitted, the next free designator is assigned automatically. |
 | `value` | `string` | The value. If omitted, the default value of the component is used. |
-| `attributes` | `array` of `S-Expression` | The attributes of the component instance as `attribute` S-expressions (replaces all of them). If omitted, the default attributes of the component are used. |
+| `attributes` | `[sexpr]` | The attributes of the component instance as `attribute` S-expressions (replaces all of them). If omitted, the default attributes of the component are used. |
 | `position` | `Point` | The symbol position. |
 | `rotation` | `Angle` (default: `0`) | The symbol rotation. |
 | `mirror` | `bool` (default: `false`) | Whether the symbol is mirrored. |
@@ -1706,8 +1706,8 @@ Set board settings. Only the passed properties are modified.
 | `name` | `string` | The board name. |
 | `inner_layers` | `int` | Number of inner copper layers (0 for a 2-layer board). |
 | `thickness` | `Length` | PCB thickness. |
-| `design_rules` | `S-Expression` | The design rules (defaults for new traces and vias, stop mask, solder paste, ...) as `design_rules` node, as contained in the `get` result. To change single values, modify the node from `get` and pass it back (all values are replaced). |
-| `drc_settings` | `S-Expression` | The DRC settings (minimum clearances, widths, drill diameters, ...) as `design_rule_check` node, as contained in the `get` result. To change single values (e.g. the minimum copper clearance), modify the node from `get` and pass it back (all values are replaced; contained message approvals are ignored). |
+| `design_rules` | `sexpr` | The design rules (defaults for new traces and vias, stop mask, solder paste, ...) as `design_rules` node, as contained in the `get` result. To change single values, modify the node from `get` and pass it back (all values are replaced). |
+| `drc_settings` | `sexpr` | The DRC settings (minimum clearances, widths, drill diameters, ...) as `design_rule_check` node, as contained in the `get` result. To change single values (e.g. the minimum copper clearance), modify the node from `get` and pass it back (all values are replaced; contained message approvals are ignored). |
 
 **Result:** Empty map
 
@@ -1748,9 +1748,9 @@ In contrast to other editing methods, `remove` is applied first (then `add` and 
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
 | `device` | `uuid?` | UUID of the device (i.e. of its component instance) whose texts are modified. If omitted (or nil), board items are modified. |
-| `add` | `array` of `S-Expression` (default: `[]`) | Items to add. |
-| `update` | `array` of `S-Expression` (default: `[]`) | Items to replace in place, identified by their UUID. |
-| `remove` | `array` of `uuid` (default: `[]`) | UUIDs of items to remove. |
+| `add` | `[sexpr]` (default: `[]`) | Items to add. |
+| `update` | `[sexpr]` (default: `[]`) | Items to replace in place, identified by their UUID. |
+| `remove` | `[uuid]` (default: `[]`) | UUIDs of items to remove. |
 | `simplify` | `bool` | Clean up all net segments modified by this call like the trace tool does (merge redundant junctions and collinear traces, remove zero-length traces, split traces at junctions on their path). This may change or remove junctions and traces passed in `add`. |
 
 **Result:** Empty map
@@ -1776,7 +1776,7 @@ Get all pads of the board with their geometry in board coordinates (e.g. to find
 
 | Name | Type | Description |
 |------|------|-------------|
-| `pads` | `array` of [`BoardPad`](@ref doc_rpc_api_type_BoardPad) | All pads of the board. |
+| `pads` | [`[BoardPad]`](@ref doc_rpc_api_type_BoardPad) | All pads of the board. |
 
 
 **Permission:** `project:read`
@@ -1800,7 +1800,7 @@ Get all unrouted connections of the board (the air wires, which are rebuilt befo
 
 | Name | Type | Description |
 |------|------|-------------|
-| `airwires` | `array` of [`BoardAirWire`](@ref doc_rpc_api_type_BoardAirWire) | All air wires of the board. |
+| `airwires` | [`[BoardAirWire]`](@ref doc_rpc_api_type_BoardAirWire) | All air wires of the board. |
 
 
 **Permission:** `project:read`
@@ -1995,7 +1995,7 @@ Runs the check and return all emitted messages, together with their approved sta
 
 | Name | Type | Description |
 |------|------|-------------|
-| `messages` | `array` of [`RuleCheckMessage`](@ref doc_rpc_api_type_RuleCheckMessage) |  |
+| `messages` | [`[RuleCheckMessage]`](@ref doc_rpc_api_type_RuleCheckMessage) |  |
 
 
 **Permission:** `custom`
@@ -2012,7 +2012,7 @@ Set the approved state of multiple messages (bulk setter). The handles of a prev
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `messages` | `array` of `handle` | The object handles of the messages to modify. |
+| `messages` | `[handle]` | The object handles of the messages to modify. |
 | `approved` | `bool` | The approved state to set on all given messages. |
 
 **Result:** Empty map
@@ -2043,7 +2043,7 @@ Get all layers (color roles) which can be rendered for the given object, with th
 
 | Name | Type | Description |
 |------|------|-------------|
-| `layers` | `array` of [`GraphicsExportLayer`](@ref doc_rpc_api_type_GraphicsExportLayer) | All available layers, each with its default color. |
+| `layers` | [`[GraphicsExportLayer]`](@ref doc_rpc_api_type_GraphicsExportLayer) | All available layers, each with its default color. |
 
 
 **Permission:** `custom`
@@ -2063,8 +2063,8 @@ Render a schematic sheet, a board, a symbol or a package footprint into image fi
 | `format` | `string` (default: `png`) | Image format ("png", "jpg", "svg", "pdf", ...). |
 | `dpi` | `int` (default: `300`) | Resolution in pixels per inch (for pixmap formats). May be reduced automatically, see `max_size`. |
 | `max_size` | `int?` | Maximum size of the longest image side in pixels (for pixmap formats). If the image would be larger at the requested `dpi`, the resolution is reduced accordingly (see the `dpi` result). Useful to limit the amount of data, e.g. for AI agents. If omitted, the size is not limited. |
-| `region` | `array` of `Point` | Region to render, as two opposite corners `[<Point>, <Point>]` in scene coordinates (e.g. to render a detail at a high DPI). If omitted, the bounding rectangle of the whole content is rendered. |
-| `layers` | `array` of [`GraphicsExportLayer`](@ref doc_rpc_api_type_GraphicsExportLayer) | Layers to render, ordered from top-most to bottom-most (later layers are painted below earlier ones). If omitted, all default layers with their default colors are rendered (see `get_layers`). |
+| `region` | `[Point]` | Region to render, as two opposite corners `[<Point>, <Point>]` in scene coordinates (e.g. to render a detail at a high DPI). If omitted, the bounding rectangle of the whole content is rendered. |
+| `layers` | [`[GraphicsExportLayer]`](@ref doc_rpc_api_type_GraphicsExportLayer) | Layers to render, ordered from top-most to bottom-most (later layers are painted below earlier ones). If omitted, all default layers with their default colors are rendered (see `get_layers`). |
 | `footprint` | `uuid?` | The footprint to render (only for package editors). If omitted, the footprint currently shown in the editor is rendered. |
 | `flip` | `bool` (default: `false`) | If true, the rendering is mirrored horizontally, i.e. shows the bottom side as seen from below. Only supported for boards. |
 | `realistic` | `bool` (default: `false`) | If true, a realistic rendering will be done (solder resist, silkscreen, copper finish). Only supported for boards. |
@@ -2076,10 +2076,10 @@ Render a schematic sheet, a board, a symbol or a package footprint into image fi
 
 | Name | Type | Description |
 |------|------|-------------|
-| `files` | `array` of `binary` | Output files (image or PDF) in the requested format as binary blobs. |
-| `regions` | `array` of [`GraphicsExportRegion`](@ref doc_rpc_api_type_GraphicsExportRegion) | The scene region represented by each output file (same order as `files`), e.g. to map pixels back to scene coordinates. |
+| `files` | `[binary]` | Output files (image or PDF) in the requested format as binary blobs. |
+| `regions` | [`[GraphicsExportRegion]`](@ref doc_rpc_api_type_GraphicsExportRegion) | The scene region represented by each output file (same order as `files`), e.g. to map pixels back to scene coordinates. |
 | `dpi` | `int` | The resolution which was actually used (lower than the requested one if limited by `max_size`). |
-| `errors` | `array` of `string` | Any occurred rendering errors if the image could be rendered partially (delivered in a notification before the response). |
+| `errors` | `[string]` | Any occurred rendering errors if the image could be rendered partially (delivered in a notification before the response). |
 
 
 **Permission:** `custom`
@@ -2107,7 +2107,7 @@ List all output jobs of the project.
 
 | Name | Type | Description |
 |------|------|-------------|
-| `jobs` | `array` of [`OutputJobSummary`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs, in their configured order. |
+| `jobs` | [`[OutputJobSummary]`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs, in their configured order. |
 
 
 **Permission:** `project:read`
@@ -2131,7 +2131,7 @@ Add the default set of output jobs to the project (the same as the output jobs d
 
 | Name | Type | Description |
 |------|------|-------------|
-| `jobs` | `array` of [`OutputJobSummary`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs of the project afterwards. |
+| `jobs` | [`[OutputJobSummary]`](@ref doc_rpc_api_type_OutputJobSummary) | All output jobs of the project afterwards. |
 
 
 **Permission:** `project:write`
@@ -2148,7 +2148,7 @@ Run output jobs, writing the files into the output directory of the project. Not
 | Name | Type | Description |
 |------|------|-------------|
 | `obj` | `handle` | The opaque receiver handle of this method. |
-| `jobs` | `array` of `uuid` | UUIDs of the jobs to run. If omitted, all jobs of the project are run. |
+| `jobs` | `[uuid]` | UUIDs of the jobs to run. If omitted, all jobs of the project are run. |
 
 **Result:**
 
@@ -2157,8 +2157,8 @@ Run output jobs, writing the files into the output directory of the project. Not
 | Name | Type | Description |
 |------|------|-------------|
 | `directory` | `string` | Absolute path to the output directory. |
-| `paths` | `array` of `string` | Absolute paths of all written files. |
-| `warnings` | `array` of `string` | Warnings emitted while running the jobs. |
+| `paths` | `[string]` | Absolute paths of all written files. |
+| `warnings` | `[string]` | Warnings emitted while running the jobs. |
 
 
 **Permission:** `project:write`

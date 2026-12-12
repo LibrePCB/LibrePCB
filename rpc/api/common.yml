@@ -1,7 +1,7 @@
 # Data types which are shared by multiple classes. Types which are used
 # by only one class are specified in the file of that class instead.
 #
-# Note: The `S-Expression` and `uuid` types are not declared here since they are
+# Note: The `sexpr` and `uuid` types are not declared here since they are
 # no structs, see the schema notes in api.yml.
 
 enums:

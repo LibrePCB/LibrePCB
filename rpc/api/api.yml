@@ -35,12 +35,12 @@
 #
 # Schema notes:
 # - Types are from the protocol's value domain: null, bool, int (i64 or
-#   u64),
-#   float (f64), string, binary, array, map (with string keys). A struct is
-#   a map with the listed fields. `handle` is a special type: an *opaque*
-#   object handle (see the class descriptions). No msgpack extension
-#   types are used — everything is expressed with builtin types only
-#   (e.g. UUIDs are passed as 36-character strings).
+#   u64), float (f64), string, binary, map (with string keys), or `[T]`
+#   for an array of values of type `T`. A struct is a map with the listed
+#   fields. `handle` is a special type: an *opaque* object handle (see
+#   the class descriptions). No msgpack extension types are used —
+#   everything is expressed with builtin types only (e.g. UUIDs are
+#   passed as 36-character strings).
 # - The params of every method are a map. Methods which operate on an
 #   object instance declare their receiver handle explicitly as the first
 #   parameter, under the reserved name "obj" (without type/description).
@@ -51,9 +51,9 @@
 #   version to app version.
 # - Numeric conventions: Lengths are in nanometers (i64), angles in
 #   microdegrees (i64), if not stated otherwise. Exception: values inside
-#   `S-Expression` trees, see below.
+#   `sexpr` trees, see below.
 # - `uuid` is a UUID as 36-character string, `uuid?` the same or nil.
-# - `S-Expression` is an S-expression in the LibrePCB file format (e.g. a
+# - `sexpr` is an S-expression in the LibrePCB file format (e.g. a
 #   polygon, a symbol pin or a whole board), transferred as a tree of
 #   nested arrays instead of text:
 #   - A list node `(name child1 child2 ...)` is an array whose first item
@@ -87,10 +87,10 @@
 #   - `custom`: The scope depends on the arguments, e.g. a project or
 #     library element editor as `obj` handle (documented per method).
 # - Item editing: Editors which contain lists of items provide an `edit`
-#   method with the arguments `add` (array of S-Expression, new items with
-#   client-generated UUIDs), `update` (array of S-Expression, replacing the
-#   existing items with the same UUID in place) and `remove` (array of
-#   uuid). They are applied in this order (add, update, remove), all
+#   method with the arguments `add` ([sexpr], new items with
+#   client-generated UUIDs), `update` ([sexpr], replacing the
+#   existing items with the same UUID in place) and `remove` ([uuid]).
+#   They are applied in this order (add, update, remove), all
 #   together as a single undo command: Either the whole call succeeds, or
 #   nothing is modified. The item type is determined by the S-expression
 #   name (e.g. "polygon"). New UUIDs must be random (version 4) and must

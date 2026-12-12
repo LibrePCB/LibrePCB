@@ -75,7 +75,7 @@ fn rpc_index() -> String {
      with named params. Units: lengths in nanometers (1 mm = 1000000), angles \
      in microdegrees, points [x, y]. Editors are passed as opaque 'obj' \
      handles (from e.g. ProjectEditor.list / ProjectEditor.get). Values inside \
-     S-Expressions are nested arrays [name, child...] with strings in mm/degrees. \
+     sexpr trees are nested arrays [name, child...] with strings in mm/degrees. \
      Details per class: help('rpc:<Class>'), data types: help('rpc:Types').\n\n",
   );
   for line in RPC_API.lines() {

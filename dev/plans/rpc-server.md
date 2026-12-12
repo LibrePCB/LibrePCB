@@ -658,8 +658,7 @@ methods:
     params: []
     result:
       - name: projects
-        type: array
-        items: ProjectEditorSummary
+        type: [ProjectEditorSummary]
         description: All open projects
   - name: get                  # member → obj = the project handle
     description: Get project details
@@ -669,8 +668,8 @@ methods:
 ```
 
 - Types: `string`, `int` (i64), `float` (f64), `bool`, `binary`, `null`,
-  `array`, `map`, enum/struct references. Domain numeric conventions are
-  documented on the fields (e.g. "length in nanometers").
+  `[T]` (array of `T`), `map`, enum/struct references. Domain numeric
+  conventions are documented on the fields (e.g. "length in nanometers").
 - **Enums are strings on the wire**; the spec lists the allowed values and
   is the validation reference. Unknown enum string → payload-level error.
 - Per-function `since`: compared against `appVersion`

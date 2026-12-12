@@ -32,8 +32,7 @@ methods:
         default: '"0.1"'
         description: Library version.
       - name: dependencies
-        type: array
-        items: uuid
+        type: [uuid]
         default: "[]"
         description: >-
           UUIDs of libraries whose elements are used by this library (e.g.

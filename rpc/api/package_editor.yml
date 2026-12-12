@@ -64,8 +64,7 @@ methods:
         type: bool
         description: Whether the element is deprecated.
       - name: categories
-        type: array
-        items: uuid
+        type: [uuid]
         description: UUIDs of the package categories.
       - name: assembly_type
         type: PackageAssemblyType
@@ -105,18 +104,15 @@ methods:
           UUID of the footprint whose children are modified. If omitted (or
           nil), package-level items are modified.
       - name: add
-        type: array
-        items: S-Expression
+        type: [sexpr]
         default: "[]"
         description: Items to add.
       - name: update
-        type: array
-        items: S-Expression
+        type: [sexpr]
         default: "[]"
         description: Items to replace in place, identified by their UUID.
       - name: remove
-        type: array
-        items: uuid
+        type: [uuid]
         default: "[]"
         description: UUIDs of items to remove.
     result: []

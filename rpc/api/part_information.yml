@@ -22,8 +22,7 @@ methods:
       scheduled for fetching, they are returned in `skipped`.
     params:
       - name: parts
-        type: array
-        items: Part
+        type: [Part]
         description: >-
           The parts to query. MPN and manufacturer must not be empty.
           Duplicates are ignored.
@@ -37,7 +36,7 @@ methods:
           (it's up to the client to respect that setting).
     result:
       - name: content
-        type: S-Expression
+        type: sexpr
         description: >-
           All available information of the requested parts, as a
           `(parts (part ...) ...)` node in the format of the parts cache
@@ -45,8 +44,7 @@ methods:
           or fetching failed) are not contained. A `(results 0)` child
           means the API server does not know the part.
       - name: skipped
-        type: array
-        items: Part
+        type: [Part]
         description: >-
           The requested parts which are not cached and were not fetched due
           to `fetch` being false, the per-call limit or the quota.

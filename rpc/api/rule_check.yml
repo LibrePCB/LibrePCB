@@ -39,8 +39,7 @@ structs:
         type: bool
         description: Whether the message is currently approved.
       - name: locations
-        type: array
-        items: array
+        type: [array]
         description: >-
           The locations (areas) the message refers to, each as an array of
           `Vertex` (closed paths) in the coordinates of the checked
@@ -66,8 +65,7 @@ methods:
           the DRC, not for the other checks.
     result:
       - name: messages
-        type: array
-        items: RuleCheckMessage
+        type: [RuleCheckMessage]
 
   - name: set
     permission: custom
@@ -80,8 +78,7 @@ methods:
     params:
       - name: obj
       - name: messages
-        type: array
-        items: handle
+        type: [handle]
         description: The object handles of the messages to modify.
       - name: approved
         type: bool

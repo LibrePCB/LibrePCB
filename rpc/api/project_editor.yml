@@ -74,24 +74,19 @@ structs:
         type: bool
         description: Whether the project has unsaved changes (i.e. its undo stack is not clean).
       - name: attributes
-        type: array
-        items: S-Expression
+        type: [sexpr]
         description: The project attributes, as `attribute` S-expressions.
       - name: locale_order
-        type: array
-        items: string
+        type: [string]
         description: Locale order.
       - name: norm_order
-        type: array
-        items: string
+        type: [string]
         description: Norm order.
       - name: sheets
-        type: array
-        items: SchematicEditorSummary
+        type: [SchematicEditorSummary]
         description: All schematic sheets of the project.
       - name: boards
-        type: array
-        items: BoardEditorSummary
+        type: [BoardEditorSummary]
         description: All boards of the project.
 
   - name: SchematicEditorSummary
@@ -137,8 +132,7 @@ methods:
     params: []
     result:
       - name: projects
-        type: array
-        items: ProjectEditorSummary
+        type: [ProjectEditorSummary]
         description: All open projects, in the order of their editor tabs.
 
   - name: create
@@ -216,18 +210,15 @@ methods:
         type: string
         description: Project version.
       - name: attributes
-        type: array
-        items: S-Expression
+        type: [sexpr]
         description: >-
           Project attributes as `attribute` S-expressions (replaces all
           existing attributes).
       - name: locale_order
-        type: array
-        items: string
+        type: [string]
         description: Locale order.
       - name: norm_order
-        type: array
-        items: string
+        type: [string]
         description: Norm order.
     result: ProjectEditorDetails
 
@@ -260,7 +251,7 @@ methods:
       - name: obj
     result:
       - name: content
-        type: S-Expression
+        type: sexpr
         description: >-
           The complete circuit in its current state, as it would be written
           to the `circuit/circuit.lp` file.
@@ -293,7 +284,7 @@ methods:
         type: string
         description: Name of the library element (default locale).
       - name: content
-        type: S-Expression
+        type: sexpr
         description: >-
           The complete library element, as stored in its main file within
           the project (e.g. `library/sym/<uuid>/symbol.lp`).

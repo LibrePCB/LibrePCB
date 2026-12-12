@@ -24,8 +24,7 @@ methods:
         type: string
         description: The value, e.g. "{{RESISTANCE}}" or "LM358".
       - name: attributes
-        type: array
-        items: S-Expression
+        type: [sexpr]
         description: >-
           The attributes as `attribute` S-expressions (replaces all
           existing attributes).

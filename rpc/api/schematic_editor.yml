@@ -20,7 +20,7 @@ structs:
         type: string
         description: The schematic name.
       - name: content
-        type: S-Expression
+        type: sexpr
         description: >-
           The complete schematic in its current state, as it would be
           written to its `schematic.lp` file (symbols with their positions,
@@ -100,18 +100,15 @@ methods:
     params:
       - name: obj
       - name: add
-        type: array
-        items: S-Expression
+        type: [sexpr]
         default: "[]"
         description: Items to add.
       - name: update
-        type: array
-        items: S-Expression
+        type: [sexpr]
         default: "[]"
         description: Items to replace in place, identified by their UUID.
       - name: remove
-        type: array
-        items: uuid
+        type: [uuid]
         default: "[]"
         description: UUIDs of items to remove.
       - name: simplify

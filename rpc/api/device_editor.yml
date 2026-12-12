@@ -64,8 +64,7 @@ methods:
         type: bool
         description: Whether the element is deprecated.
       - name: categories
-        type: array
-        items: uuid
+        type: [uuid]
         description: UUIDs of the component categories.
       - name: component
         type: uuid
@@ -79,20 +78,17 @@ methods:
           pads of the new package (all unassigned). Applied before
           `pinout`.
       - name: pinout
-        type: array
-        items: DevicePadSignal
+        type: [DevicePadSignal]
         description: >-
           Signal assignments of pads to modify (pads not contained are kept
           as they are).
       - name: attributes
-        type: array
-        items: S-Expression
+        type: [sexpr]
         description: >-
           Attributes of the device as `attribute` S-expressions
           (replaces all existing attributes).
       - name: parts
-        type: array
-        items: S-Expression
+        type: [sexpr]
         description: >-
           Parts of the device as `part` S-expressions (replaces all existing
           parts).

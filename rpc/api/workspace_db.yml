@@ -37,8 +37,7 @@ methods:
         description: SQL query.
     result:
       - name: rows
-        type: array
-        items: map
+        type: [map]
         description: Result rows.
 
   - name: get
@@ -86,7 +85,7 @@ methods:
           File path to the library elements directory, relative to the
           workspace libraries root folder.
       - name: content
-        type: S-Expression
+        type: sexpr
         description: >-
           The complete library element, as stored in its main file (e.g.
           `symbol.lp`).

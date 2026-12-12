@@ -27,8 +27,7 @@ methods:
       - name: obj
     result:
       - name: jobs
-        type: array
-        items: OutputJobSummary
+        type: [OutputJobSummary]
         description: All output jobs, in their configured order.
 
   - name: add_defaults
@@ -42,8 +41,7 @@ methods:
       - name: obj
     result:
       - name: jobs
-        type: array
-        items: OutputJobSummary
+        type: [OutputJobSummary]
         description: All output jobs of the project afterwards.
 
   - name: run
@@ -56,8 +54,7 @@ methods:
     params:
       - name: obj
       - name: jobs
-        type: array
-        items: uuid
+        type: [uuid]
         description: >-
           UUIDs of the jobs to run. If omitted, all jobs of the project are
           run.
@@ -66,10 +63,8 @@ methods:
         type: string
         description: Absolute path to the output directory.
       - name: paths
-        type: array
-        items: string
+        type: [string]
         description: Absolute paths of all written files.
       - name: warnings
-        type: array
-        items: string
+        type: [string]
         description: Warnings emitted while running the jobs.

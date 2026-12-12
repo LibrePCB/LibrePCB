@@ -1,11 +1,16 @@
-{% macro type_link(t) -%}
-{%- set name = t.type if t is mapping else t -%}
-{%- if name in (spec.structs | map(attribute="name") | list) or name in (spec.enums | map(attribute="name") | list) -%}
-[`{{ name }}`](@ref doc_rpc_api_type_{{ name }})
-{%- elif name in ((spec.ext_types | map(attribute="name") | list) if spec.ext_types else []) -%}
-[`{{ name }}`](@ref doc_rpc_api_ext_types)
+{% macro type_link(t, array=False) -%}
+{%- if t is sequence and t is not string -%}
+{{ type_link(t[0], array=True) }}
 {%- else -%}
-`{{ name }}`
+{%- set name = t.type if t is mapping else t -%}
+{%- set label = '[' ~ name ~ ']' if array else name -%}
+{%- if name in (spec.structs | map(attribute="name") | list) or name in (spec.enums | map(attribute="name") | list) -%}
+[`{{ label }}`](@ref doc_rpc_api_type_{{ name }})
+{%- elif name in ((spec.ext_types | map(attribute="name") | list) if spec.ext_types else []) -%}
+[`{{ label }}`](@ref doc_rpc_api_ext_types)
+{%- else -%}
+`{{ label }}`
+{%- endif -%}
 {%- endif -%}
 {%- endmacro -%}
 
@@ -19,7 +24,7 @@
 {% if field.name == "obj" and not field.get("type") %}
 | `obj` | `handle` | The opaque receiver handle of this method. |
 {% else %}
-| `{{ field.name }}` | {{ type_link(field.type) }}{% if field.get("items") %} of {{ type_link(field.get("items")) }}{% endif %}{% if field.get("default") %} (default: `{{ field["default"] }}`){% endif %} | {{ field.description or "" }} |
+| `{{ field.name }}` | {{ type_link(field.type) }}{% if field.get("default") %} (default: `{{ field["default"] }}`){% endif %} | {{ field.description or "" }} |
 {% endif %}
 {% endfor %}
 {% endif %}

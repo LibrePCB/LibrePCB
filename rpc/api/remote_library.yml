@@ -43,8 +43,7 @@ methods:
     params: []
     result:
       - name: libraries
-        type: array
-        items: RemoteLibrarySummary
+        type: [RemoteLibrarySummary]
         description: >-
           All remote libraries, in an unspecified (but stable) order.
 
@@ -66,14 +65,12 @@ methods:
       wait for the library changes to appear in the database!
     params:
       - name: install
-        type: array
-        items: uuid
+        type: [uuid]
         description: >-
           UUIDs of libraries to install or update (may be empty). Unknown
           UUIDs are rejected.
       - name: uninstall
-        type: array
-        items: uuid
+        type: [uuid]
         description: >-
           UUIDs of libraries to uninstall (may be empty). A UUID must not
           be contained in both `install` and `uninstall`.

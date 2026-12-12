@@ -71,8 +71,7 @@ structs:
         type: bool
         description: Whether the symbol is mirrored.
       - name: pins
-        type: array
-        items: SymbolPinInstance
+        type: [SymbolPinInstance]
         description: All pins of the symbol.
 
 methods:
@@ -84,8 +83,7 @@ methods:
     result:
       - name: symbols
         description: All symbol instances.
-        type: array
-        items: SymbolInstanceDetails
+        type: [SymbolInstanceDetails]
 
   - name: get
     permission: project:read
@@ -157,8 +155,7 @@ methods:
           The value. If omitted, the default value of the component is
           used.
       - name: attributes
-        type: array
-        items: S-Expression
+        type: [sexpr]
         description: >-
           The attributes of the component instance as `attribute`
           S-expressions (replaces all of them). If omitted, the default

@@ -96,7 +96,7 @@ structs:
         type: bool
         description: Whether the editor is the currently active tab.
       - name: content
-        type: S-Expression
+        type: sexpr
         description: >-
           The complete library element in its current state (including
           unsaved modifications), as it would be written to its main file
@@ -112,8 +112,7 @@ methods:
     params: []
     result:
       - name: editors
-        type: array
-        items: LibraryElementEditorSummary
+        type: [LibraryElementEditorSummary]
         description: All open library element editors.
 
   - name: open

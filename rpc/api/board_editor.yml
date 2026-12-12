@@ -20,7 +20,7 @@ structs:
         type: string
         description: The board name.
       - name: content
-        type: S-Expression
+        type: sexpr
         description: >-
           The complete board in its current state, as it would be written
           to its `board.lp` file (settings, design rules, DRC settings,
@@ -36,14 +36,12 @@ structs:
         type: string
         description: The layer ID, e.g. "top_cu".
       - name: outlines
-        type: array
-        items: array
+        type: [array]
         description: >-
           The outlines of the copper area, each as an array of `Vertex`
           (closed paths).
       - name: holes
-        type: array
-        items: array
+        type: [array]
         description: >-
           The holes of the pad, each as `[<diameter>, <path>]` where
           `<diameter>` is a `Length` and `<path>` an array of `Vertex` (a
@@ -89,8 +87,7 @@ structs:
         type: bool
         description: Whether the pad is mirrored (i.e. on the bottom side).
       - name: geometries
-        type: array
-        items: BoardPadGeometry
+        type: [BoardPadGeometry]
         description: The pad geometry on every layer it exists on.
 
   - name: BoardAirWire
@@ -151,14 +148,14 @@ methods:
         type: Length
         description: PCB thickness.
       - name: design_rules
-        type: S-Expression
+        type: sexpr
         description: >-
           The design rules (defaults for new traces and vias, stop mask,
           solder paste, ...) as `design_rules` node, as contained in the
           `get` result. To change single values, modify the node from
           `get` and pass it back (all values are replaced).
       - name: drc_settings
-        type: S-Expression
+        type: sexpr
         description: >-
           The DRC settings (minimum clearances, widths, drill diameters,
           ...) as `design_rule_check` node, as contained in the `get`
@@ -217,18 +214,15 @@ methods:
           UUID of the device (i.e. of its component instance) whose texts
           are modified. If omitted (or nil), board items are modified.
       - name: add
-        type: array
-        items: S-Expression
+        type: [sexpr]
         default: "[]"
         description: Items to add.
       - name: update
-        type: array
-        items: S-Expression
+        type: [sexpr]
         default: "[]"
         description: Items to replace in place, identified by their UUID.
       - name: remove
-        type: array
-        items: uuid
+        type: [uuid]
         default: "[]"
         description: UUIDs of items to remove.
       - name: simplify
@@ -250,8 +244,7 @@ methods:
       - name: obj
     result:
       - name: pads
-        type: array
-        items: BoardPad
+        type: [BoardPad]
         description: All pads of the board.
 
   - name: get_airwires
@@ -263,8 +256,7 @@ methods:
       - name: obj
     result:
       - name: airwires
-        type: array
-        items: BoardAirWire
+        type: [BoardAirWire]
         description: All air wires of the board.
 
   - name: rebuild_planes
