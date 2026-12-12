@@ -264,6 +264,7 @@ public:
   void copyFrom(const Board& other);
   void addToProject();
   void removeFromProject();
+  std::unique_ptr<SExpression> serialize() const;
   void save();
 
   // Operator Overloadings

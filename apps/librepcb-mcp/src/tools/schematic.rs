@@ -161,10 +161,10 @@ fn parse_value(ty: &str, text: &str) -> Option<(String, String)> {
   Some((format!("{number}"), format!("{prefix}{base}")))
 }
 
-/// Build the attributes of a component instance: the given name->value
+/// Build the `attributes` argument of the RPC API: The given name->value
 /// pairs (typed according to the library component) merged into `base`
-/// (the current or default attributes).
-fn attributes(mut base: Vec<J>, lib_cmp: Option<&S>, values: &J) -> R<Vec<J>> {
+/// (the current or default attributes), as `attribute` S-expressions.
+fn attributes(mut base: Vec<J>, lib_cmp: Option<&S>, values: &J) -> R<J> {
   let Some(map) = values.as_object() else {
     bail!("'attributes' must be an object.");
   };
@@ -190,7 +190,7 @@ fn attributes(mut base: Vec<J>, lib_cmp: Option<&S>, values: &J) -> R<Vec<J>> {
       None => base.push(attr),
     }
   }
-  Ok(base)
+  Ok(model::attributes_sexpr(&base))
 }
 
 /// The part (MPN) to order for a device: one of its library parts, or a
@@ -326,7 +326,7 @@ fn parts_add_impl(ctx: &Ctx, prj: &model::Project, args: &J) -> R<Out> {
     }
     if let Some(attrs) = p.get("attributes").filter(|v| !v.is_null()) {
       params["attributes"] =
-        json!(attributes(model::attributes(&cmp), Some(&cmp), attrs)?);
+        attributes(model::attributes(&cmp), Some(&cmp), attrs)?;
     }
     let first = ctx.rpc("SymbolInstance/add", params)?;
     added_symbols.push(first["uuid"].as_str().unwrap_or("").to_string());
@@ -425,7 +425,7 @@ fn parts_modify_impl(ctx: &Ctx, prj: &model::Project, args: &J) -> R<Out> {
         model::prj_lib_get(ctx, &prj.obj, "component", &comp.lib_component)
           .ok();
       set["attributes"] =
-        json!(attributes(comp.attributes.clone(), lib.as_ref(), attrs)?);
+        attributes(comp.attributes.clone(), lib.as_ref(), attrs)?;
       changed = true;
     }
     match p.get("device") {

@@ -1,0 +1,92 @@
+name: WorkspaceDb
+description: >-
+  The library database of the currently opened workspace.
+
+  IMPORTANT: After the app startup, and after each modification of the
+  local or remote libraries (install/remove/create/edit), call `wait()`
+  before accessing the database again. Otherwise, the database may not
+  reflect the changes yet, i.e. returns outdated information.
+since: "2.2.0"
+
+methods:
+  - name: wait
+    permission: none
+    description: >-
+      Wait for the library rescan to complete. If the database is already
+      up-to-date, this method returns immediately. If a scan is currently
+      in progress or scheduled, the method blocks until the scan finished.
+      During the scan, progress notifications will be emitted.
+    params: []
+    result: []
+
+  - name: query_sql
+    permission: library:read
+    description: >-
+      Query the SQLite database directly (read-only). To inspect the
+      database scheme, you may use this query:
+      Only queries starting with `SELECT` or `WITH` are allowed.
+
+          SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL
+
+      ATTENTION: This is a low-level, unstable method! The SQLite database
+      scheme may change between LibrePCB releases without notice. This
+      method may be removed in future.
+    params:
+      - name: query
+        type: string
+        description: SQL query.
+    result:
+      - name: rows
+        type: array
+        items: map
+        description: Result rows.
+
+  - name: get
+    permission: library:read
+    description: >-
+      Get the content of a specific library element (e.g. to inspect the
+      pins of a symbol or the signals of a component). This accesses not
+      only the database, but also loads the library element from disk.
+      So this is a more heavy operation and may take a few milliseconds
+      up to maybe a second. The data will be cached - any further call
+      on the same library element will be responded from memory, as long
+      as no library rescan was started in the mean time (rescan invalidates
+      the cache). Note that unsaved modifications in open library element
+      editors are not contained (use `LibraryElementEditor.get` instead).
+    params:
+      - name: type
+        type: LibraryElementType
+        description: Type of the library element.
+      - name: path
+        type: string?
+        description: >-
+          File path to the library element directory, relative to the
+          workspace libraries root folder (it must be located within). If
+          omitted, the `uuid` argument must be passed instead.
+      - name: uuid
+        type: uuid?
+        description: >-
+          UUID of the library element. If there exist multiple library
+          elements with that UUID, the one with the highest version number
+          will be returned. If omitted, the `path` argument must be passed
+          instead.
+    result:
+      - name: uuid
+        type: uuid
+        description: UUID of the library element.
+      - name: version
+        type: string
+        description: Version of the library element.
+      - name: name
+        type: string
+        description: Name of the library element (default locale).
+      - name: path
+        type: string
+        description: >-
+          File path to the library elements directory, relative to the
+          workspace libraries root folder.
+      - name: content
+        type: S-Expression
+        description: >-
+          The complete library element, as stored in its main file (e.g.
+          `symbol.lp`).

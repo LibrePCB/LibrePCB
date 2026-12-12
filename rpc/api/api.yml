@@ -1,0 +1,317 @@
+# LibrePCB RPC API specification (single source of truth)
+#
+# The files in this directory describe the RPC API of the LibrePCB RPC
+# server, i.e. the classes (with their methods), the involved data types
+# and the error types. The wire protocol (msgpack, framing, envelope,
+# handshake) is specified in dev/plans/rpc-server.md and documented in
+# dev/doxygen/pages/rpc_server.md (protocol) and
+# dev/doxygen/pages/rpc_api.md (generated API reference).
+#
+# This file is the root of the specification: It contains the metadata,
+# the permission scopes and levels, the error types and the list of files
+# to include. Each included file contains either the types which are
+# shared by multiple classes (common.yml), or exactly one class with its
+# methods and the types which only this class uses.
+#
+# Top-level keys:
+# - `format`: The format of this specification itself, as "MAJOR.MINOR"
+#   (only bumped when the file structure changes in a way which requires
+#   consumers like rpc/gen.py to be adapted).
+# - `protocol`: The version of the wire protocol which this file describes,
+#   as a monotonic integer (see the negotiation rules in
+#   dev/doxygen/pages/rpc_server.md).
+# - `errors`: All error types of the protocol, with their codes.
+# - `permissions`: The permission scopes and levels.
+# - `includes`: The specification files to include, in the order in which
+#   they are documented. Files which are not listed here are ignored.
+#
+# Consumers:
+# - The documentation generator (rpc/gen.py).
+# - Client authors: Read these files to know which methods exist, and
+#   compare each method's `since` with the `version` reported by the
+#   server's `authenticate` method to know which ones are available on a
+#   given server (functions added after the revision of your spec files are
+#   unknown to you, which is fine — calling them results in error 31).
+#
+# Schema notes:
+# - Types are from the protocol's value domain: null, bool, int (i64 or
+#   u64),
+#   float (f64), string, binary, array, map (with string keys). A struct is
+#   a map with the listed fields. `handle` is a special type: an *opaque*
+#   object handle (see the class descriptions). No msgpack extension
+#   types are used — everything is expressed with builtin types only
+#   (e.g. UUIDs are passed as 36-character strings).
+# - The params of every method are a map. Methods which operate on an
+#   object instance declare their receiver handle explicitly as the first
+#   parameter, under the reserved name "obj" (without type/description).
+#   Handles are opaque values: Clients obtain them from responses
+#   (embedded under the reserved "obj" key) and must pass them back
+#   unchanged, without making any assumptions about their type or value.
+#   The representation may change from command to command and from app
+#   version to app version.
+# - Numeric conventions: Lengths are in nanometers (i64), angles in
+#   microdegrees (i64), if not stated otherwise. Exception: values inside
+#   `S-Expression` trees, see below.
+# - `uuid` is a UUID as 36-character string, `uuid?` the same or nil.
+# - `S-Expression` is an S-expression in the LibrePCB file format (e.g. a
+#   polygon, a symbol pin or a whole board), transferred as a tree of
+#   nested arrays instead of text:
+#   - A list node `(name child1 child2 ...)` is an array whose first item
+#     is the name (string), followed by its children.
+#   - Token and string leaf nodes are both strings. Numbers are therefore
+#     strings too and follow the file format units (lengths in
+#     millimeters, angles in degrees), e.g. "0.25".
+#   - Line breaks are dropped (they carry no meaning).
+#   Example: (circle 1a0c... (layer sym_outlines) (width 0.2) ...) is sent
+#   as ["circle", "1a0c...", ["layer", "sym_outlines"], ["width", "0.2"],
+#   ...]. The structure of each node is exactly the one of the file
+#   format of the running application version (unstable!).
+# - Object handles are only used for editors (open projects, schematics,
+#   boards and library element editor tabs). Everything within an editor
+#   is addressed by UUID.
+# - `permission` (mandatory for every method): The minimum permission
+#   which the method requires, so clients know which calls may be denied
+#   or need a confirmation by the user (see the permissions section of the
+#   transport protocol documentation, and the scopes and levels in the
+#   `permissions` of this file). The permissions are checked by the
+#   command handlers,
+#   and the server verifies that they checked at least the specified ones
+#   (the method fails with an internal error otherwise):
+#   - `none`: Always allowed.
+#   - A permission "<scope>:<level>" (e.g. "project:write"): Required for
+#     the project or library of the `obj` handle (e.g. the project of a
+#     board editor), or of the path argument, otherwise for the whole
+#     scope. Some methods require a higher level depending on their
+#     arguments or the state (documented per method).
+#   - A list of permissions: All of them are required.
+#   - `custom`: The scope depends on the arguments, e.g. a project or
+#     library element editor as `obj` handle (documented per method).
+# - Item editing: Editors which contain lists of items provide an `edit`
+#   method with the arguments `add` (array of S-Expression, new items with
+#   client-generated UUIDs), `update` (array of S-Expression, replacing the
+#   existing items with the same UUID in place) and `remove` (array of
+#   uuid). They are applied in this order (add, update, remove), all
+#   together as a single undo command: Either the whole call succeeds, or
+#   nothing is modified. The item type is determined by the S-expression
+#   name (e.g. "polygon"). New UUIDs must be random (version 4) and must
+#   not exist yet, otherwise the call fails. To replace an item by a
+#   different one (e.g. a schematic net segment), add the new item and
+#   remove the old one in the same call.
+
+format: "0.1"
+protocol: 1
+
+# ---------------------------------------------------------------------------
+# Errors
+# ---------------------------------------------------------------------------
+
+errors:
+  # Transport errors
+
+  - code: 10
+    name: InvalidMessage
+    message: Message decoding failed
+    description: >-
+      The received message could not be decoded (invalid MessagePack or a
+      truncated value), so the stream framing is broken and the connection
+      is closed without a response.
+
+  - code: 11
+    name: MessageTooLarge
+    message: Message too large
+    description: >-
+      The received message exceeded the maximum size of 32 MiB, so the
+      connection is closed without a response.
+
+  # Protocol errors
+
+  - code: 20
+    name: InvalidRequest
+    message: Invalid request
+    description: >-
+      The request doesn't conform to the message envelope.
+
+  # Command dispatching errors
+
+  - code: 30
+    name: Unauthenticated
+    message: Connection is not authenticated
+    description: >-
+      A request other than `initialize` or `authenticate` was sent on a
+      connection which is not authenticated yet.
+
+  - code: 31
+    name: MethodNotFound
+    message: Method not found
+    description: >-
+      The method was not found, e.g. because it was added in a newer
+      application version than the running one, or the method has been removed
+      from the application and is no longer available.
+
+  #- code: 32
+  #  name: MethodNotAvailable
+  #  message: Method not available
+  #  description: >-
+  #    The method exists, but is currently not available. This may be the case
+  #    if the application is in a state where the requested functionality does
+  #    not exist.
+
+  - code: 33
+    name: AccessDenied
+    message: Access denied
+    description: >-
+      The authentication failed (e.g. because the provided proof or token
+      was invalid, or the connection request was denied by the user), or
+      the client lacks a permission for the requested operation (not
+      granted to the client, or denied by the user). In the latter case,
+      the error has the additional properties `scope` (the missing
+      permission, e.g. "project:write") and `path` (the affected project
+      or library, relative to the workspace if located in it; "*" for the
+      whole scope). Do not retry the operation without asking the user to
+      grant the permission.
+
+  - code: 39
+    name: InternalError
+    message: Internal error
+    description: >-
+      An unexpected internal error occurred, e.g. a command handler
+      returned invalid data. This is a bug in LibrePCB, please open an issue
+      on GitHub.
+
+  # Command parsing errors
+
+  - code: 40
+    name: InvalidArgs
+    message: Invalid method arguments
+    description: >-
+      The method arguments are invalid, e.g. wrong value types, missing required
+      arguments, invalid values, or unknown enum values.
+
+  - code: 41
+    name: InvalidHandle
+    message: Invalid object handle
+    description: >-
+      The provided object handle is invalid or has expired (e.g. object was
+      deleted in the mean time). For example, this error is returned when
+      accessing a project after it has been closed.
+
+  # Generic command execution errors
+
+  - code: 50
+    name: UnexpectedState
+    message: Unexpected state
+    description: >-
+      The command is not valid for the current state of the application. Check
+      which preconditions need to be met for executing this command.
+
+  - code: 99
+    name: Cancelled
+    message: Request cancelled
+    description: >-
+      The request was cancelled by the client and the command stopped its
+      work when it could. Note that if the work already completed, the
+      normal result is sent instead (exactly one response per request).
+
+  # Application-specific command execution errors
+
+  - code: 100
+    name: CommandFailed
+    message: Command failed
+    description: >-
+      The command execution failed in an unspecified way, i.e. none of the
+      specific error codes fit. The message contains details about the failure.
+
+# ---------------------------------------------------------------------------
+# Permissions
+# ---------------------------------------------------------------------------
+
+# Permissions of RPC clients (see the permissions section of the transport
+# protocol documentation).
+#
+# A permission is a scope with a level, e.g. "project:write". Every client
+# has a level per scope (chosen by the user), optionally raised for single
+# directories (e.g. a project created by the client). The levels are
+# ordered, each level includes all lower levels.
+
+permissions:
+  levels:
+    - name: none
+      description: >-
+        No access at all.
+    - name: read
+      description: >-
+        Read access, without modifying anything.
+    - name: write
+      description: >-
+        Create and modify things (includes `read`).
+    - name: admin
+      description: >-
+        Irreversible operations, e.g. deleting things (includes `write`).
+
+  scopes:
+    - name: project
+      title: Projects
+      path: >-
+        The project directory.
+      read: >-
+        Open projects, read their content, render them, run checks, query
+        part information.
+      write: >-
+        Create, modify and save projects, undo/redo, run output jobs, order
+        PCBs, close projects with unsaved changes.
+      admin: >-
+        Discard auto-save backups when opening projects.
+
+    - name: library
+      title: Libraries
+      path: >-
+        The library directory (the permissions apply to all elements of
+        the library). Only libraries in the workspace's libraries directory
+        are accessible, and only local libraries can be modified.
+      read: >-
+        Read installed libraries and their elements, query the workspace
+        library database.
+      write: >-
+        Create local libraries, create and modify their elements.
+      admin: >-
+        Delete library elements and libraries.
+
+    - name: remote_library
+      title: Remote Libraries
+      path: >-
+        None (the permissions always apply to all remote libraries).
+      read: >-
+        List the libraries available online.
+      write: >-
+        Install and update remote libraries, and uninstall libraries which
+        are still available online.
+      admin: >-
+        Uninstall libraries which are not available online (anymore).
+
+# ---------------------------------------------------------------------------
+# Includes
+# ---------------------------------------------------------------------------
+
+includes:
+  - common.yml
+  - protocol.yml
+  - workspace_db.yml
+  - remote_library.yml
+  - part_information.yml
+  - library.yml
+  - library_element_editor.yml
+  - symbol_editor.yml
+  - package_editor.yml
+  - component_editor.yml
+  - device_editor.yml
+  - project_editor.yml
+  - net.yml
+  - component_instance.yml
+  - schematic_editor.yml
+  - symbol_instance.yml
+  - board_editor.yml
+  - device_instance.yml
+  - undo_stack.yml
+  - rule_check.yml
+  - graphics_export.yml
+  - output_jobs.yml

@@ -1,0 +1,174 @@
+name: LibraryElementEditor
+description: >-
+  A library element (symbol, package, component or device) opened in an
+  editor tab of the application. The handle refers to the editor tab: It
+  becomes invalid when the tab is closed (also if closed by the user). Each
+  editor has its own undo stack (see `UndoStack`), and all modifications are
+  done on that stack, visible to the user in the editor.
+
+  This class provides the operations common to all library element types.
+  The type-specific operations are provided by `SymbolEditor`,
+  `PackageEditor`, `ComponentEditor` and `DeviceEditor`, which take the
+  same handle.
+
+  Modifications fail if the user currently has an active editor tool
+  (e.g. drawing a polygon), or if the library is read-only (e.g. a remote
+  library).
+since: "2.2.0"
+
+structs:
+  - name: LibraryElementEditorSummary
+    description: A summary of an open library element editor.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the editor.
+      - name: type
+        type: LibraryElementType
+        description: >-
+          The type of the edited library element (only symbol, package,
+          component or device).
+      - name: uuid
+        type: uuid
+        description: The UUID of the library element.
+      - name: name
+        type: string
+        description: The (default) name of the library element.
+      - name: path
+        type: string
+        description: >-
+          File path to the library elements directory, relative to the
+          workspace libraries root folder. For new elements, this is the
+          path where it will be saved to.
+      - name: library
+        type: string
+        description: >-
+          File path to the library directory which contains the element,
+          relative to the workspace libraries root folder.
+      - name: new
+        type: bool
+        description: Whether the element has never been saved yet.
+      - name: dirty
+        type: bool
+        description: Whether the editor has unsaved changes.
+      - name: writable
+        type: bool
+        description: >-
+          Whether the element can be modified (false e.g. for elements of
+          remote libraries).
+      - name: current
+        type: bool
+        description: >-
+          Whether the editor is the currently active tab in its window, i.e.
+          the element the user is currently looking at.
+
+  - name: LibraryElementEditorDetails
+    description: Details about an open library element editor.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the editor.
+      - name: type
+        type: LibraryElementType
+        description: The type of the edited library element.
+      - name: uuid
+        type: uuid
+        description: The UUID of the library element.
+      - name: name
+        type: string
+        description: The (default) name of the library element.
+      - name: path
+        type: string
+        description: See `LibraryElementEditorSummary`.
+      - name: library
+        type: string
+        description: See `LibraryElementEditorSummary`.
+      - name: new
+        type: bool
+        description: Whether the element has never been saved yet.
+      - name: dirty
+        type: bool
+        description: Whether the editor has unsaved changes.
+      - name: writable
+        type: bool
+        description: Whether the element can be modified.
+      - name: current
+        type: bool
+        description: Whether the editor is the currently active tab.
+      - name: content
+        type: S-Expression
+        description: >-
+          The complete library element in its current state (including
+          unsaved modifications), as it would be written to its main file
+          (e.g. `package.lp`). It contains all metadata and all items with
+          their UUIDs, which are needed for `edit`.
+
+methods:
+  - name: list
+    permission: library:read
+    description: >-
+      List all open library element editors (of all windows), e.g. to find
+      the element the user is currently working on.
+    params: []
+    result:
+      - name: editors
+        type: array
+        items: LibraryElementEditorSummary
+        description: All open library element editors.
+
+  - name: open
+    permission: library:read
+    description: >-
+      Open an existing library element in an editor tab. If the element is
+      already open, nothing is changed and the already open editor is
+      returned.
+      Permissions: `library:read` for the library of the element.
+    params:
+      - name: type
+        type: LibraryElementType
+        description: >-
+          Type of the library element (only symbol, package, component or
+          device).
+      - name: path
+        type: string?
+        description: >-
+          File path to the library element directory, relative to the
+          workspace libraries root folder (it must be located within). If
+          omitted, the `uuid` argument must be passed instead.
+      - name: uuid
+        type: uuid?
+        description: >-
+          UUID of the library element. If there exist multiple library
+          elements with that UUID, the one with the highest version number
+          is opened. If omitted, the `path` argument must be passed
+          instead.
+    result: LibraryElementEditorSummary
+
+  - name: get
+    permission: library:read
+    description: Get the current state of a library element editor.
+    params:
+      - name: obj
+    result: LibraryElementEditorDetails
+
+  - name: save
+    permission: library:write
+    description: >-
+      Save the library element to disk (into its library). Afterwards,
+      call `WorkspaceDb.wait()` before using the element in projects or
+      other library elements.
+    params:
+      - name: obj
+    result: LibraryElementEditorSummary
+
+  - name: close
+    permission: library:read
+    description: >-
+      Close the editor tab. Attention: Unsaved changes are discarded
+      (call `save` first, if desired). New elements which were never saved
+      are lost.
+      Permissions: `library:read`, or `library:write` if there are unsaved
+      changes.
+    params:
+      - name: obj
+    result: []

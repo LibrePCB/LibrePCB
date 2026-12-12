@@ -903,8 +903,8 @@ pub fn set_properties(ctx: &Ctx, ed: &J, set: &J) -> R<()> {
       ("component", "schematic_only" | "default_value" | "prefix") => {
         value.clone()
       }
-      ("component" | "device", "attributes") => J::Array(
-        value
+      ("component" | "device", "attributes") => {
+        let attrs: Vec<J> = value
           .as_array()
           .ok_or("'attributes' must be an array.")?
           .iter()
@@ -915,8 +915,9 @@ pub fn set_properties(ctx: &Ctx, ed: &J, set: &J) -> R<()> {
             }
             a
           })
-          .collect(),
-      ),
+          .collect();
+        model::attributes_sexpr(&attrs)
+      }
       ("device", "component") => {
         json!(lib_find(ctx, "component", value.as_str().unwrap_or(""))?.0)
       }

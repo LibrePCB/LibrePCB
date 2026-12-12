@@ -1,0 +1,29 @@
+# Data types which are shared by multiple classes. Types which are used
+# by only one class are specified in the file of that class instead.
+#
+# Note: The `S-Expression` and `uuid` types are not declared here since they are
+# no structs, see the schema notes in api.yml.
+
+enums:
+  - name: LibraryElementType
+    description: The type of a library element.
+    values:
+      - name: library
+      - name: component_category
+      - name: package_category
+      - name: symbol
+      - name: package
+      - name: component
+      - name: device
+      - name: organization
+
+structs:
+  - name: Part
+    description: A manufacturer part (MPN).
+    fields:
+      - name: mpn
+        type: string
+        description: Manufacturer part number.
+      - name: manufacturer
+        type: string
+        description: Manufacturer name.

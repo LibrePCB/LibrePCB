@@ -188,6 +188,8 @@ MainWindow::MainWindow(GuiApplication& app,
   d.set_notifications_progress_index(
       mApp.getNotifications().getCurrentProgressIndex());
   d.set_notifications_shown(false);
+  d.set_rpc_clients_index(0);
+  d.set_rpc_clients_shown(false);
   d.set_project_preview_rendering(false);
 
   // Bind global data to signals.
@@ -476,6 +478,14 @@ void MainWindow::addTab(std::shared_ptr<WindowTab> tab, int section, int index,
   }
 }
 
+std::shared_ptr<WindowTab> MainWindow::getCurrentTab() noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  if (auto s = mSections->value(d.get_current_section_index())) {
+    return s->getCurrentTab();
+  }
+  return nullptr;
+}
+
 std::shared_ptr<WindowTab> MainWindow::removeTab(
     int section, int tab, bool* wasCurrentTab,
     bool* wasCurrentSection) noexcept {
@@ -546,6 +556,11 @@ void MainWindow::setCurrentLibrary(int index) noexcept {
 void MainWindow::setCurrentProject(int index) noexcept {
   const ui::Data& d = mWindow->global<ui::Data>();
   d.invoke_set_current_project(index);
+}
+
+int MainWindow::getCurrentProjectIndex() const noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  return d.get_current_project_index();
 }
 
 void MainWindow::openLibraryTab(const FilePath& fp, bool wizardMode) noexcept {

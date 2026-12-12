@@ -35,10 +35,13 @@
  ******************************************************************************/
 namespace librepcb {
 
+class BI_NetSegment;
+class BI_Plane;
 class Board;
 class Project;
 class ProjectLibrary;
 class SExpression;
+class SI_NetSegment;
 class Schematic;
 class TransactionalDirectory;
 
@@ -82,6 +85,14 @@ public:
   const std::optional<MigrationLog>& getMigrationLog() const noexcept {
     return mMigrationLog;
   }
+
+  // Static Methods (also used to create items from S-expressions, e.g. by the
+  // RPC interface; the returned objects are not added yet)
+  static SI_NetSegment* createSchematicNetSegment(Schematic& s,
+                                                  const SExpression& node);
+  static BI_NetSegment* createBoardNetSegment(Board& b,
+                                              const SExpression& node);
+  static BI_Plane* createBoardPlane(Board& b, const SExpression& node);
 
   // Operator Overloadings
   ProjectLoader& operator=(const ProjectLoader& rhs) = delete;

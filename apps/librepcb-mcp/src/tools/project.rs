@@ -313,7 +313,7 @@ fn set(ctx: &Ctx, args: &J) -> R<Out> {
       .iter()
       .map(|(k, v)| json!({"name": k, "type": "string", "value": v.as_str().unwrap_or(""), "unit": null}))
       .collect();
-    params.insert("attributes".into(), J::Array(list));
+    params.insert("attributes".into(), model::attributes_sexpr(&list));
   }
   let mut done = Vec::new();
   if !params.is_empty() {

@@ -1,0 +1,75 @@
+name: OutputJobs
+description: >-
+  Generate production data (Gerber/Excellon, PDFs, pick&place, BOM,
+  archives, ...) with the output jobs of a project. The handle is a
+  `ProjectEditor` handle.
+since: "2.2.0"
+
+structs:
+  - name: OutputJobSummary
+    description: A summary of an output job.
+    fields:
+      - name: uuid
+        type: uuid
+        description: The output job UUID.
+      - name: type
+        type: string
+        description: The output job type, e.g. "gerber_excellon".
+      - name: name
+        type: string
+        description: The output job name.
+
+methods:
+  - name: list
+    permission: project:read
+    description: List all output jobs of the project.
+    params:
+      - name: obj
+    result:
+      - name: jobs
+        type: array
+        items: OutputJobSummary
+        description: All output jobs, in their configured order.
+
+  - name: add_defaults
+    permission: project:write
+    description: >-
+      Add the default set of output jobs to the project (the same as the
+      output jobs dialog of the application adds), e.g. for a new project
+      which has no output jobs yet. The jobs are added as one undo command;
+      save the project to keep them.
+    params:
+      - name: obj
+    result:
+      - name: jobs
+        type: array
+        items: OutputJobSummary
+        description: All output jobs of the project afterwards.
+
+  - name: run
+    permission: project:write
+    description: >-
+      Run output jobs, writing the files into the output directory of the
+      project. Note that planes are not rebuilt automatically, call
+      `BoardEditor.rebuild_planes` before if needed. This blocks the
+      application until all jobs are finished, which may take some time.
+    params:
+      - name: obj
+      - name: jobs
+        type: array
+        items: uuid
+        description: >-
+          UUIDs of the jobs to run. If omitted, all jobs of the project are
+          run.
+    result:
+      - name: directory
+        type: string
+        description: Absolute path to the output directory.
+      - name: paths
+        type: array
+        items: string
+        description: Absolute paths of all written files.
+      - name: warnings
+        type: array
+        items: string
+        description: Warnings emitted while running the jobs.

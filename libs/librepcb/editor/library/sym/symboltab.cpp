@@ -811,6 +811,14 @@ bool SymbolTab::requestClose() noexcept {
   }
 }
 
+LibraryBaseElement* SymbolTab::getLibraryElement() noexcept {
+  return mSymbol.get();
+}
+
+Symbol& SymbolTab::getSymbol() noexcept {
+  return *mSymbol;
+}
+
 /*******************************************************************************
  *  IF_GraphicsViewEventHandler Methods
  ******************************************************************************/
@@ -1656,43 +1664,47 @@ void SymbolTab::commitUiData() noexcept {
 
 bool SymbolTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mSymbol->setMessageApprovals(mSymbol->getMessageApprovals() -
-                                 mDisappearedApprovals);
-
-    mSymbol->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Symbol>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mSymbol->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mSymbol->saveTo(dir);
-    }
-    mSymbol->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    memorizeInterface();
-    updateWatchedFiles();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-    if (mWizardMode && (mCurrentPageIndex == 0)) {
-      ++mCurrentPageIndex;
-      mWizardMode = false;
-      scheduleChecks();
-    }
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
     refreshUiData();
     return false;
   }
+}
+
+void SymbolTab::saveNonInteractive() {
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronosuly.
+  runChecks();
+  mSymbol->setMessageApprovals(mSymbol->getMessageApprovals() -
+                               mDisappearedApprovals);
+
+  mSymbol->save();
+  if (isPathOutsideLibDir()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Symbol>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mSymbol->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mSymbol->saveTo(dir);
+  }
+  mSymbol->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  memorizeInterface();
+  updateWatchedFiles();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
+  if (mWizardMode && (mCurrentPageIndex == 0)) {
+    ++mCurrentPageIndex;
+    mWizardMode = false;
+    scheduleChecks();
+  }
+  refreshUiData();
 }
 
 void SymbolTab::memorizeInterface() noexcept {

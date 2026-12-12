@@ -1,0 +1,320 @@
+name: BoardEditor
+description: >-
+  A board of an open project. The handles are obtained from
+  `ProjectEditor.get`. A handle becomes invalid when the board is removed
+  or the project is closed. All modifications are done on the project's
+  undo stack.
+since: "2.2.0"
+
+structs:
+  - name: BoardEditorDetails
+    description: Details about a board.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the board.
+      - name: uuid
+        type: uuid
+        description: The board UUID.
+      - name: name
+        type: string
+        description: The board name.
+      - name: content
+        type: S-Expression
+        description: >-
+          The complete board in its current state, as it would be written
+          to its `board.lp` file (settings, design rules, DRC settings,
+          devices with their placement, net segments with their vias,
+          junctions and traces, planes, zones, polygons including the board
+          outline and cutouts, texts and holes). Pad geometries are not
+          contained, see `get_pads`.
+
+  - name: BoardPadGeometry
+    description: The geometry of a pad on one layer, in board coordinates.
+    fields:
+      - name: layer
+        type: string
+        description: The layer ID, e.g. "top_cu".
+      - name: outlines
+        type: array
+        items: array
+        description: >-
+          The outlines of the copper area, each as an array of `Vertex`
+          (closed paths).
+      - name: holes
+        type: array
+        items: array
+        description: >-
+          The holes of the pad, each as `[<diameter>, <path>]` where
+          `<diameter>` is a `Length` and `<path>` an array of `Vertex` (a
+          single vertex for round holes, more vertices for slots).
+
+  - name: BoardPad
+    description: A pad on a board (of a device or of a net segment).
+    fields:
+      - name: uuid
+        type: uuid
+        description: >-
+          The UUID of the pad (the footprint pad UUID for device pads).
+      - name: device
+        type: uuid?
+        description: >-
+          The UUID of the device (i.e. of its component instance), or nil for
+          pads of net segments.
+      - name: package_pad
+        type: uuid?
+        description: >-
+          The UUID of the package pad which the pad belongs to (nil if not
+          connected to a package pad).
+      - name: name
+        type: string
+        description: >-
+          The name of the package pad, e.g. "1" (empty if not connected to a
+          package pad).
+      - name: signal_name
+        type: string?
+        description: >-
+          The name of the component signal which the pad is connected to, or
+          nil if not connected to any signal.
+      - name: net
+        type: uuid?
+        description: The UUID of the connected net, or nil if unconnected.
+      - name: position
+        type: Point
+        description: The pad position in board coordinates.
+      - name: rotation
+        type: Angle
+        description: The pad rotation in board coordinates.
+      - name: mirror
+        type: bool
+        description: Whether the pad is mirrored (i.e. on the bottom side).
+      - name: geometries
+        type: array
+        items: BoardPadGeometry
+        description: The pad geometry on every layer it exists on.
+
+  - name: BoardAirWire
+    description: >-
+      An unrouted connection (air wire), i.e. two items of the same net
+      which are not connected by copper yet.
+    fields:
+      - name: net
+        type: uuid
+        description: The UUID of the net.
+      - name: from
+        type: Point
+        description: Start position.
+      - name: to
+        type: Point
+        description: End position.
+
+methods:
+  - name: create
+    permission: project:write
+    description: >-
+      Create a new board, adding it to the project. The board is empty
+      (no outline, no devices) and has the default settings.
+    params:
+      - name: obj
+        description: A `ProjectEditor` handle.
+      - name: name
+        type: string
+        description: The board name, e.g. "default".
+      - name: show
+        type: bool
+        default: true
+        description: >-
+          Open the new board in a tab of the current window and switch to it
+          (like the "New Board" action does), so the user can watch it.
+    result: BoardEditorSummary
+
+  - name: get
+    permission: project:read
+    description: Get the content of a board.
+    params:
+      - name: obj
+    result: BoardEditorDetails
+
+  - name: set
+    permission: project:write
+    description: >-
+      Set board settings. Only the passed properties are modified.
+    params:
+      - name: obj
+      - name: name
+        type: string
+        description: The board name.
+      - name: inner_layers
+        type: int
+        description: Number of inner copper layers (0 for a 2-layer board).
+      - name: thickness
+        type: Length
+        description: PCB thickness.
+      - name: design_rules
+        type: S-Expression
+        description: >-
+          The design rules (defaults for new traces and vias, stop mask,
+          solder paste, ...) as `design_rules` node, as contained in the
+          `get` result. To change single values, modify the node from
+          `get` and pass it back (all values are replaced).
+      - name: drc_settings
+        type: S-Expression
+        description: >-
+          The DRC settings (minimum clearances, widths, drill diameters,
+          ...) as `design_rule_check` node, as contained in the `get`
+          result. To change single values (e.g. the minimum copper
+          clearance), modify the node from `get` and pass it back (all
+          values are replaced; contained message approvals are ignored).
+    result: []
+
+  - name: remove
+    permission: project:write
+    description: Remove the board from the project.
+    params:
+      - name: obj
+    result: []
+
+  - name: edit
+    permission: project:write
+    description: >-
+      Add, update and remove items of the board, as one undo command (see
+      "Item editing" in the API conventions). The items are exactly as
+      within the `board.lp` file (see `get`). Devices are added and placed
+      by `DeviceInstance` instead.
+
+      Without `device`, the supported S-expression types are `netsegment`,
+      `plane`, `zone` (keep-out zones), `polygon` (including the board
+      outline on layer `brd_outlines` and cutouts on layer
+      `brd_cutouts`), `stroke_text` and `hole` (non-plated holes).
+
+      With `device`, the items are `stroke_text` items of that device
+      (e.g. to move, resize or hide its name and value texts).
+
+      Net segments: Each segment belongs to one net (or none) and contains
+      vias, junctions and traces. Trace ends refer to a junction or via of
+      the same segment, or to a device pad (`(device <component-uuid>)
+      (pad <footprint-pad-uuid>)`). Pads must belong to the net of the
+      segment, otherwise the call fails. All traces attached to a pad must
+      be in the same segment, so existing segments with traces attached to
+      pads used by an added (or updated) segment are merged into it
+      automatically. To modify a route, read the segment with `get`, modify
+      it and pass it in `update`.
+
+      In contrast to other editing methods, `remove` is applied first (then
+      `add` and `update`), so a segment can be replaced by removing it and
+      adding the new one in the same call.
+
+      `remove` accepts UUIDs of devices (i.e. component instance UUIDs;
+      the device is removed from the board only), net segments, vias,
+      traces and junctions within net segments (remaining traces are split
+      into separate net segments automatically), planes, zones, polygons,
+      stroke texts (with `device`: device texts) and holes.
+    params:
+      - name: obj
+      - name: device
+        type: uuid?
+        description: >-
+          UUID of the device (i.e. of its component instance) whose texts
+          are modified. If omitted (or nil), board items are modified.
+      - name: add
+        type: array
+        items: S-Expression
+        default: "[]"
+        description: Items to add.
+      - name: update
+        type: array
+        items: S-Expression
+        default: "[]"
+        description: Items to replace in place, identified by their UUID.
+      - name: remove
+        type: array
+        items: uuid
+        default: "[]"
+        description: UUIDs of items to remove.
+      - name: simplify
+        type: bool
+        default: false
+        description: >-
+          Clean up all net segments modified by this call like the trace
+          tool does (merge redundant junctions and collinear traces, remove
+          zero-length traces, split traces at junctions on their path). This
+          may change or remove junctions and traces passed in `add`.
+    result: []
+
+  - name: get_pads
+    permission: project:read
+    description: >-
+      Get all pads of the board with their geometry in board coordinates
+      (e.g. to find positions for traces, or to check for overlaps).
+    params:
+      - name: obj
+    result:
+      - name: pads
+        type: array
+        items: BoardPad
+        description: All pads of the board.
+
+  - name: get_airwires
+    permission: project:read
+    description: >-
+      Get all unrouted connections of the board (the air wires, which
+      are rebuilt before returning them).
+    params:
+      - name: obj
+    result:
+      - name: airwires
+        type: array
+        items: BoardAirWire
+        description: All air wires of the board.
+
+  - name: rebuild_planes
+    permission: project:read
+    description: >-
+      Rebuild (fill) all planes of the board, and wait until it finished.
+      Call this before generating production data if planes have been
+      added or modified. The DRC rebuilds the planes automatically.
+    params:
+      - name: obj
+    result: []
+
+  - name: show
+    permission: project:read
+    description: >-
+      Show the board to the user: open it in a tab of the current window (if
+      not open yet) and switch to that tab. Useful to let the user watch the
+      modifications done through the API live.
+    params:
+      - name: obj
+      - name: view_3d
+        type: bool
+        default: false
+        description: Show the 3D view instead of the 2D view.
+    result: []
+
+  - name: order
+    permission: project:write
+    description: >-
+      Order the PCB, like the "Order" panel of the application does: The
+      project is saved (only with a stable file format), exported as a
+      `*.lppz` file (without the output directory, logs, user settings and
+      other boards) and uploaded to the API server configured in the
+      workspace settings. The order process is then continued in the web
+      browser, at the returned URL. No rule checks are run, the client is
+      responsible to check the project before ordering. The request is
+      pending until the upload succeeded or failed (with progress
+      notifications), the error message of a failure is returned in the
+      error detail.
+    params:
+      - name: obj
+      - name: open_browser
+        type: bool
+        default: true
+        description: >-
+          Open the returned URL in the web browser after a successful
+          upload.
+    result:
+      - name: redirect_url
+        type: string
+        description: >-
+          The URL where the order process is continued in the web browser
+          (e.g. to choose the manufacturer and the options).

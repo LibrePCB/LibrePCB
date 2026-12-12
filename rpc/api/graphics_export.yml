@@ -1,0 +1,158 @@
+name: GraphicsExport
+description: >-
+  Provides access to 2D renderings of schematics, boards and library
+  elements, e.g. to review a design visually. The handle determines what
+  is rendered: a `SchematicEditor` handle renders the schematic sheet, a
+  `BoardEditor` handle the board, and a `LibraryElementEditor` handle a
+  symbol or a package footprint (other library element types are not
+  supported).
+since: "2.2.0"
+
+structs:
+  - name: GraphicsExportLayer
+    description: A layer (color role) to render.
+    fields:
+      - name: name
+        type: string
+        description: >-
+          The name of the layer (color role), e.g. "board_copper_top",
+          "board_outlines" or "schematic_symbol_outlines". The available
+          names are listed by `get_layers`.
+      - name: color
+        type: string?
+        description: >-
+          Hex RGB(A) color, e.g. "#FF0000" or "#FF000080". If nil or
+          omitted, the default color of the layer is used.
+
+  - name: GraphicsExportRegion
+    description: >-
+      The area of the scene which an output file represents. The mapping
+      between pixels and scene coordinates is linear: the top left corner
+      of the image (pixel [0, 0]) corresponds to `top_left`, the bottom
+      right corner (pixel [width, height]) to `bottom_right`. Note that
+      scene coordinates have the y-axis pointing up, and if the rendering
+      is flipped, the x-coordinate of `top_left` is greater than the one
+      of `bottom_right`.
+    fields:
+      - name: top_left
+        type: Point
+        description: The scene coordinate of the top left image corner.
+      - name: bottom_right
+        type: Point
+        description: The scene coordinate of the bottom right image corner.
+
+methods:
+  - name: get_layers
+    permission: custom
+    description: >-
+      Get all layers (color roles) which can be rendered for the given
+      object, with their default colors, in their default paint order
+      (top-most first).
+      Permissions: `project:read` resp. `library:read` for the project or
+      library of the object.
+    params:
+      - name: obj
+      - name: realistic
+        type: bool
+        default: "false"
+        description: >-
+          If true, get the layers of the realistic rendering. Only
+          supported for boards.
+    result:
+      - name: layers
+        type: array
+        items: GraphicsExportLayer
+        description: All available layers, each with its default color.
+
+  - name: run
+    permission: custom
+    description: >-
+      Render a schematic sheet, a board, a symbol or a package footprint
+      into image files (or a PDF), returned as binary blobs (to write files
+      into the project, use `OutputJobs`). Rendering errors which allow a partial
+      rendering are streamed in a notification (`errors`); if nothing can
+      be rendered, an RPC error is returned instead.
+      Permissions: `project:read` resp. `library:read` for the project or
+      library of the object.
+    params:
+      - name: obj
+      - name: format
+        type: string
+        default: png
+        description: Image format ("png", "jpg", "svg", "pdf", ...).
+      - name: dpi
+        type: int
+        default: "300"
+        description: >-
+          Resolution in pixels per inch (for pixmap formats). May be
+          reduced automatically, see `max_size`.
+      - name: max_size
+        type: int?
+        description: >-
+          Maximum size of the longest image side in pixels (for pixmap
+          formats). If the image would be larger at the requested `dpi`, the
+          resolution is reduced accordingly (see the `dpi` result). Useful
+          to limit the amount of data, e.g. for AI agents. If omitted, the
+          size is not limited.
+      - name: region
+        type: array
+        items: Point
+        description: >-
+          Region to render, as two opposite corners `[<Point>, <Point>]`
+          in scene coordinates (e.g. to render a detail at a high DPI). If
+          omitted, the bounding rectangle of the whole content is
+          rendered.
+      - name: layers
+        type: array
+        items: GraphicsExportLayer
+        description: >-
+          Layers to render, ordered from top-most to bottom-most (later
+          layers are painted below earlier ones). If omitted, all default
+          layers with their default colors are rendered (see
+          `get_layers`).
+      - name: footprint
+        type: uuid?
+        description: >-
+          The footprint to render (only for package editors). If omitted,
+          the footprint currently shown in the editor is rendered.
+      - name: flip
+        type: bool
+        default: "false"
+        description: >-
+          If true, the rendering is mirrored horizontally, i.e. shows the
+          bottom side as seen from below. Only supported for boards.
+      - name: realistic
+        type: bool
+        default: "false"
+        description: >-
+          If true, a realistic rendering will be done (solder resist,
+          silkscreen, copper finish). Only supported for boards.
+      - name: background
+        type: string
+        default: "#00000000"
+        description: Hex RGB(A) background color.
+    result:
+      - name: files
+        type: array
+        items: binary
+        description: >-
+          Output files (image or PDF) in the requested format as binary
+          blobs.
+      - name: regions
+        type: array
+        items: GraphicsExportRegion
+        description: >-
+          The scene region represented by each output file (same order as
+          `files`), e.g. to map pixels back to scene
+          coordinates.
+      - name: dpi
+        type: int
+        description: >-
+          The resolution which was actually used (lower than the requested
+          one if limited by `max_size`).
+      - name: errors
+        type: array
+        items: string
+        description: >-
+          Any occurred rendering errors if the image could be rendered
+          partially (delivered in a notification before the response).

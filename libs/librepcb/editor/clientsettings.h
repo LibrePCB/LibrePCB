@@ -84,7 +84,7 @@ public:
    * @param value  Value to store.
    */
   template <typename T>
-  void set(QAnyStringView key, const T& value) noexcept {
+  void set(const QString& key, const T& value) noexcept {
     mSettings.setValue(key, serializeToString(value));
   }
 
@@ -114,7 +114,7 @@ public:
    *         exist or contains an invalid value.
    */
   template <typename T>
-  std::optional<T> get(QAnyStringView key) const noexcept {
+  std::optional<T> get(const QString& key) const noexcept {
     const QVariant value = mSettings.value(key);
     if (!value.isValid()) {
       return std::nullopt;  // Key does not exist, no need to parse it.

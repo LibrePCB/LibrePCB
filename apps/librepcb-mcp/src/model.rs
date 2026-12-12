@@ -135,12 +135,12 @@ pub struct Comp {
   pub mpn: Option<String>,
   /// Manufacturer of the first part of the first assembly option.
   pub manufacturer: Option<String>,
-  /// Attributes (as RPC `Attribute` objects).
+  /// Attributes (as name/type/value/unit objects).
   pub attributes: Vec<J>,
 }
 
-/// The attributes of a library component or component instance as RPC
-/// `Attribute` objects.
+/// The attributes of a library component or component instance as
+/// name/type/value/unit objects.
 pub fn attributes(item: &S) -> Vec<J> {
   item
     .all("attribute")
@@ -152,6 +152,25 @@ pub fn attributes(item: &S) -> Vec<J> {
       })
     })
     .collect()
+}
+
+/// Attributes (as name/type/value/unit objects) as `attribute` S-expression
+/// nodes, for the RPC `attributes` arguments.
+pub fn attributes_sexpr(attrs: &[J]) -> J {
+  J::Array(
+    attrs
+      .iter()
+      .map(|a| {
+        json!([
+          "attribute",
+          a["name"].clone(),
+          ["type", a["type"].clone()],
+          ["unit", a["unit"].as_str().unwrap_or("none")],
+          ["value", a["value"].clone()],
+        ])
+      })
+      .collect(),
+  )
 }
 
 /// A net of the circuit.

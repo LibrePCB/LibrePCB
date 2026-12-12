@@ -929,10 +929,10 @@ confirmation. Out of scope: remote access, DoS/rate limiting, audit log.
 ### Concept
 
 - Per client a *level* (`none` < `read` < `write` < `admin`) for each
-  *scope* (`project`, `library`, `remote_library`), specified in
-  `rpc/api/permissions.yml` (single source of truth for the generated
-  docs and the C++ enums `RpcScope`/`RpcLevel`). Defaults: `read` for all
-  scopes, permissions on demand allowed.
+  *scope* (`project`, `library`, `remote_library`), specified in the
+  `permissions` of `rpc/api/api.yml` (single source of truth for the
+  generated docs and the C++ enums `RpcScope`/`RpcLevel`). Defaults:
+  `read` for all scopes, permissions on demand allowed.
 - Levels can be raised for single directories (projects, libraries; never
   for single library elements to keep the settings small). The highest
   matching level counts (`*`, the directory or a parent of it; paths are

@@ -31,6 +31,7 @@
 
 #include <QtCore>
 
+#include <functional>
 #include <memory>
 
 /*******************************************************************************
@@ -123,6 +124,9 @@ public:
   }
   std::shared_ptr<LibraryEditor> getLibrary(const FilePath& libDir) noexcept;
   std::shared_ptr<LibraryEditor> openLibrary(const FilePath& libDir) noexcept;
+  std::shared_ptr<LibraryEditor> openLibraryNonInteractive(
+      const FilePath& libDir,
+      std::function<bool(const FilePath&)> restoreCallback);
   void closeLibrary(const FilePath& libDir) noexcept;
   bool requestClosingAllLibraries() noexcept;
 
@@ -143,6 +147,8 @@ public:
    */
   std::shared_ptr<ProjectEditor> openProject(FilePath fp,
                                              QWidget* parent) noexcept;
+  std::shared_ptr<ProjectEditor> openProjectNonInteractive(
+      const FilePath& fp, std::function<bool(const FilePath&)> restoreCallback);
   void closeProject(int index) noexcept;
   bool requestClosingAllProjects() noexcept;
   void openProjectLibraryUpdater(const FilePath& project) noexcept;

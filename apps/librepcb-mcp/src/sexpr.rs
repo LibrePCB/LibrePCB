@@ -1,5 +1,5 @@
 //! S-expressions: Text format (as shown to and written by the agent), the
-//! RPC `SExpr` representation (nested arrays) and tree query helpers.
+//! RPC `S-Expression` representation (nested arrays) and tree query helpers.
 
 use crate::bail;
 use crate::rpc::Value as Mp;
@@ -172,10 +172,9 @@ impl S {
     match value {
       Mp::String(s) => Ok(S::A(s.as_str().unwrap_or("").to_string())),
       Mp::Array(items) => {
-        let name = items
-          .first()
-          .and_then(Mp::as_str)
-          .ok_or_else(|| ToolError::from("Invalid SExpr: list without name"))?;
+        let name = items.first().and_then(Mp::as_str).ok_or_else(|| {
+          ToolError::from("Invalid S-Expression: list without name")
+        })?;
         let children =
           items[1..].iter().map(S::from_mp).collect::<R<Vec<_>>>()?;
         Ok(S::L(name.to_string(), children))
@@ -183,7 +182,7 @@ impl S {
       Mp::Integer(i) => Ok(S::A(i.to_string())),
       Mp::F64(f) => Ok(S::A(f.to_string())),
       Mp::Boolean(b) => Ok(S::A(b.to_string())),
-      _ => bail!("Invalid SExpr received from LibrePCB."),
+      _ => bail!("Invalid S-Expression received from LibrePCB."),
     }
   }
 }

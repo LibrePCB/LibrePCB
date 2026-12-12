@@ -1,0 +1,299 @@
+name: ProjectEditor
+description: A project opened in the application.
+since: "2.2.0"
+
+enums:
+  - name: BackupRestoreMode
+    values:
+      - name: abort
+        description: >-
+          Do not attempt to open a file which has an auto-save backup. Abort
+          with an error instead.
+      - name: discard
+        description: >-
+          Discard the backup, restore and load the last saved state.
+      - name: restore
+        description: >-
+          Restore the auto-save backup, if available.
+
+structs:
+  - name: ProjectEditorSummary
+    description: A summary of an open project.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the project (to be passed back in the "obj" key of requests targeting this project).
+      - name: name
+        type: string
+        description: The project name.
+      - name: author
+        type: string
+        description: The project author.
+      - name: version
+        type: string
+        description: The project version.
+      - name: path
+        type: string
+        description: >-
+          The file path of the project file. If the project is located within
+          the workspace projects folder, a relative path is returned, otherwise
+          an absolute path.
+      - name: dirty
+        type: bool
+        description: >-
+          Whether the project has unsaved changes (i.e. its undo stack is not
+          clean, or any manual, untracked changes have been made).
+      - name: current
+        type: bool
+        description: >-
+          Whether the project is the currently active project in the current
+          window, i.e. the project the user is currently looking at.
+
+  - name: ProjectEditorDetails
+    description: Details about an open project.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the project.
+      - name: uuid
+        type: uuid
+        description: The project UUID.
+      - name: name
+        type: string
+        description: The project name.
+      - name: author
+        type: string
+        description: The project author.
+      - name: version
+        type: string
+        description: The project version.
+      - name: path
+        type: string
+        description: The absolute path of the project file.
+      - name: dirty
+        type: bool
+        description: Whether the project has unsaved changes (i.e. its undo stack is not clean).
+      - name: attributes
+        type: array
+        items: S-Expression
+        description: The project attributes, as `attribute` S-expressions.
+      - name: locale_order
+        type: array
+        items: string
+        description: Locale order.
+      - name: norm_order
+        type: array
+        items: string
+        description: Norm order.
+      - name: sheets
+        type: array
+        items: SchematicEditorSummary
+        description: All schematic sheets of the project.
+      - name: boards
+        type: array
+        items: BoardEditorSummary
+        description: All boards of the project.
+
+  - name: SchematicEditorSummary
+    description: A summary of a schematic sheet.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the schematic (see `SchematicEditor`).
+      - name: uuid
+        type: uuid
+        description: The schematic UUID.
+      - name: name
+        type: string
+        description: The schematic name.
+      - name: current
+        type: bool
+        description: >-
+          Whether the schematic is the currently active tab in the current
+          window.
+
+  - name: BoardEditorSummary
+    description: A summary of a board.
+    fields:
+      - name: obj
+        type: handle
+        description: The opaque handle of the board (see `BoardEditor`).
+      - name: uuid
+        type: uuid
+        description: The board UUID.
+      - name: name
+        type: string
+        description: The board name.
+      - name: current
+        type: bool
+        description: >-
+          Whether the board is the currently active (2D) tab in the current
+          window.
+
+methods:
+  - name: list
+    permission: project:read
+    description: List all open projects.
+    params: []
+    result:
+      - name: projects
+        type: array
+        items: ProjectEditorSummary
+        description: All open projects, in the order of their editor tabs.
+
+  - name: create
+    permission: project:write
+    description: >-
+      Create a new project and open it. The project contains no schematic
+      and no board yet, use `SchematicEditor.create` and
+      `BoardEditor.create` to add them.
+      Permissions: `project:write` for the new project directory, or
+      `project:admin` (requested from the user) if the client has only
+      `project:read`. Afterwards, the client has `project:admin` permission
+      for the created project.
+    params:
+      - name: path
+        type: string
+        description: >-
+          The *.lpp file path, either absolute or relative to the
+          workspace's projects directory. Its directory must not exist yet
+          or must be empty.
+      - name: name
+        type: string?
+        description: >-
+          If provided, the project's name will be set. Otherwise, the
+          file basename will be used as project name.
+      - name: license
+        type: string?
+        description: >-
+          SPDX license identifier of the license to set on the project.
+          Note that only a small set of licenses are supported. If
+          omitted, no `LICENSE.txt` will be added to the project.
+    result: ProjectEditorSummary
+
+  - name: open
+    permission: project:read
+    description: >-
+      Open a project by file path. If the project is already open,
+      nothing is changed and the summary of the already open project
+      is returned.
+      Permissions: `project:read` for the project, or `project:admin` if
+      `backup` is `discard`.
+    params:
+      - name: path
+        type: string
+        description: >-
+          The path of the project file (*.lpp or *.lppz), either absolute
+          or relative to the workspace's projects directory.
+      - name: backup
+        type: BackupRestoreMode
+        default: abort
+        description: >-
+          If the project directory contains an auto-save backup (i.e. the
+          application crashed while the project was open and had unsaved
+          modifications), this flag specifies how to proceed in that case.
+    result: ProjectEditorSummary
+
+  - name: get
+    permission: project:read
+    description: Get details about an open project.
+    params:
+      - name: obj
+    result: ProjectEditorDetails
+
+  - name: set
+    permission: project:write
+    description: Set project metadata and settings.
+    params:
+      - name: obj
+      - name: name
+        type: string
+        description: Project name.
+      - name: author
+        type: string
+        description: Project author.
+      - name: version
+        type: string
+        description: Project version.
+      - name: attributes
+        type: array
+        items: S-Expression
+        description: >-
+          Project attributes as `attribute` S-expressions (replaces all
+          existing attributes).
+      - name: locale_order
+        type: array
+        items: string
+        description: Locale order.
+      - name: norm_order
+        type: array
+        items: string
+        description: Norm order.
+    result: ProjectEditorDetails
+
+  - name: save
+    permission: project:write
+    description: Save project to disk.
+    params:
+      - name: obj
+    result: []
+
+  - name: close
+    permission: project:read
+    description: >-
+      Close project. Attention: If there were unsaved changes in the
+      project, they will be discarded. Call `save` first, if desired.
+      Permissions: `project:read`, or `project:write` if there are unsaved
+      changes.
+    params:
+      - name: obj
+    result: []
+
+  - name: get_circuit
+    permission: project:read
+    description: >-
+      Get the circuit of the project, i.e. all component instances (with
+      their designators, values, attributes, assembly options and the nets
+      of their signals) and all nets (with their names). This is the
+      netlist of the project, e.g. to look up designators, pins and nets.
+    params:
+      - name: obj
+    result:
+      - name: content
+        type: S-Expression
+        description: >-
+          The complete circuit in its current state, as it would be written
+          to the `circuit/circuit.lp` file.
+
+  - name: get_library_element
+    permission: project:read
+    description: >-
+      Get a library element from the project's own library (the copies of
+      the library elements used by the project, which may differ from the
+      workspace libraries), e.g. to look up the signal names of a component
+      or the courtyard of a package used on a board.
+    params:
+      - name: obj
+      - name: type
+        type: LibraryElementType
+        description: >-
+          Type of the library element (only symbol, package, component or
+          device).
+      - name: uuid
+        type: uuid
+        description: UUID of the library element.
+    result:
+      - name: uuid
+        type: uuid
+        description: UUID of the library element.
+      - name: version
+        type: string
+        description: Version of the library element.
+      - name: name
+        type: string
+        description: Name of the library element (default locale).
+      - name: content
+        type: S-Expression
+        description: >-
+          The complete library element, as stored in its main file within
+          the project (e.g. `library/sym/<uuid>/symbol.lp`).

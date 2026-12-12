@@ -145,12 +145,16 @@ RuleCheckMessageList LibraryBaseElement::runChecks() const {
   return check.runChecks();  // can throw
 }
 
-void LibraryBaseElement::save() {
-  // Content.
+std::unique_ptr<SExpression> LibraryBaseElement::serialize() const {
   std::unique_ptr<SExpression> root =
       SExpression::createList("librepcb_" % mLongElementName);
   serialize(*root);
-  mDirectory->write(mLongElementName % ".lp", root->toByteArray());
+  return root;
+}
+
+void LibraryBaseElement::save() {
+  // Content.
+  mDirectory->write(mLongElementName % ".lp", serialize()->toByteArray());
 
   // Version file.
   mDirectory->write(

@@ -1,0 +1,89 @@
+name: RuleCheck
+description: >-
+  Various kinds of rule checks - library element checks, electrical rule
+  check (ERC), and design rule check (DRC). The handle determines the
+  check: a `LibraryElementEditor` handle runs the library element checks,
+  a `ProjectEditor` handle the ERC, and a `BoardEditor` handle the DRC
+  (which rebuilds the planes first).
+since: "2.2.0"
+
+enums:
+  - name: RuleCheckSeverity
+    description: The severity of a rule check message.
+    values:
+      - name: hint
+      - name: warning
+      - name: error
+
+structs:
+  - name: RuleCheckMessage
+    description: A rule check message.
+    fields:
+      - name: obj
+        type: handle
+        description: >-
+          The object handle of the message (a hash of its approval), to be
+          passed in the "obj"-like parameters of the `set` method.
+      - name: severity
+        type: RuleCheckSeverity
+        description: The severity of the message.
+      - name: message
+        type: string
+        description: The human-readable message.
+      - name: description
+        type: string?
+        description: >-
+          An optional, more detailed description of the message, if
+          available.
+      - name: approved
+        type: bool
+        description: Whether the message is currently approved.
+      - name: locations
+        type: array
+        items: array
+        description: >-
+          The locations (areas) the message refers to, each as an array of
+          `Vertex` (closed paths) in the coordinates of the checked
+          schematic, board or library element. May be empty.
+
+methods:
+  - name: run
+    permission: custom
+    description: >-
+      Runs the check and return all emitted messages, together with
+      their approved state.
+      Permissions: `project:read` resp. `library:read` for the project or
+      library of the object.
+    params:
+      - name: obj
+      - name: quick
+        type: bool
+        default: false
+        description: >-
+          Run only the most important checks, not the complete suite of
+          checks. This is much faster than the full check, but will
+          return only a partial result. This flag is only supported for
+          the DRC, not for the other checks.
+    result:
+      - name: messages
+        type: array
+        items: RuleCheckMessage
+
+  - name: set
+    permission: custom
+    description: >-
+      Set the approved state of multiple messages (bulk setter).
+      The handles of a previous `run()` call are only valid as long as
+      the ERC messages did not change.
+      Permissions: `project:write` resp. `library:write` for the project or
+      library of the object.
+    params:
+      - name: obj
+      - name: messages
+        type: array
+        items: handle
+        description: The object handles of the messages to modify.
+      - name: approved
+        type: bool
+        description: The approved state to set on all given messages.
+    result: []

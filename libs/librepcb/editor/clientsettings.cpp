@@ -50,7 +50,7 @@ ClientSettings::ClientSettings(
     std::initializer_list<QAnyStringView> groups) noexcept
   : mSettings() {
   for (QAnyStringView group : groups) {
-    mSettings.beginGroup(group);
+    mSettings.beginGroup(group.toString());
   }
 }
 
@@ -71,7 +71,7 @@ std::optional<Angle> ClientSettings::get(
     QAnyStringView key, const std::optional<Angle>& min,
     const std::optional<Angle>& max,
     const std::optional<Angle>& modulo) const noexcept {
-  const std::optional<Angle> v = get<Angle>(key);
+  const std::optional<Angle> v = get<Angle>(key.toString());
   if (v && ((!min) || (*v >= *min)) && ((!max) || (*v <= *max)) &&
       ((!modulo) || ((*v % *modulo) == 0))) {
     return v;
@@ -82,7 +82,7 @@ std::optional<Angle> ClientSettings::get(
 std::optional<const Layer*> ClientSettings::get(
     QAnyStringView key,
     const std::optional<QSet<const Layer*>>& validSet) const noexcept {
-  const std::optional<const Layer*> v = get<const Layer*>(key);
+  const std::optional<const Layer*> v = get<const Layer*>(key.toString());
   if (v && (*v) && ((!validSet) || validSet->contains(*v))) {
     return v;
   }

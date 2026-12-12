@@ -1,0 +1,99 @@
+name: DeviceEditor
+description: >-
+  Create and modify devices. The handle is a `LibraryElementEditor` handle
+  of a device editor. Use `LibraryElementEditor` for opening, reading,
+  saving and closing. Devices have no `edit` method, since their pads are
+  determined by the package (only their signal assignment is set), and
+  their parts have no UUIDs.
+since: "2.2.0"
+
+structs:
+  - name: DevicePadSignal
+    description: The assignment of a package pad to a component signal.
+    fields:
+      - name: pad
+        type: uuid
+        description: UUID of the package pad.
+      - name: signal
+        type: uuid?
+        description: >-
+          UUID of the component signal, or nil if the pad is not connected
+          to any signal.
+
+methods:
+  - name: create
+    permission: library:write
+    description: >-
+      Create a new device and open it in an editor tab. The device is empty
+      and not saved yet (it will be saved to the given library by
+      `LibraryElementEditor.save`).
+      Permissions: `library:write` for the target library.
+    params:
+      - name: library
+        type: string
+        description: >-
+          File path to the local library directory, relative to the
+          workspace libraries root folder (it must be located within).
+      - name: name
+        type: string
+        description: Device name.
+    result: LibraryElementEditorSummary
+  - name: set
+    permission: library:write
+    description: >-
+      Set the metadata and properties of the device. Only the passed
+      properties are modified.
+    params:
+      - name: obj
+      - name: name
+        type: string
+        description: Name (default locale).
+      - name: description
+        type: string
+        description: Description (default locale).
+      - name: keywords
+        type: string
+        description: Comma-separated keywords (default locale).
+      - name: author
+        type: string
+        description: Author.
+      - name: version
+        type: string
+        description: Version, e.g. "0.1".
+      - name: deprecated
+        type: bool
+        description: Whether the element is deprecated.
+      - name: categories
+        type: array
+        items: uuid
+        description: UUIDs of the component categories.
+      - name: component
+        type: uuid
+        description: >-
+          UUID of the component. Changing it unassigns all pads from signals
+          which do not exist in the new component.
+      - name: package
+        type: uuid
+        description: >-
+          UUID of the package. Changing it re-creates the pinout for the
+          pads of the new package (all unassigned). Applied before
+          `pinout`.
+      - name: pinout
+        type: array
+        items: DevicePadSignal
+        description: >-
+          Signal assignments of pads to modify (pads not contained are kept
+          as they are).
+      - name: attributes
+        type: array
+        items: S-Expression
+        description: >-
+          Attributes of the device as `attribute` S-expressions
+          (replaces all existing attributes).
+      - name: parts
+        type: array
+        items: S-Expression
+        description: >-
+          Parts of the device as `part` S-expressions (replaces all existing
+          parts).
+    result: LibraryElementEditorSummary

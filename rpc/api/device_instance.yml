@@ -1,0 +1,102 @@
+name: DeviceInstance
+description: >-
+  Add and place the devices (footprints) of component instances on a
+  board. The handle is a `BoardEditor` handle, devices are addressed by the
+  UUID of their component instance. Devices are removed by
+  `BoardEditor.edit`.
+since: "2.2.0"
+
+structs:
+  - name: DeviceInstanceDetails
+    description: Details about a device on a board.
+    fields:
+      - name: component
+        type: uuid
+        description: The UUID of the component instance.
+      - name: device
+        type: uuid
+        description: The UUID of the library device.
+      - name: footprint
+        type: uuid
+        description: The UUID of the package footprint.
+      - name: position
+        type: Point
+        description: The device position.
+      - name: rotation
+        type: Angle
+        description: The device rotation.
+      - name: mirror
+        type: bool
+        description: Whether the device is mirrored (i.e. on the bottom side).
+      - name: locked
+        type: bool
+        description: Whether the device is locked.
+
+methods:
+  - name: add
+    permission: [project:write, library:read]
+    description: >-
+      Add the device of a component instance to the board (the library
+      elements are copied into the project library automatically). Each
+      component instance can be added only once per board. Its name and
+      value texts are taken from the footprint.
+    params:
+      - name: obj
+      - name: component
+        type: uuid
+        description: The UUID of the component instance.
+      - name: device
+        type: uuid?
+        description: >-
+          The UUID of the library device. If omitted, the device of the
+          component instance's assembly option is used (fails if there is
+          none).
+      - name: footprint
+        type: uuid?
+        description: >-
+          The UUID of the package footprint. If omitted, the default
+          footprint is used.
+      - name: position
+        type: Point
+        description: The device position.
+      - name: rotation
+        type: Angle
+        default: "0"
+        description: The device rotation.
+      - name: mirror
+        type: bool
+        default: "false"
+        description: Whether to place the device on the bottom side.
+    result: DeviceInstanceDetails
+
+  - name: set
+    permission: [project:write, library:read]
+    description: >-
+      Move, rotate, flip or replace a device. Only the passed properties
+      are modified. Traces attached to the pads follow them (but are not
+      re-routed). Replacing the device or footprint removes traces of pads
+      which do not exist anymore.
+    params:
+      - name: obj
+      - name: component
+        type: uuid
+        description: The UUID of the component instance.
+      - name: device
+        type: uuid
+        description: The UUID of the library device.
+      - name: footprint
+        type: uuid
+        description: The UUID of the package footprint.
+      - name: position
+        type: Point
+        description: The device position.
+      - name: rotation
+        type: Angle
+        description: The device rotation.
+      - name: mirror
+        type: bool
+        description: Whether the device is on the bottom side.
+      - name: locked
+        type: bool
+        description: Whether the device is locked.
+    result: DeviceInstanceDetails

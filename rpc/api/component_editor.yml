@@ -1,0 +1,115 @@
+name: ComponentEditor
+description: >-
+  Create and modify components. The handle is a `LibraryElementEditor`
+  handle of a component editor. Use `LibraryElementEditor` for opening,
+  reading, saving and closing.
+since: "2.2.0"
+
+methods:
+  - name: create
+    permission: library:write
+    description: >-
+      Create a new component and open it in an editor tab. The component is empty
+      and not saved yet (it will be saved to the given library by
+      `LibraryElementEditor.save`).
+      Permissions: `library:write` for the target library.
+    params:
+      - name: library
+        type: string
+        description: >-
+          File path to the local library directory, relative to the
+          workspace libraries root folder (it must be located within).
+      - name: name
+        type: string
+        description: Component name.
+    result: LibraryElementEditorSummary
+  - name: set
+    permission: library:write
+    description: >-
+      Set the metadata and properties of the component. Only the passed
+      properties are modified.
+    params:
+      - name: obj
+      - name: name
+        type: string
+        description: Name (default locale).
+      - name: description
+        type: string
+        description: Description (default locale).
+      - name: keywords
+        type: string
+        description: Comma-separated keywords (default locale).
+      - name: author
+        type: string
+        description: Author.
+      - name: version
+        type: string
+        description: Version, e.g. "0.1".
+      - name: deprecated
+        type: bool
+        description: Whether the element is deprecated.
+      - name: categories
+        type: array
+        items: uuid
+        description: UUIDs of the component categories.
+      - name: schematic_only
+        type: bool
+        description: >-
+          Whether the component is schematic-only (e.g. a supply symbol or
+          frame, without package).
+      - name: default_value
+        type: string
+        description: Default value, e.g. "{{MPN or DEVICE}}".
+      - name: prefix
+        type: string
+        description: Designator prefix, e.g. "U".
+      - name: attributes
+        type: array
+        items: S-Expression
+        description: >-
+          Attributes of the component as `attribute` S-expressions
+          (replaces all existing attributes).
+    result: LibraryElementEditorSummary
+
+  - name: edit
+    permission: library:write
+    description: >-
+      Add, update and remove items of the component, as one undo command
+      (see "Item editing" in the API conventions). The items are exactly as
+      within the `component.lp` file (see `LibraryElementEditor.get`).
+
+      Without `variant`, the items are component-level items: `signal` and
+      `variant` (symbol variants, including their gates; updating a variant
+      replaces all its gates).
+
+      With `variant`, the items are `gate` items of that symbol variant
+      (each with its symbol UUID, placement, suffix and the mapping of all
+      symbol pins to component signals). Gates of multi-gate components
+      need distinct suffixes (e.g. "A", "B").
+
+      Note that updating an item keeps its UUID; signal UUIDs are
+      referenced by devices and projects, so prefer updating signals over
+      replacing them.
+    params:
+      - name: obj
+      - name: variant
+        type: uuid?
+        description: >-
+          UUID of the symbol variant whose gates are modified. If omitted
+          (or nil), component-level items are modified.
+      - name: add
+        type: array
+        items: S-Expression
+        default: "[]"
+        description: Items to add.
+      - name: update
+        type: array
+        items: S-Expression
+        default: "[]"
+        description: Items to replace in place, identified by their UUID.
+      - name: remove
+        type: array
+        items: uuid
+        default: "[]"
+        description: UUIDs of items to remove.
+    result: []

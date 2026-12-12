@@ -77,6 +77,7 @@ public:
   std::shared_ptr<WindowTab> removeTab(int index,
                                        bool* wasCurrent = nullptr) noexcept;
   void triggerTab(int index, ui::TabAction a) noexcept;
+  std::shared_ptr<WindowTab> getCurrentTab() noexcept;
   slint::Image renderScene(float width, float height, int scene) noexcept;
   void processScenePointerEvent(const QPointF& pos,
                                 slint::private_api::PointerEvent e,
@@ -153,7 +154,6 @@ signals:
 
 private:
   void setCurrentTab(int index, bool forceUpdate = false) noexcept;
-  std::shared_ptr<WindowTab> getCurrentTab() noexcept;
   void highlight() noexcept;
   void tabCloseRequested() noexcept;
 
