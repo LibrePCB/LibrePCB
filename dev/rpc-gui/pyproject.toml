@@ -1,0 +1,13 @@
+[project]
+name = "librepcb-rpc-gui"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "librepcb-rpc",
+    "slint==1.17.1b2",
+    "u-msgpack-python>=2.8",
+    "pynacl>=1.6",
+]
+
+[tool.uv.sources]
+librepcb-rpc = { path = "../rpc-client", editable = true }
