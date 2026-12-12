@@ -15,6 +15,10 @@ fi
 cp "./build/install/bin/librepcb-cli.app/Contents/MacOS/librepcb-cli" \
    "./build/install/bin/librepcb.app/Contents/MacOS/"
 
+# Add the MCP server (a plain executable without Qt or other dependencies)
+cp "./build/install/bin/librepcb-mcp" \
+   "./build/install/bin/librepcb.app/Contents/MacOS/"
+
 # Replace "bin" and "share" directories with the single *.app directory
 cp -r "./build/install/bin/librepcb.app" "./build/install/LibrePCB.app"
 cp -r "./build/install/share" "./build/install/LibrePCB.app/Contents/"
@@ -50,6 +54,7 @@ then
     -executable="./LibrePCB.app/Contents/Frameworks/liblibrepcbslint.dylib"
   codesign --force --deep -s - ./LibrePCB.app/Contents/MacOS/librepcb
   codesign --force --deep -s - ./LibrePCB.app/Contents/MacOS/librepcb-cli
+  codesign --force --deep -s - ./LibrePCB.app/Contents/MacOS/librepcb-mcp
 else
   # On x86_64, directly create the *.dmg with macdeployqt.
   fix_macdeployqt "/usr/local/lib"
@@ -66,6 +71,7 @@ else
 
   # Test if the bundles are working (hopefully catching deployment issues).
   ./LibrePCB.app/Contents/MacOS/librepcb-cli --version
+  ./LibrePCB.app/Contents/MacOS/librepcb-mcp --version
   ./LibrePCB.app/Contents/MacOS/librepcb --exit-after-startup
 
   # Print checksums to allow fully transparent public verification.
