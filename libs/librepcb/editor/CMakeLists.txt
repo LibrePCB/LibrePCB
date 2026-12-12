@@ -881,6 +881,24 @@ add_library(
   project/schematic/symbolinstancepropertiesdialog.cpp
   project/schematic/symbolinstancepropertiesdialog.h
   project/schematic/symbolinstancepropertiesdialog.ui
+  rpc/api/protocolrpc.cpp
+  rpc/api/protocolrpc.h
+  rpc/api/rpccommands.cpp
+  rpc/api/rpcerrors.h
+  rpc/api/rpchelpers.cpp
+  rpc/api/rpchelpers.h
+  rpc/api/rpctypes.h
+  rpc/rpcaccesscontrol.cpp
+  rpc/rpcaccesscontrol.h
+  rpc/rpccontext.h
+  rpc/rpcerror.h
+  rpc/rpcnotification.h
+  rpc/rpcobjectregistry.cpp
+  rpc/rpcobjectregistry.h
+  rpc/rpcrequest.cpp
+  rpc/rpcrequest.h
+  rpc/rpcserver.cpp
+  rpc/rpcserver.h
   rulecheck/rulecheckmessagesmodel.cpp
   rulecheck/rulecheckmessagesmodel.h
   undocommand.cpp

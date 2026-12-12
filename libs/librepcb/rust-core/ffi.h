@@ -136,7 +136,8 @@ enum class InteractiveHtmlBomViewMode {
  * care about the file content (which is provided by the caller):
  *
  * * Every instance is represented by two files in a common directory:
- *   `<name>.json` (the content) and `<name>.lock` (an empty lock file).
+ *   `<name>` (the content, e.g. `foo.json`) and `<name>.lock` (an empty
+ *   lock file, e.g. `foo.json.lock`).
  * * The lock file is created and locked first, and it stays locked for
  *   the whole lifetime of the [InstanceFile] object. The operating system
  *   releases the lock when the process terminates (even if it crashed),
@@ -234,6 +235,16 @@ struct InstanceFile;
 struct InteractiveHtmlBom;
 
 /**
+ * The RPC server, listening on 127.0.0.1.
+ *
+ * All methods may be called from any thread and don't block, except
+ * [RpcServer::stop]. The server's threads hold references to it, so
+ * dropping it does not stop it: It keeps running until [RpcServer::stop]
+ * is called.
+ */
+struct RpcServer;
+
+/**
  * Wrapper type for [Archive]
  */
 struct ZipArchive;
@@ -329,6 +340,33 @@ struct RenumberComponentsSymbolData {
   int64_t y;
 };
 
+/**
+ * Callback which dispatches a command request from the Rust server to C++.
+ *
+ * It is invoked on the connection's reader thread. The C++ implementation
+ * marshals the request to the GUI thread (it must never block the calling
+ * thread!) and must answer it exactly once with `ffi_rpc_server_reply()`
+ * (from any thread), unless `msgid` is 0 (no response desired). It may
+ * send notifications (e.g. progress) with `ffi_rpc_server_notify()` in
+ * the meantime.
+ */
+using RpcOnRequestCallback = void(*)(void *ctx,
+                                     uint32_t conn_id,
+                                     uint32_t msgid,
+                                     const QString * NONNULL method,
+                                     const QVariant * NONNULL params);
+
+/**
+ * Callback which is invoked when a client cancels a pending request.
+ *
+ * It is invoked on the connection's reader thread. The request must still
+ * be answered exactly once (typically with a "cancelled" error, or with
+ * the normal result if the work already completed). When a connection was
+ * closed, it is invoked with `msgid` 0 to cancel all requests of that
+ * connection.
+ */
+using RpcOnCancelCallback = void(*)(void *ctx, uint32_t conn_id, uint32_t msgid);
+
 extern "C" {
 
 /**
@@ -381,6 +419,10 @@ extern void ffi_qbytearray_resize(QByteArray * NONNULL obj,
                                   size_t len,
                                   uint8_t value);
 
+extern QString *ffi_qstring_new();
+
+extern void ffi_qstring_delete(QString *obj);
+
 extern size_t ffi_qstring_len(const QString * NONNULL obj);
 
 extern const uint16_t *ffi_qstring_utf16(const QString * NONNULL obj);
@@ -395,6 +437,85 @@ extern const QString *ffi_qstringlist_at(const QStringList * NONNULL obj,
 extern void ffi_qstringlist_append(QStringList * NONNULL obj,
                                    const char *s,
                                    size_t len);
+
+extern QVariant *ffi_qvariant_new();
+
+extern void ffi_qvariant_delete(QVariant *obj);
+
+extern int32_t ffi_qvariant_type(const QVariant * NONNULL obj);
+
+extern bool ffi_qvariant_get_bool(const QVariant * NONNULL obj);
+
+extern int64_t ffi_qvariant_get_i64(const QVariant * NONNULL obj);
+
+extern uint64_t ffi_qvariant_get_u64(const QVariant * NONNULL obj);
+
+extern double ffi_qvariant_get_f64(const QVariant * NONNULL obj);
+
+extern void ffi_qvariant_get_str(const QVariant * NONNULL obj,
+                                 QString * NONNULL out);
+
+extern size_t ffi_qvariant_get_bytearray_len(const QVariant * NONNULL obj);
+
+extern void ffi_qvariant_get_bytearray_data(const QVariant * NONNULL obj,
+                                            uint8_t *out);
+
+extern size_t ffi_qvariant_list_len(const QVariant * NONNULL obj);
+
+extern void ffi_qvariant_list_at(const QVariant * NONNULL obj,
+                                 size_t index,
+                                 QVariant * NONNULL out);
+
+extern size_t ffi_qvariant_map_len(const QVariant * NONNULL obj);
+
+extern void ffi_qvariant_map_at(const QVariant * NONNULL obj,
+                                size_t index,
+                                QString * NONNULL key,
+                                QVariant * NONNULL value);
+
+extern void ffi_qvariant_set_nil(QVariant * NONNULL obj);
+
+extern void ffi_qvariant_set_bool(QVariant * NONNULL obj, bool value);
+
+extern void ffi_qvariant_set_i64(QVariant * NONNULL obj, int64_t value);
+
+extern void ffi_qvariant_set_u64(QVariant * NONNULL obj, uint64_t value);
+
+extern void ffi_qvariant_set_f64(QVariant * NONNULL obj, double value);
+
+extern void ffi_qvariant_set_str(QVariant * NONNULL obj,
+                                 const char *s,
+                                 size_t len);
+
+extern void ffi_qvariant_set_bytearray(QVariant * NONNULL obj,
+                                       const uint8_t *data,
+                                       size_t len);
+
+extern void ffi_qvariant_set_empty_list(QVariant * NONNULL obj);
+
+extern void ffi_qvariant_set_empty_map(QVariant * NONNULL obj);
+
+extern void ffi_qvariant_list_append(QVariant * NONNULL obj,
+                                     const QVariant * NONNULL value);
+
+extern void ffi_qvariant_map_insert(QVariant * NONNULL obj,
+                                    const char *key,
+                                    size_t key_len,
+                                    const QVariant * NONNULL value);
+
+/**
+ * Verify an Ed25519 signature.
+ *
+ * - `pubkey`: 32 raw bytes of the public key.
+ * - `message`: The signed message (the nonce of the connection).
+ * - `signature`: 64 raw bytes of the signature.
+ *
+ * Returns whether the signature is valid.
+ */
+bool ffi_ed25519_verify(const uint8_t *pubkey,
+                        const uint8_t *message,
+                        size_t message_len,
+                        const uint8_t *signature);
 
 /**
  * Create a new [InteractiveHtmlBom] object
@@ -618,6 +739,45 @@ void ffi_renumber_components(const QStringList * NONNULL names,
                              const size_t *connections,
                              size_t connections_len,
                              QStringList * NONNULL out);
+
+/**
+ * Create a new [RpcServer] object, starting the server.
+ *
+ * Returns null if the server could not be started (binding or thread
+ * spawning failed).
+ */
+RpcServer *ffi_rpc_server_new(RpcOnRequestCallback on_request,
+                              RpcOnCancelCallback on_cancel,
+                              void *ctx,
+                              uint16_t * NONNULL port);
+
+/**
+ * Stop and delete [RpcServer] object.
+ */
+void ffi_rpc_server_delete(RpcServer *s);
+
+/**
+ * Close a connection (never blocks). The cancel callback is invoked with
+ * `msgid` 0 once it is closed.
+ */
+void ffi_rpc_server_close(const RpcServer * NONNULL s, uint32_t conn_id);
+
+/**
+ * Send a notification for a pending request.
+ */
+void ffi_rpc_server_notify(const RpcServer * NONNULL s,
+                           uint32_t conn_id,
+                           uint32_t msgid,
+                           const QVariant * NONNULL payload);
+
+/**
+ * Send the response of a pending request.
+ */
+void ffi_rpc_server_reply(const RpcServer * NONNULL s,
+                          uint32_t conn_id,
+                          uint32_t msgid,
+                          uint32_t status,
+                          const QVariant * NONNULL payload);
 
 /**
  * Wrapper for [increment_number_in_string]

@@ -33,6 +33,7 @@
 #include "notificationsmodel.h"
 #include "project/newprojectwizard/newprojectwizard.h"
 #include "project/projecteditor.h"
+#include "rpc/rpcserver.h"
 #include "utils/editortoolbox.h"
 #include "utils/slinthelpers.h"
 #include "utils/slintkeyeventtextbuilder.h"
@@ -357,6 +358,27 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
   // To allow opening files by the MacOS Finder, install event filter.
   qApp->installEventFilter(this);
 
+  // Start/stop RPC server according configuration in workspace settings.
+  // The instance file is updated accordingly, and it never refers to a port
+  // which is no longer served (thus updated *before* stopping the server).
+  auto updateRpcServerEnabled = [this]() {
+    const bool enable = mWorkspace.getSettings().enableRpcServer.get();
+    if (enable && (!mRpcServer)) {
+      try {
+        mRpcServer = std::make_unique<RpcServer>(*this);
+        updateInstanceFile();
+      } catch (const Exception& e) {
+        qCritical() << "Failed to start RPC server:" << e.getMsg();
+      }
+    } else if ((!enable) && mRpcServer) {
+      std::unique_ptr<RpcServer> server = std::move(mRpcServer);
+      updateInstanceFile();
+    }
+  };
+  updateRpcServerEnabled();
+  connect(&mWorkspace.getSettings().enableRpcServer,
+          &WorkspaceSettingsItem::edited, this, updateRpcServerEnabled);
+
   // Announce this instance to other processes (e.g. RPC clients).
   updateInstanceFile();
 
@@ -366,6 +388,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
 
 GuiApplication::~GuiApplication() noexcept {
   mInstanceFile.reset();  // Remove it before starting shutdown.
+  mRpcServer.reset();  // Blocks until RPC server is stopped.
   mProjectLibraryUpdater.reset();
 }
 
@@ -1152,6 +1175,8 @@ void GuiApplication::updateInstanceFile() noexcept {
   obj["session"] = mSessionId.toStr();
   obj["secret"] = QString::fromLatin1(mSessionSecret.toHex());
   obj["version"] = Application::getVersion();
+  obj["rpc_port"] = mRpcServer ? QJsonValue(mRpcServer->getPort())
+                               : QJsonValue(QJsonValue::Null);
   obj["workspace"] = mWorkspace.getPath().toStr();
   const QByteArray content = QJsonDocument(obj).toJson();
 
