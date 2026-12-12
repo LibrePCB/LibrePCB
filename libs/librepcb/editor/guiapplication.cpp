@@ -33,6 +33,7 @@
 #include "notificationsmodel.h"
 #include "project/newprojectwizard/newprojectwizard.h"
 #include "project/projecteditor.h"
+#include "rpc/rpcclientsmodel.h"
 #include "rpc/rpcserver.h"
 #include "utils/editortoolbox.h"
 #include "utils/slinthelpers.h"
@@ -125,7 +126,8 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
     mLibrariesFilter(new SlintKeyEventTextBuilder()),
     mProjects(new UiObjectList<ProjectEditor, ui::ProjectData>()),
     mLibraries(new UiObjectList<LibraryEditor, ui::LibraryData>()),
-    mWindows(new UiObjectList<MainWindow, int>()) {
+    mWindows(new UiObjectList<MainWindow, int>()),
+    mRpcClients(new RpcClientsModel(*this)) {
   QSettings cs;
 
   // Check if this is the first run with this application version. This can
@@ -366,6 +368,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
     if (enable && (!mRpcServer)) {
       try {
         mRpcServer = std::make_unique<RpcServer>(*this);
+        mRpcClients->setAccessControl(&mRpcServer->getAccessControl());
         updateInstanceFile();
       } catch (const Exception& e) {
         qCritical() << "Failed to start RPC server:" << e.getMsg();
@@ -373,6 +376,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
     } else if ((!enable) && mRpcServer) {
       std::unique_ptr<RpcServer> server = std::move(mRpcServer);
       updateInstanceFile();
+      mRpcClients->setAccessControl(nullptr);
     }
   };
   updateRpcServerEnabled();
@@ -388,6 +392,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
 
 GuiApplication::~GuiApplication() noexcept {
   mInstanceFile.reset();  // Remove it before starting shutdown.
+  mRpcClients->setAccessControl(nullptr);
   mRpcServer.reset();  // Blocks until RPC server is stopped.
   mProjectLibraryUpdater.reset();
 }
@@ -988,6 +993,10 @@ std::shared_ptr<MainWindow> GuiApplication::createNewWindow(
 
   // Build wrapper.
   auto mw = std::make_shared<MainWindow>(*this, win, id);
+  bind(mw.get(), d, &ui::Data::set_rpc_server_enabled,
+       &mWorkspace.getSettings().enableRpcServer,
+       &WorkspaceSettingsItem::edited,
+       [this]() { return mWorkspace.getSettings().enableRpcServer.get(); });
   bind(mw.get(), d, &ui::Data::set_local_libraries_data, mLocalLibraries.get(),
        &LibrariesModel::uiDataChanged, mLocalLibraries->getUiData());
   bind(mw.get(), d, &ui::Data::set_remote_libraries_data,
