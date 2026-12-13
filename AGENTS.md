@@ -44,9 +44,18 @@ a heavy operation, only call it when asked to do so. For Rust:
 
 General principles (details in the style guide):
 
-- Write clean, robust, portable, cross-platform code
-- Do proper error handling
-- Keep code simple, clean and short; avoid complex, verbose code
+- Write clean, robust, portable, cross-platform code.
+- Do proper error handling.
+- *Simplicity first:* Keep code simple, clean, short and maintainable;
+  avoid complex, verbose code.
+- Before presenting code, do a simplification pass: can a variable,
+  parameter, helper, lambda, container or special case be removed? Can it
+  be expressed with fewer concepts? Repeat until nothing can be removed or
+  simplified anymore.
+- When changing code, rethink the whole affected function instead of
+  patching it.
+- If there are several options, implement only the simplest one; mention
+  alternatives only if they have real advantages.
 
 ## Project Structure
 
