@@ -37,6 +37,9 @@ OUTPUTS = [
     ("rpccommands.cpp.j2", "libs/librepcb/editor/rpc/api/rpccommands.cpp", True),
     ("rpccommand.cpp.j2", "libs/librepcb/editor/rpc/api/{name}rpc.cpp", False),
     ("rpccommand.h.j2", "libs/librepcb/editor/rpc/api/{name}rpc.h", True),
+    # rpc-client
+    ("api.py.j2", "dev/rpc-client/src/librepcb_rpc/api.py", True),
+    ("errors.py.j2", "dev/rpc-client/src/librepcb_rpc/errors.py", True),
 ]
 
 
