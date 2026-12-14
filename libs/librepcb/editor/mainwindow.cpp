@@ -188,6 +188,8 @@ MainWindow::MainWindow(GuiApplication& app,
   d.set_notifications_progress_index(
       mApp.getNotifications().getCurrentProgressIndex());
   d.set_notifications_shown(false);
+  d.set_rpc_clients_index(0);
+  d.set_rpc_clients_shown(false);
   d.set_project_preview_rendering(false);
 
   // Bind global data to signals.
