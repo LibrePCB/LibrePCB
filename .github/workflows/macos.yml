@@ -78,11 +78,11 @@ jobs:
         name: Restore .cargo
         uses: actions/cache/restore@v5
         with:
-          key: cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-${{ github.ref }}-${{ github.run_id }}
+          key: cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-${{ github.ref }}-${{ github.run_id }}
           restore-keys: |
-            cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-${{ github.ref }}
-            cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}-refs/heads/master
-            cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock') }}
+            cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-${{ github.ref }}
+            cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}-refs/heads/master
+            cargo-${{ matrix.runner }}-${{ hashFiles('libs/librepcb/**/Cargo.lock', 'apps/**/Cargo.lock') }}
             cargo-${{ matrix.runner }}
           path: |
             ${{ env.CARGO_HOME }}/bin/
@@ -91,6 +91,7 @@ jobs:
             ${{ env.CARGO_HOME }}/git/db/
             ./build/cargo/
             ./libs/librepcb/rust-core/target/
+            ./apps/librepcb-mcp/target/
       - id: restore_qt
         name: Restore Qt Cache
         uses: actions/cache/restore@v5
@@ -142,6 +143,9 @@ jobs:
           --fail-uncovered-regions 0
           --fail-uncovered-functions 0
           --show-missing-lines
+        if: ${{ (steps.build.outcome == 'success') && (!cancelled()) }}
+      - name: Run librepcb-mcp Tests
+        run: cd apps/librepcb-mcp && cargo test --features=fail-on-warnings
         if: ${{ (steps.build.outcome == 'success') && (!cancelled()) }}
       - name: Run LibrePCB Unittests
         run: ./build/tests/unittests/librepcb-unittests
@@ -198,6 +202,7 @@ jobs:
             ${{ env.CARGO_HOME }}/git/db/
             ./build/cargo/
             ./libs/librepcb/rust-core/target/
+            ./apps/librepcb-mcp/target/
         if: ${{ steps.restore_cargo && (!cancelled()) }}
       - name: Cache Qt
         uses: actions/cache/save@v5

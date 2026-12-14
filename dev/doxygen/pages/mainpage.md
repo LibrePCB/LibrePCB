@@ -20,6 +20,7 @@ LibrePCB Developers Documentation {#mainpage}
 - @ref doc_rpc_interface
 - @ref doc_rpc_api
 - @ref doc_rpc_guidelines
+- @ref doc_mcp_server
 - @ref doc_server_api
 
 
