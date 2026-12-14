@@ -662,6 +662,14 @@ bool DeviceTab::requestClose() noexcept {
   }
 }
 
+LibraryBaseElement* DeviceTab::getLibraryElement() noexcept {
+  return mDevice.get();
+}
+
+Device& DeviceTab::getDevice() noexcept {
+  return *mDevice;
+}
+
 /*******************************************************************************
  *  IF_GraphicsViewEventHandler Methods
  ******************************************************************************/
@@ -855,7 +863,7 @@ void DeviceTab::refreshDependentElements() noexcept {
     mComponent.reset();
 
     try {
-      mComponent = mApp.getLibraryElementCache().getComponent(
+      mComponent = mApp.getLibraryElementCache().get<Component>(
           mDevice->getComponentUuid(), true);  // can throw
       mSymbolVariant = mComponent->getSymbolVariants().value(0);
       mSignalNames->setReferences(
@@ -865,8 +873,8 @@ void DeviceTab::refreshDependentElements() noexcept {
         for (int i = 0; i < mSymbolVariant->getSymbolItems().count(); ++i) {
           const auto gate = mSymbolVariant->getSymbolItems().at(i);
           std::shared_ptr<const Symbol> symbol =
-              mApp.getLibraryElementCache().getSymbol(gate->getSymbolUuid(),
-                                                      true);  // can throw
+              mApp.getLibraryElementCache().get<Symbol>(gate->getSymbolUuid(),
+                                                        true);  // can throw
           mSymbols.append(symbol);
           auto graphicsItem = std::make_shared<SymbolGraphicsItem>(
               const_cast<Symbol&>(*symbol), mApp.getPreviewLayers(),
@@ -898,7 +906,7 @@ void DeviceTab::refreshDependentElements() noexcept {
     mPackage.reset();
 
     try {
-      mPackage = mApp.getLibraryElementCache().getPackage(
+      mPackage = mApp.getLibraryElementCache().get<Package>(
           mDevice->getPackageUuid(), true);  // can throw
       mFootprint = mPackage->getFootprints().value(0);
       mPinout->setReferences(&mDevice->getPadSignalMap(), &mPackage->getPads(),
@@ -977,39 +985,43 @@ void DeviceTab::commitUiData() noexcept {
 
 bool DeviceTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mDevice->setMessageApprovals(mDevice->getMessageApprovals() -
-                                 mDisappearedApprovals);
-
-    mDevice->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Device>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mDevice->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mDevice->saveTo(dir);
-    }
-    mDevice->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    mOriginalComponentUuid = mDevice->getComponentUuid();
-    mOriginalPackageUuid = mDevice->getPackageUuid();
-    mOriginalPadSignalMap = mDevice->getPadSignalMap();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
     refreshUiData();
     return false;
   }
+}
+
+void DeviceTab::saveNonInteractive() {
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronosuly.
+  runChecks();
+  mDevice->setMessageApprovals(mDevice->getMessageApprovals() -
+                               mDisappearedApprovals);
+
+  mDevice->save();
+  if (isPathOutsideLibDir()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Device>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mDevice->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mDevice->saveTo(dir);
+  }
+  mDevice->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  mOriginalComponentUuid = mDevice->getComponentUuid();
+  mOriginalPackageUuid = mDevice->getPackageUuid();
+  mOriginalPadSignalMap = mDevice->getPadSignalMap();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
+  refreshUiData();
 }
 
 void DeviceTab::selectComponent() noexcept {
@@ -1022,8 +1034,8 @@ void DeviceTab::selectComponent() noexcept {
     try {
       // Load component.
       std::shared_ptr<const Component> cmp =
-          mApp.getLibraryElementCache().getComponent(*cmpUuid,
-                                                     true);  // can throw
+          mApp.getLibraryElementCache().get<Component>(*cmpUuid,
+                                                       true);  // can throw
       mComponentSelected = true;
 
       // Edit device (clear the pinout).
@@ -1058,8 +1070,8 @@ void DeviceTab::selectPackage() noexcept {
     try {
       // Load package.
       std::shared_ptr<const Package> pkg =
-          mApp.getLibraryElementCache().getPackage(*pkgUuid,
-                                                   true);  // can throw
+          mApp.getLibraryElementCache().get<Package>(*pkgUuid,
+                                                     true);  // can throw
       const QSet<Uuid> pads = pkg->getPads().getUuidSet();
       mPackageSelected = true;
 

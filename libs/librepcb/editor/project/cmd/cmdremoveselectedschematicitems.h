@@ -44,7 +44,10 @@ class SI_NetLabel;
 class SI_NetLine;
 class SI_NetPoint;
 class SI_NetSegment;
+class SI_Polygon;
 class SI_Symbol;
+class SI_Text;
+class Schematic;
 
 namespace editor {
 
@@ -64,9 +67,25 @@ class CmdRemoveSelectedSchematicItems final : public UndoCommandGroup {
   };
 
 public:
+  // Types
+
+  /// Items to remove (alternative to removing the selected items of a scene).
+  /// Attached items are removed automatically, e.g. the net lines of symbol
+  /// pins and of net points, and net points without any remaining net line.
+  struct Items {
+    QSet<SI_Symbol*> symbols;
+    QSet<SI_NetPoint*> netpoints;
+    QSet<SI_NetLine*> netlines;
+    QSet<SI_NetLabel*> netlabels;
+    QSet<SI_Polygon*> polygons;
+    QSet<SI_Text*> texts;
+  };
+
   // Constructors / Destructor
   explicit CmdRemoveSelectedSchematicItems(
       SchematicGraphicsScene& scene) noexcept;
+  CmdRemoveSelectedSchematicItems(Schematic& schematic,
+                                  const Items& items) noexcept;
   ~CmdRemoveSelectedSchematicItems() noexcept override;
 
   // Output
@@ -101,7 +120,9 @@ private:
   void disconnectComponentSignalInstance(ComponentSignalInstance& signal);
 
   // Attributes from the constructor
-  SchematicGraphicsScene& mScene;
+  Schematic& mSchematic;
+  SchematicGraphicsScene* mScene;  ///< If nullptr, #mItems are removed.
+  Items mItems;
 
   // Output
   QSet<SI_NetSegment*> mModifiedNetSegments;

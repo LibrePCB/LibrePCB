@@ -984,102 +984,103 @@ void Board::removeFromProject() {
   sgl.dismiss();
 }
 
+std::unique_ptr<SExpression> Board::serialize() const {
+  std::unique_ptr<SExpression> root = SExpression::createList("librepcb_board");
+  root->appendChild(mUuid);
+  root->ensureLineBreak();
+  root->appendChild("name", mName);
+  root->ensureLineBreak();
+  root->appendChild("default_font", mDefaultFontFileName);
+  root->ensureLineBreak();
+  SExpression& gridNode = root->appendList("grid");
+  gridNode.appendChild("interval", mGridInterval);
+  gridNode.appendChild("unit", mGridUnit);
+  root->ensureLineBreak();
+  {
+    SExpression& node = root->appendList("layers");
+    node.appendChild("inner", mInnerLayerCount);
+  }
+  root->ensureLineBreak();
+  root->appendChild("thickness", mPcbThickness);
+  root->ensureLineBreak();
+  root->appendChild("solder_resist", mSolderResist);
+  root->ensureLineBreak();
+  root->appendChild("silkscreen", mSilkscreenColor);
+  root->ensureLineBreak();
+  {
+    SExpression& node = root->appendList("silkscreen_layers_top");
+    foreach (const Layer* layer, mSilkscreenLayersTop) {
+      node.appendChild(*layer);
+    }
+  }
+  root->ensureLineBreak();
+  {
+    SExpression& node = root->appendList("silkscreen_layers_bot");
+    foreach (const Layer* layer, mSilkscreenLayersBot) {
+      node.appendChild(*layer);
+    }
+  }
+  root->ensureLineBreak();
+  mDesignRules->serialize(root->appendList("design_rules"));
+  root->ensureLineBreak();
+  {
+    SExpression& node = root->appendList("design_rule_check");
+    mDrcSettings->serialize(node);
+    node.appendChild("approvals_version", mDrcMessageApprovalsVersion);
+    node.ensureLineBreak();
+    foreach (const SExpression& child,
+             Toolbox::sortedQSet(mDrcMessageApprovals)) {
+      node.appendChild(child);
+      node.ensureLineBreak();
+    }
+  }
+  root->ensureLineBreak();
+  mFabricationOutputSettings->serialize(
+      root->appendList("fabrication_output_settings"));
+  root->ensureLineBreak();
+  mPreferredFootprintTags.serialize(
+      root->appendList("preferred_footprint_tags"));
+  root->ensureLineBreak();
+  for (const BI_Device* obj : std::as_const(mDeviceInstances)) {
+    root->ensureLineBreak();
+    obj->serialize(root->appendList("device"));
+  }
+  root->ensureLineBreak();
+  for (const BI_NetSegment* obj : std::as_const(mNetSegments)) {
+    root->ensureLineBreak();
+    obj->serialize(root->appendList("netsegment"));
+  }
+  root->ensureLineBreak();
+  for (const BI_Plane* obj : std::as_const(mPlanes)) {
+    root->ensureLineBreak();
+    obj->serialize(root->appendList("plane"));
+  }
+  for (const BI_Zone* obj : std::as_const(mZones)) {
+    root->ensureLineBreak();
+    obj->getData().serialize(root->appendList("zone"));
+  }
+  root->ensureLineBreak();
+  for (const BI_Polygon* obj : std::as_const(mPolygons)) {
+    root->ensureLineBreak();
+    obj->getData().serialize(root->appendList("polygon"));
+  }
+  root->ensureLineBreak();
+  for (const BI_StrokeText* obj : std::as_const(mStrokeTexts)) {
+    root->ensureLineBreak();
+    obj->getData().serialize(root->appendList("stroke_text"));
+  }
+  root->ensureLineBreak();
+  for (const BI_Hole* obj : std::as_const(mHoles)) {
+    root->ensureLineBreak();
+    obj->getData().serialize(root->appendList("hole"));
+  }
+  root->ensureLineBreak();
+  return root;
+}
+
 void Board::save() {
   // Content.
-  {
-    std::unique_ptr<SExpression> root =
-        SExpression::createList("librepcb_board");
-    root->appendChild(mUuid);
-    root->ensureLineBreak();
-    root->appendChild("name", mName);
-    root->ensureLineBreak();
-    root->appendChild("default_font", mDefaultFontFileName);
-    root->ensureLineBreak();
-    SExpression& gridNode = root->appendList("grid");
-    gridNode.appendChild("interval", mGridInterval);
-    gridNode.appendChild("unit", mGridUnit);
-    root->ensureLineBreak();
-    {
-      SExpression& node = root->appendList("layers");
-      node.appendChild("inner", mInnerLayerCount);
-    }
-    root->ensureLineBreak();
-    root->appendChild("thickness", mPcbThickness);
-    root->ensureLineBreak();
-    root->appendChild("solder_resist", mSolderResist);
-    root->ensureLineBreak();
-    root->appendChild("silkscreen", mSilkscreenColor);
-    root->ensureLineBreak();
-    {
-      SExpression& node = root->appendList("silkscreen_layers_top");
-      foreach (const Layer* layer, mSilkscreenLayersTop) {
-        node.appendChild(*layer);
-      }
-    }
-    root->ensureLineBreak();
-    {
-      SExpression& node = root->appendList("silkscreen_layers_bot");
-      foreach (const Layer* layer, mSilkscreenLayersBot) {
-        node.appendChild(*layer);
-      }
-    }
-    root->ensureLineBreak();
-    mDesignRules->serialize(root->appendList("design_rules"));
-    root->ensureLineBreak();
-    {
-      SExpression& node = root->appendList("design_rule_check");
-      mDrcSettings->serialize(node);
-      node.appendChild("approvals_version", mDrcMessageApprovalsVersion);
-      node.ensureLineBreak();
-      foreach (const SExpression& child,
-               Toolbox::sortedQSet(mDrcMessageApprovals)) {
-        node.appendChild(child);
-        node.ensureLineBreak();
-      }
-    }
-    root->ensureLineBreak();
-    mFabricationOutputSettings->serialize(
-        root->appendList("fabrication_output_settings"));
-    root->ensureLineBreak();
-    mPreferredFootprintTags.serialize(
-        root->appendList("preferred_footprint_tags"));
-    root->ensureLineBreak();
-    for (const BI_Device* obj : std::as_const(mDeviceInstances)) {
-      root->ensureLineBreak();
-      obj->serialize(root->appendList("device"));
-    }
-    root->ensureLineBreak();
-    for (const BI_NetSegment* obj : std::as_const(mNetSegments)) {
-      root->ensureLineBreak();
-      obj->serialize(root->appendList("netsegment"));
-    }
-    root->ensureLineBreak();
-    for (const BI_Plane* obj : std::as_const(mPlanes)) {
-      root->ensureLineBreak();
-      obj->serialize(root->appendList("plane"));
-    }
-    for (const BI_Zone* obj : std::as_const(mZones)) {
-      root->ensureLineBreak();
-      obj->getData().serialize(root->appendList("zone"));
-    }
-    root->ensureLineBreak();
-    for (const BI_Polygon* obj : std::as_const(mPolygons)) {
-      root->ensureLineBreak();
-      obj->getData().serialize(root->appendList("polygon"));
-    }
-    root->ensureLineBreak();
-    for (const BI_StrokeText* obj : std::as_const(mStrokeTexts)) {
-      root->ensureLineBreak();
-      obj->getData().serialize(root->appendList("stroke_text"));
-    }
-    root->ensureLineBreak();
-    for (const BI_Hole* obj : std::as_const(mHoles)) {
-      root->ensureLineBreak();
-      obj->getData().serialize(root->appendList("hole"));
-    }
-    root->ensureLineBreak();
-    mDirectory->write("board.lp", root->toByteArray());
-  }
+  mDirectory->write("board.lp", serialize()->toByteArray());
 
   // User settings.
   {

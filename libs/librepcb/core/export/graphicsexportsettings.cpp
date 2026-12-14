@@ -101,6 +101,7 @@ GraphicsExportSettings::GraphicsExportSettings() noexcept
     mMirror(false),
     mScale(std::nullopt),  // Fit in page
     mPixmapDpi(600),
+    mRegion(std::nullopt),  // Whole content
     mBlackWhite(false),
     mBackgroundColor(Qt::transparent),
     mMinLineWidth(100000),
@@ -314,6 +315,7 @@ GraphicsExportSettings& GraphicsExportSettings::operator=(
   mMirror = rhs.mMirror;
   mScale = rhs.mScale;
   mPixmapDpi = rhs.mPixmapDpi;
+  mRegion = rhs.mRegion;
   mBlackWhite = rhs.mBlackWhite;
   mBackgroundColor = rhs.mBackgroundColor;
   mMinLineWidth = rhs.mMinLineWidth;
@@ -333,6 +335,7 @@ bool GraphicsExportSettings::operator==(
   if (mMirror != rhs.mMirror) return false;
   if (mScale != rhs.mScale) return false;
   if (mPixmapDpi != rhs.mPixmapDpi) return false;
+  if (mRegion != rhs.mRegion) return false;
   if (mBlackWhite != rhs.mBlackWhite) return false;
   if (mBackgroundColor != rhs.mBackgroundColor) return false;
   if (mMinLineWidth != rhs.mMinLineWidth) return false;

@@ -389,51 +389,53 @@ void Schematic::removeFromProject() {
   sgl.dismiss();
 }
 
+std::unique_ptr<SExpression> Schematic::serialize() const {
+  std::unique_ptr<SExpression> root =
+      SExpression::createList("librepcb_schematic");
+  root->appendChild(mUuid);
+  root->ensureLineBreak();
+  root->appendChild("name", mName);
+  root->ensureLineBreak();
+  SExpression& gridNode = root->appendList("grid");
+  gridNode.appendChild("interval", mGridInterval);
+  gridNode.appendChild("unit", mGridUnit);
+  root->ensureLineBreak();
+  for (const SI_Symbol* obj : std::as_const(mSymbols)) {
+    root->ensureLineBreak();
+    obj->serialize(root->appendList("symbol"));
+  }
+  root->ensureLineBreak();
+  for (const SI_BusSegment* obj : std::as_const(mBusSegments)) {
+    root->ensureLineBreak();
+    obj->serialize(root->appendList("bussegment"));
+  }
+  root->ensureLineBreak();
+  for (const SI_NetSegment* obj : std::as_const(mNetSegments)) {
+    root->ensureLineBreak();
+    obj->serialize(root->appendList("netsegment"));
+  }
+  root->ensureLineBreak();
+  for (const SI_Polygon* obj : std::as_const(mPolygons)) {
+    root->ensureLineBreak();
+    obj->getPolygon().serialize(root->appendList("polygon"));
+  }
+  root->ensureLineBreak();
+  for (const SI_Text* obj : std::as_const(mTexts)) {
+    root->ensureLineBreak();
+    obj->getTextObj().serialize(root->appendList("text"));
+  }
+  root->ensureLineBreak();
+  for (const SI_Image* obj : std::as_const(mImages)) {
+    root->ensureLineBreak();
+    obj->getImage()->serialize(root->appendList("image"));
+  }
+  root->ensureLineBreak();
+  return root;
+}
+
 void Schematic::save() {
   // Content.
-  {
-    std::unique_ptr<SExpression> root =
-        SExpression::createList("librepcb_schematic");
-    root->appendChild(mUuid);
-    root->ensureLineBreak();
-    root->appendChild("name", mName);
-    root->ensureLineBreak();
-    SExpression& gridNode = root->appendList("grid");
-    gridNode.appendChild("interval", mGridInterval);
-    gridNode.appendChild("unit", mGridUnit);
-    root->ensureLineBreak();
-    for (const SI_Symbol* obj : std::as_const(mSymbols)) {
-      root->ensureLineBreak();
-      obj->serialize(root->appendList("symbol"));
-    }
-    root->ensureLineBreak();
-    for (const SI_BusSegment* obj : std::as_const(mBusSegments)) {
-      root->ensureLineBreak();
-      obj->serialize(root->appendList("bussegment"));
-    }
-    root->ensureLineBreak();
-    for (const SI_NetSegment* obj : std::as_const(mNetSegments)) {
-      root->ensureLineBreak();
-      obj->serialize(root->appendList("netsegment"));
-    }
-    root->ensureLineBreak();
-    for (const SI_Polygon* obj : std::as_const(mPolygons)) {
-      root->ensureLineBreak();
-      obj->getPolygon().serialize(root->appendList("polygon"));
-    }
-    root->ensureLineBreak();
-    for (const SI_Text* obj : std::as_const(mTexts)) {
-      root->ensureLineBreak();
-      obj->getTextObj().serialize(root->appendList("text"));
-    }
-    root->ensureLineBreak();
-    for (const SI_Image* obj : std::as_const(mImages)) {
-      root->ensureLineBreak();
-      obj->getImage()->serialize(root->appendList("image"));
-    }
-    root->ensureLineBreak();
-    mDirectory->write("schematic.lp", root->toByteArray());
-  }
+  mDirectory->write("schematic.lp", serialize()->toByteArray());
 
   // User settings.
   {

@@ -217,3 +217,24 @@ permission_scopes:
 
 includes:
   - protocol.yml
+  - common.yml
+  - workspace_db.yml
+  - remote_library.yml
+  - part_information.yml
+  - library.yml
+  - library_element_editor.yml
+  - symbol_editor.yml
+  - package_editor.yml
+  - component_editor.yml
+  - device_editor.yml
+  - project_editor.yml
+  - net.yml
+  - component_instance.yml
+  - schematic_editor.yml
+  - symbol_instance.yml
+  - board_editor.yml
+  - device_instance.yml
+  - undo_stack.yml
+  - rule_check.yml
+  - graphics_export.yml
+  - output_jobs.yml

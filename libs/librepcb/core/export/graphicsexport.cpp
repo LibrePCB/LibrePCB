@@ -121,6 +121,21 @@ QStringList GraphicsExport::getSupportedImageExtensions() noexcept {
   return l;
 }
 
+QRectF GraphicsExport::calcSourceRect(
+    const GraphicsPagePainter& page,
+    const GraphicsExportSettings& settings) noexcept {
+  if (const auto& region = settings.getRegion()) {
+    return QRectF(region->first.toPxQPointF(), region->second.toPxQPointF())
+        .normalized();
+  }
+  QPicture picture;
+  QPainter painter;
+  painter.begin(&picture);
+  page.paint(painter, settings);
+  painter.end();
+  return picture.boundingRect();
+}
+
 /*******************************************************************************
  *  Private Methods
  ******************************************************************************/
@@ -443,17 +458,6 @@ QTransform GraphicsExport::getSourceTransformation(
     t.scale((*scale)->toNormalized(), (*scale)->toNormalized());
   }
   return t;
-}
-
-QRectF GraphicsExport::calcSourceRect(
-    const GraphicsPagePainter& page,
-    const GraphicsExportSettings& settings) noexcept {
-  QPicture picture;
-  QPainter painter;
-  painter.begin(&picture);
-  page.paint(painter, settings);
-  painter.end();
-  return picture.boundingRect();
 }
 
 QPageLayout::Orientation GraphicsExport::getOrientation(QSizeF size) noexcept {

@@ -31,7 +31,6 @@
 #include "../undostack.h"
 #include "../utils/slinthelpers.h"
 #include "../utils/standardeditorcommandhandler.h"
-#include "../utils/uihelpers.h"
 #include "../workspace/desktopservices.h"
 #include "board/boardeditor.h"
 #include "bomreviewdialog.h"
@@ -420,42 +419,46 @@ bool ProjectEditor::requestClose() noexcept {
 
 bool ProjectEditor::saveProject() noexcept {
   try {
-    // Show waiting cursor during operation for immediate feedback even though
-    // the operation can take some time.
-    QGuiApplication::setOverrideCursor(Qt::WaitCursor);
-    auto csg = scopeGuard([]() { QGuiApplication::restoreOverrideCursor(); });
-
-    // Save project.
-    qDebug() << "Save project...";
-    emit projectAboutToBeSaved();
-    mProject->save();  // can throw
-    mProject->getDirectory().getFileSystem()->save();  // can throw
-    mLastAutosaveStateId = mUndoStack->getUniqueStateId();
-    if (mManualModificationsMade) {
-      mManualModificationsMade = false;
-      onUiDataChanged.notify();
-      emit manualModificationsMade();
-    }
-
-    // Saving was successful --> clean the undo stack.
-    mUndoStack->setClean();
-    if (mMigrationLog) {
-      mMigrationLog = std::nullopt;  // Not needed anymore.
-      // It's a bit ugly, but if no changes were made to the project, the UI
-      // remains in "modified" state so we manually emit the stateModified()
-      // signal here to ensure it gets updated.
-      emit mUndoStack->stateModified();
-    }
-    emit projectSavedToDisk();
-    emit statusBarMessageChanged(tr("Project saved!"), 2000);
-    qDebug() << "Successfully saved project.";
-    onUiDataChanged.notify();
+    saveProjectNonInteractive();
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(qApp->activeWindow(),
                           tr("Error while saving the project"), e.getMsg());
     return false;
   }
+}
+
+void ProjectEditor::saveProjectNonInteractive() {
+  // Show waiting cursor during operation for immediate feedback even though
+  // the operation can take some time.
+  QGuiApplication::setOverrideCursor(Qt::WaitCursor);
+  auto csg = scopeGuard([]() { QGuiApplication::restoreOverrideCursor(); });
+
+  // Save project.
+  qDebug() << "Save project...";
+  emit projectAboutToBeSaved();
+  mProject->save();  // can throw
+  mProject->getDirectory().getFileSystem()->save();  // can throw
+  mLastAutosaveStateId = mUndoStack->getUniqueStateId();
+  if (mManualModificationsMade) {
+    mManualModificationsMade = false;
+    onUiDataChanged.notify();
+    emit manualModificationsMade();
+  }
+
+  // Saving was successful --> clean the undo stack.
+  mUndoStack->setClean();
+  if (mMigrationLog) {
+    mMigrationLog = std::nullopt;  // Not needed anymore.
+    // It's a bit ugly, but if no changes were made to the project, the UI
+    // remains in "modified" state so we manually emit the stateModified()
+    // signal here to ensure it gets updated.
+    emit mUndoStack->stateModified();
+  }
+  emit projectSavedToDisk();
+  emit statusBarMessageChanged(tr("Project saved!"), 2000);
+  qDebug() << "Successfully saved project.";
+  onUiDataChanged.notify();
 }
 
 bool ProjectEditor::autosaveProject() noexcept {
@@ -760,15 +763,17 @@ void ProjectEditor::scheduleErcRun() noexcept {
   mErcTimer.start(mActiveSchematicTabs.isEmpty() ? 1000 : 100);
 }
 
-void ProjectEditor::runErc() noexcept {
+std::optional<RuleCheckMessageList> ProjectEditor::runErc() noexcept {
+  std::optional<RuleCheckMessageList> messages;
+
   try {
     QElapsedTimer timer;
     timer.start();
     ElectricalRuleCheck erc(*mProject);
-    const auto messages = erc.runChecks();
+    messages = erc.runChecks();
 
     // Detect disappeared messages & remove their approvals.
-    QSet<SExpression> approvals = RuleCheckMessage::getAllApprovals(messages);
+    QSet<SExpression> approvals = RuleCheckMessage::getAllApprovals(*messages);
     mSupportedErcApprovals |= approvals;
     mDisappearedErcApprovals = mSupportedErcApprovals - approvals;
     approvals = mProject->getErcMessageApprovals() - mDisappearedErcApprovals;
@@ -796,16 +801,18 @@ void ProjectEditor::runErc() noexcept {
       connect(mErcMessages.get(), &RuleCheckMessagesModel::highlightRequested,
               this, &ProjectEditor::ercMessageHighlightRequested);
     }
-    mErcMessages->setMessages(messages, approvals);
+    mErcMessages->setMessages(*messages, approvals);
     mErcExecutionError.clear();
 
     qDebug() << "ERC succeeded after" << timer.elapsed() << "ms.";
   } catch (const Exception& e) {
+    messages = std::nullopt;
     mErcExecutionError = e.getMsg();
     qCritical() << "ERC failed:" << e.getMsg();
   }
 
   onUiDataChanged.notify();
+  return messages;
 }
 
 void ProjectEditor::projectSettingsChanged() noexcept {

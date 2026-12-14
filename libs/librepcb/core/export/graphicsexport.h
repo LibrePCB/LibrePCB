@@ -186,6 +186,17 @@ public:
    */
   static QStringList getSupportedImageExtensions() noexcept;
 
+  /**
+   * @brief Calculate the exported area of a page in pixels
+   *
+   * @param page      The page to export.
+   * @param settings  The export settings (if a region is set, it is used).
+   *
+   * @return The exported area in scene pixels.
+   */
+  static QRectF calcSourceRect(const GraphicsPagePainter& page,
+                               const GraphicsExportSettings& settings) noexcept;
+
 signals:
   void previewReady(int index, const QSize& pageSize, const QRectF margins,
                     std::shared_ptr<QPicture> picture);
@@ -209,8 +220,6 @@ private:  // Methods
   Result run(RunArgs args) noexcept;
   static QTransform getSourceTransformation(
       const GraphicsExportSettings& settings) noexcept;
-  static QRectF calcSourceRect(const GraphicsPagePainter& page,
-                               const GraphicsExportSettings& settings) noexcept;
   static QPageLayout::Orientation getOrientation(QSizeF size) noexcept;
 
 private:  // Data

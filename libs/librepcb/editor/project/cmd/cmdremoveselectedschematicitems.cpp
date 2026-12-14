@@ -88,7 +88,18 @@ namespace editor {
 
 CmdRemoveSelectedSchematicItems::CmdRemoveSelectedSchematicItems(
     SchematicGraphicsScene& scene) noexcept
-  : UndoCommandGroup(tr("Remove Schematic Elements")), mScene(scene) {
+  : UndoCommandGroup(tr("Remove Schematic Elements")),
+    mSchematic(scene.getSchematic()),
+    mScene(&scene),
+    mItems() {
+}
+
+CmdRemoveSelectedSchematicItems::CmdRemoveSelectedSchematicItems(
+    Schematic& schematic, const Items& items) noexcept
+  : UndoCommandGroup(tr("Remove Schematic Elements")),
+    mSchematic(schematic),
+    mScene(nullptr),
+    mItems(items) {
 }
 
 CmdRemoveSelectedSchematicItems::~CmdRemoveSelectedSchematicItems() noexcept {
@@ -102,29 +113,78 @@ bool CmdRemoveSelectedSchematicItems::performExecute() {
   // if an error occurs, undo all already executed child commands
   auto undoScopeGuard = scopeGuard([&]() { performUndo(); });
 
-  // get all selected items
-  SchematicSelectionQuery query(mScene);
-  query.addSelectedSymbols();
-  query.addSelectedBusLines();
-  query.addSelectedBusLabels();
-  query.addSelectedNetLines();
-  query.addSelectedNetLabels();
-  query.addSelectedPolygons();
-  query.addSelectedSchematicTexts();
-  query.addSelectedSymbolTexts();
-  query.addSelectedImages();
-  query.addJunctionsOfBusLines(true);
-  query.addNetPointsOfNetLines(true);
-  query.addNetLinesOfSymbolPins();
+  // Determine the items to remove.
+  QSet<SI_Symbol*> symbols;
+  QSet<SI_BusJunction*> busJunctions;
+  QSet<SI_Polygon*> polygons;
+  QSet<SI_Text*> texts;
+  QSet<SI_Image*> images;
+  QHash<SI_NetSegment*, SchematicSelectionQuery::NetSegmentItems>
+      netSegmentItems;
+  QHash<SI_BusSegment*, SchematicSelectionQuery::BusSegmentItems>
+      busSegmentItems;
+  if (mScene) {
+    // get all selected items
+    SchematicSelectionQuery query(*mScene);
+    query.addSelectedSymbols();
+    query.addSelectedBusLines();
+    query.addSelectedBusLabels();
+    query.addSelectedNetLines();
+    query.addSelectedNetLabels();
+    query.addSelectedPolygons();
+    query.addSelectedSchematicTexts();
+    query.addSelectedSymbolTexts();
+    query.addSelectedImages();
+    query.addJunctionsOfBusLines(true);
+    query.addNetPointsOfNetLines(true);
+    query.addNetLinesOfSymbolPins();
 
-  // clear selection because these items will be removed now
-  mScene.clearSelection();
+    // clear selection because these items will be removed now
+    mScene->clearSelection();
+
+    symbols = query.getSymbols();
+    busJunctions = query.getBusJunctions();
+    polygons = query.getPolygons();
+    texts = query.getTexts();
+    images = query.getImages();
+    netSegmentItems = query.getNetSegmentItems();
+    busSegmentItems = query.getBusSegmentItems();
+  } else {
+    // Same rules as for the selected items: Remove the net lines of pins and
+    // net points, and net points which have no net lines anymore.
+    symbols = mItems.symbols;
+    polygons = mItems.polygons;
+    texts = mItems.texts;
+    QSet<SI_NetLine*> netlines = mItems.netlines;
+    foreach (SI_Symbol* symbol, symbols) {
+      foreach (SI_SymbolPin* pin, symbol->getPins()) {
+        netlines += pin->getNetLines();
+      }
+    }
+    foreach (SI_NetPoint* netpoint, mItems.netpoints) {
+      netlines += netpoint->getNetLines();
+    }
+    QSet<SI_NetPoint*> netpoints = mItems.netpoints;
+    foreach (SI_NetLine* netline, netlines) {
+      for (auto anchor : {&netline->getP1(), &netline->getP2()}) {
+        SI_NetPoint* p = dynamic_cast<SI_NetPoint*>(anchor);
+        if (p && netlines.contains(p->getNetLines())) {
+          netpoints.insert(p);
+        }
+      }
+    }
+    foreach (SI_NetPoint* netpoint, netpoints) {
+      netSegmentItems[&netpoint->getNetSegment()].netpoints.insert(netpoint);
+    }
+    foreach (SI_NetLine* netline, netlines) {
+      netSegmentItems[&netline->getNetSegment()].netlines.insert(netline);
+    }
+    foreach (SI_NetLabel* netlabel, mItems.netlabels) {
+      netSegmentItems[&netlabel->getNetSegment()].netlabels.insert(netlabel);
+    }
+  }
 
   // Collect segments.
-  QHash<SI_NetSegment*, SchematicSelectionQuery::NetSegmentItems>
-      netSegmentItems = query.getNetSegmentItems();
-  QHash<SI_BusSegment*, SchematicSelectionQuery::BusSegmentItems>
-      busSegmentItems = query.getBusSegmentItems();
   for (auto it = busSegmentItems.constBegin(); it != busSegmentItems.constEnd();
        ++it) {
     for (SI_NetSegment* ns : it.key()->getAttachedNetSegments()) {
@@ -137,8 +197,7 @@ bool CmdRemoveSelectedSchematicItems::performExecute() {
   for (auto it = netSegmentItems.constBegin(); it != netSegmentItems.constEnd();
        ++it) {
     removeNetSegmentItems(*it.key(), it.value().netpoints, it.value().netlines,
-                          it.value().netlabels, query.getBusJunctions(),
-                          newNetSegments);
+                          it.value().netlabels, busJunctions, newNetSegments);
   }
 
   // remove bus items
@@ -159,7 +218,7 @@ bool CmdRemoveSelectedSchematicItems::performExecute() {
   }
 
   // remove texts
-  foreach (SI_Text* text, query.getTexts()) {
+  foreach (SI_Text* text, texts) {
     if (SI_Symbol* symbol = text->getSymbol()) {
       execNewChildCmd(
           new CmdSymbolInstanceTextRemove(*symbol, *text));  // can throw
@@ -169,32 +228,32 @@ bool CmdRemoveSelectedSchematicItems::performExecute() {
   }
 
   // remove all symbols, devices and component instances
-  foreach (SI_Symbol* symbol, query.getSymbols()) {
+  foreach (SI_Symbol* symbol, symbols) {
     Q_ASSERT(symbol->isAddedToSchematic());
     removeSymbol(*symbol);  // can throw
   }
 
   // remove polygons
-  foreach (SI_Polygon* polygon, query.getPolygons()) {
+  foreach (SI_Polygon* polygon, polygons) {
     execNewChildCmd(new CmdSchematicPolygonRemove(*polygon));  // can throw
   }
 
   // remove images
-  foreach (SI_Image* image, query.getImages()) {
+  foreach (SI_Image* image, images) {
     execNewChildCmd(new CmdSchematicImageRemove(
-        *image, mScene.getSchematic().getDirectory()));  // can throw
+        *image, mSchematic.getDirectory()));  // can throw
   }
 
   // remove nets and buses which are no longer required
   if (getChildCount() > 0) {
     execNewChildCmd(new CmdRemoveUnusedNetSignalsAndBuses(
-        mScene.getSchematic().getProject().getCircuit()));  // can throw
+        mSchematic.getProject().getCircuit()));  // can throw
   }
 
   // remove library elements which are no longer required
   if (getChildCount() > 0) {
     execNewChildCmd(new CmdRemoveUnusedLibraryElements(
-        mScene.getSchematic().getProject()));  // can throw
+        mSchematic.getProject()));  // can throw
   }
 
   undoScopeGuard.dismiss();  // no undo required
@@ -364,7 +423,7 @@ void CmdRemoveSelectedSchematicItems::addRemainingNetSegmentItems(
   foreach (const Segment& segment, remainingNetSegments) {
     // Add new netsegment
     CmdSchematicNetSegmentAdd* cmdAddNetSegment =
-        new CmdSchematicNetSegmentAdd(mScene.getSchematic(), *segment.net);
+        new CmdSchematicNetSegmentAdd(mSchematic, *segment.net);
     execNewChildCmd(cmdAddNetSegment);  // can throw
     SI_NetSegment* newNetSegment = cmdAddNetSegment->getNetSegment();
     Q_ASSERT(newNetSegment);
@@ -385,15 +444,14 @@ void CmdRemoveSelectedSchematicItems::addRemainingNetSegmentItems(
         return static_cast<SI_NetLineAnchor*>(junctionMap[*obj]);
       } else if (std::optional<NetLineAnchor::PinAnchor> obj =
                      anchor.tryGetPin()) {
-        SI_Symbol* symbol =
-            mScene.getSchematic().getSymbols().value(obj->symbol);
+        SI_Symbol* symbol = mSchematic.getSymbols().value(obj->symbol);
         return static_cast<SI_NetLineAnchor*>(symbol ? symbol->getPin(obj->pin)
                                                      : nullptr);
       } else if (std::optional<NetLineAnchor::BusAnchor> obj =
                      replacedBusJunctions.value(anchor, anchor)
                          .tryGetBusJunction()) {
         SI_BusSegment* segment =
-            mScene.getSchematic().getBusSegments().value(obj->segment);
+            mSchematic.getBusSegments().value(obj->segment);
         return static_cast<SI_NetLineAnchor*>(
             segment ? segment->getJunctions().value(obj->junction) : nullptr);
       }
@@ -429,8 +487,7 @@ void CmdRemoveSelectedSchematicItems::addRemainingNetSegmentItems(
       // Set netsignal to forced name
       if (net.getName() != forcedName) {
         newNetSignal =
-            mScene.getSchematic().getProject().getCircuit().getNetSignalByName(
-                forcedName);
+            mSchematic.getProject().getCircuit().getNetSignalByName(forcedName);
         if (!newNetSignal) {
           // Create new netsignal
           CmdNetSignalAdd* cmdAddNetSignal = new CmdNetSignalAdd(
@@ -459,12 +516,12 @@ void CmdRemoveSelectedSchematicItems::addRemainingNetSegmentItems(
 void CmdRemoveSelectedSchematicItems::removeSymbol(SI_Symbol& symbol) {
   // remove symbol
   execNewChildCmd(
-      new CmdSymbolInstanceRemove(mScene.getSchematic(), symbol));  // can throw
+      new CmdSymbolInstanceRemove(mSchematic, symbol));  // can throw
 
   // do we also need to remove the component instance?
   ComponentInstance& component = symbol.getComponentInstance();
   if (component.getSymbols().isEmpty()) {
-    foreach (Board* board, mScene.getSchematic().getProject().getBoards()) {
+    foreach (Board* board, mSchematic.getProject().getBoards()) {
       BI_Device* device =
           board->getDeviceInstanceByComponentUuid(component.getUuid());
       if (device) {
@@ -474,9 +531,9 @@ void CmdRemoveSelectedSchematicItems::removeSymbol(SI_Symbol& symbol) {
         execNewChildCmd(cmd.release());  // can throw
       }
     }
-    execNewChildCmd(new CmdComponentInstanceRemove(
-        mScene.getSchematic().getProject().getCircuit(),
-        component));  // can throw
+    execNewChildCmd(
+        new CmdComponentInstanceRemove(mSchematic.getProject().getCircuit(),
+                                       component));  // can throw
   }
 }
 

@@ -6,6 +6,7 @@ import hashlib
 import hmac
 import secrets
 import socket
+import time
 from enum import IntEnum
 
 import umsgpack
@@ -149,6 +150,23 @@ class RpcClient:
             pass  # Closed as well.
         except TimeoutError:
             raise TimeoutError("Server did not close connection.")
+
+    def wait_for_project(self, timeout=10.0):
+        """
+        Wait until exactly one project is open and return it
+
+        Projects passed on the command line are opened asynchronously after
+        startup, so this needs to poll until it shows up.
+        """
+        start = time.time()
+        while True:
+            projects = self.call("ProjectEditor/list")["projects"]
+            if projects:
+                assert len(projects) == 1, projects
+                return projects[0]
+            if time.time() > (start + timeout):
+                raise TimeoutError("No project opened.")
+            time.sleep(0.02)
 
     # --- Low-level API -------------------------------------------------------
 

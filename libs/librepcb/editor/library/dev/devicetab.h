@@ -105,6 +105,11 @@ public:
       const slint::language::KeyEvent& e) noexcept override;
   bool requestClose() noexcept override;
 
+  // Non-Interactive Access (e.g. for the RPC interface)
+  LibraryBaseElement* getLibraryElement() noexcept override;
+  Device& getDevice() noexcept;
+  void saveNonInteractive();
+
   // IF_GraphicsViewEventHandler
   bool graphicsSceneKeyPressed(
       const GraphicsSceneKeyEvent& e) noexcept override;

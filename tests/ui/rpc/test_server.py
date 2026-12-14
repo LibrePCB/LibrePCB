@@ -8,7 +8,7 @@ import secrets
 import umsgpack
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from .rpcclient import RpcClient, Status
+from .rpcclient import RpcClient, Status, get_public_key_hex
 
 
 def test_initialize(librepcb, helpers):
@@ -74,7 +74,7 @@ def test_authenticate(librepcb, helpers):
             assert message[2]["interactive"] is False, message
             message = rpc.receive()  # Response with result
             assert message[0:2] == [1, 2], message
-            assert message[2] == 0, message  # Status: success
+            assert message[2] == Status.SUCCESS, message
             result = message[3]
             assert result["server"] == "LibrePCB", result
             assert isinstance(result["version"], str), result
@@ -92,7 +92,7 @@ def test_authenticate(librepcb, helpers):
             rpc.assert_server_proof(client_nonce, message[2]["result"])
             message = rpc.receive()  # Response with result
             assert message[0:2] == [1, 2], message
-            assert message[2] == 0, message  # Status: success
+            assert message[2] == Status.SUCCESS, message
 
         # An invalid signature is rejected, and the connection stays
         # unauthenticated.
@@ -141,6 +141,61 @@ def test_authenticate(librepcb, helpers):
             assert message[3]["message"] == "Request cancelled.", message
 
 
+def test_permissions(librepcb, helpers):
+    """
+    Permissions: Requested interactively by clients allowed to do so,
+    denied for other clients.
+    """
+    librepcb.add_project("Empty Project")
+    librepcb.set_project("Empty Project/Empty Project.lpp")
+
+    # A client which can only read projects, but may request more
+    # permissions.
+    client_key = Ed25519PrivateKey.generate()
+    librepcb.add_rpc_client(
+        get_public_key_hex(client_key), "RPC Test", {"project": "read"}, True
+    )
+
+    # A client which must not modify projects.
+    denied_key = Ed25519PrivateKey.generate()
+    librepcb.add_rpc_client(
+        get_public_key_hex(denied_key), "Denied", {"project": "read"}, False
+    )
+
+    with librepcb.open() as app:
+        instance_file = helpers.wait_for_instance_file(librepcb)
+        with RpcClient.authenticated(instance_file, client_key) as rpc:
+            handle = rpc.wait_for_project()["obj"]
+
+            # UndoStack.undo modifies the project, which the user has to
+            # allow first: The request waits for the user, and is executed
+            # once allowed (an empty stack → UnexpectedState).
+            rpc.send([0, 100, "UndoStack/undo", {"obj": handle}])
+            message = rpc.receive()
+            assert message[0:2] == [2, 100], message
+            assert message[2]["interactive"] is True, message
+            helpers.accept_rpc_request(app, "RPC Test")
+            message = rpc.receive()
+            assert message[0:2] == [2, 100], message
+            assert message[2]["interactive"] is False, message
+            message = rpc.receive()
+            assert message[0:2] == [1, 100], message
+            assert message[2] == Status.UNEXPECTED_STATE, message
+
+            # The permission is remembered for this project.
+            rpc.call_error(Status.UNEXPECTED_STATE, "UndoStack/undo", obj=handle)
+
+        # A client without the permission (and without being allowed
+        # to request it) is denied (AccessDenied), with the missing
+        # permission and the affected project as error properties.
+        # Reading is still allowed.
+        with RpcClient.authenticated(instance_file, denied_key) as rpc:
+            payload = rpc.call_error(Status.ACCESS_DENIED, "UndoStack/undo", obj=handle)
+            assert payload["scope"] == "project:write", payload
+            assert payload["path"].endswith("Empty Project"), payload
+            rpc.call("UndoStack/get", obj=handle)
+
+
 def test_errors(librepcb, helpers):
     """
     Error handling, protocol-level methods and pipelining.
@@ -169,6 +224,28 @@ def test_errors(librepcb, helpers):
             assert message[0:2] == [1, 8], message
             assert message[2] == Status.INVALID_REQUEST, message
             assert message[3]["message"] == "Invalid request.", message
+
+            # Unknown project handle → InvalidHandle.
+            rpc.send([0, 9, "UndoStack/get", {"obj": "invalid-uuid"}])
+            message = rpc.receive()
+            assert message[0:2] == [1, 9], message
+            assert message[2] == Status.INVALID_HANDLE, message
+            assert message[3]["message"] == "Invalid object handle.", message
+
+            # Large u64 values are valid integers (native msgpack):
+            rpc.send([0, 10, "ProjectEditor/list", {"key": 0x8000000000000000}])
+            message = rpc.receive()
+            assert message[0:2] == [1, 10], message
+            assert message[2] == Status.SUCCESS, message
+            assert isinstance(message[3], dict), message
+
+            # Params outside the protocol's value domain (non-string map
+            # keys) → InvalidArgs, the connection stays open (unlike
+            # a decode error!).
+            rpc.send([0, 11, "ProjectEditor/list", {1: "x"}])  # Non-string map key.
+            message = rpc.receive()
+            assert message[0:2] == [1, 11], message
+            assert message[2] == Status.INVALID_ARGS, message
 
             # MessagePack ext values are not part of the value domain
             # either → InvalidArgs, the connection stays open.
