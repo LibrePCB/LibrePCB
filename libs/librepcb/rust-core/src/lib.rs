@@ -15,6 +15,7 @@ mod ffi;
 pub mod instance_file;
 pub mod math;
 pub mod renumber_components;
+pub mod rpc_server;
 pub mod toolbox;
 mod types;
 

@@ -5,7 +5,8 @@ Process Instance File {#doc_instance_file}
 
 Every running LibrePCB application announces itself with an *instance file*
 in a per-user directory. It allows other processes to detect running
-instances.
+instances, and provides the information needed to communicate with them
+(e.g. the port of the @ref doc_rpc_interface).
 
 # Directory {#doc_instance_file_directory}
 
@@ -57,7 +58,8 @@ A JSON object with the following members:
   "session": "783ea436-b2bc-4a1e-95a1-d5600c4a26d6",
   "secret": "<64 hex characters>",
   "version": "2.2.0-rc1",
-  "workspace": "/home/user/LibrePCB-Workspace"
+  "workspace": "/home/user/LibrePCB-Workspace",
+  "rpc_port": 41235
 }
 ```
 
@@ -68,6 +70,7 @@ A JSON object with the following members:
 | `secret`    | The instance secret: 32 random bytes, hex encoded. It must never be transmitted, but is used to prove the identity of both sides of a connection to the instance (e.g. see @ref doc_rpc_interface_handshake). |
 | `version`   | The application version. |
 | `workspace` | The path to the opened workspace, e.g. to choose between several instances. |
+| `rpc_port`  | The TCP port of the RPC server (see @ref doc_rpc_interface), or `null` if the RPC server is disabled. |
 
 # Discovery {#doc_instance_file_discovery}
 

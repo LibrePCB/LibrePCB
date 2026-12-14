@@ -17,6 +17,13 @@ cbindgen = { version = "0.27", optional = true }
 interactive-html-bom = "0.2.0"
 libm = "0.2.16"
 lz-str = "0.2.1"  # Keep in sync with interactive-html-bom
+rmp = "0.8"
+rmpv = "1.3"
+
+[dependencies.ed25519-compact]
+version = "2.6"
+default-features = false
+features = ["std"]
 
 [dependencies.regex]
 version = "1.11"
