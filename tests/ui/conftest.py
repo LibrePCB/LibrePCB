@@ -1,12 +1,15 @@
 #!/usr/bin/env python
 
+import glob
 import http.server
+import json
 import os
 import platform
 import re
 import shutil
 import socket
 import socketserver
+import sys
 import threading
 import time
 from collections.abc import Iterable
@@ -573,6 +576,9 @@ class LibrePcbFixture:
         self.env["LIBREPCB_CONFIG_DIR"] = os.path.join(self.tmpdir, "config")
         # Override cache location to make each test indepotent
         self.env["LIBREPCB_CACHE_DIR"] = os.path.join(self.tmpdir, "cache")
+        # Isolate the instance files from other LibrePCB processes.
+        self.instances_dir = os.path.join(self.tmpdir, "instances")
+        self.env["LIBREPCB_INSTANCES_DIR"] = self.instances_dir
         # Use a neutral username
         self.env["USERNAME"] = "testuser"
         # Force window size for reproducible tests
@@ -697,6 +703,44 @@ class LibrePcbFixture:
         return args
 
 
+class InstanceFile:
+    """
+    The instance file of a running application (see the documentation in
+    dev/doxygen/pages/instance_file.md)
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.lock_path = path + ".lock"
+        with open(path) as f:
+            self.data = json.load(f)
+
+    def is_locked(self):
+        """
+        Whether the lock file is locked, i.e. the application is alive
+        """
+        fd = os.open(self.lock_path, os.O_RDWR)
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                except OSError:
+                    return True
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+            return False
+        finally:
+            os.close(fd)
+
+
 class Helpers:
     @staticmethod
     def wait_for_file_exists(path, timeout=10.0):
@@ -722,6 +766,24 @@ class Helpers:
                 raise TimeoutError(
                     f"Expected directories {directories}, but found {dirs}."
                 )
+            time.sleep(0.02)
+
+    @staticmethod
+    def wait_for_instance_file(librepcb, timeout=10.0):
+        """
+        Wait until the running application has written its instance file
+        """
+        start = time.time()
+        while True:
+            for path in glob.glob(os.path.join(librepcb.instances_dir, "*.json")):
+                try:
+                    instance_file = InstanceFile(path)
+                    if instance_file.is_locked():
+                        return instance_file
+                except (OSError, ValueError):
+                    pass  # Not written yet, or just removed.
+            if time.time() > (start + timeout):
+                raise TimeoutError(f"No instance file in {librepcb.instances_dir}.")
             time.sleep(0.02)
 
     @staticmethod

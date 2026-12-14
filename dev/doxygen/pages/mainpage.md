@@ -16,6 +16,7 @@ LibrePCB Developers Documentation {#mainpage}
 - @ref doc_workspace
 - @ref doc_library
 - @ref doc_project
+- @ref doc_instance_file
 - @ref doc_server_api
 
 
