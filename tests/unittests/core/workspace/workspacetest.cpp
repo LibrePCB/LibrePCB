@@ -83,7 +83,9 @@ TEST_F(WorkspaceTest, testCreateOpenClose) {
   }
 
   // open/close workspace again
-  { Workspace ws(mWsDir, "data"); }
+  {
+    Workspace ws(mWsDir, "data");
+  }
 }
 
 TEST_F(WorkspaceTest, testOpenNonExistingWorkspace) {
@@ -127,11 +129,15 @@ TEST_F(WorkspaceTest, testFindDataDirectories) {
   EXPECT_TRUE(Workspace::findDataDirectories(mWsDir).isEmpty());
   Workspace::createNewWorkspace(mWsDir);
   EXPECT_TRUE(Workspace::findDataDirectories(mWsDir).isEmpty());
-  { Workspace ws(mWsDir, "data"); }
+  {
+    Workspace ws(mWsDir, "data");
+  }
   EXPECT_EQ(
       (QMap<QString, Version>{{"data", Application::getFileFormatVersion()}}),
       Workspace::findDataDirectories(mWsDir));
-  { Workspace ws(mWsDir, "v0.1"); }
+  {
+    Workspace ws(mWsDir, "v0.1");
+  }
   EXPECT_EQ(
       (QMap<QString, Version>{{"data", Application::getFileFormatVersion()},
                               {"v0.1", Version::fromString("0.1")}}),

@@ -966,6 +966,7 @@ component PackageEditorTab inherits TouchArea {
     }
 
     property <bool> panels-vertical-layout: transform-panel.visible && (self.width - footprints-panel.width - transform-panel.width < 24px);
+
     footprints-panel := PackageEditorFootprintsPanel {
         property <length> offset-x: (self.y - toolbuttons-l.y - toolbuttons-l.height < 8px) ? (toolbuttons-l.x + toolbuttons-l.width) : 0;
 

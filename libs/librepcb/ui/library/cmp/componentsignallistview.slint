@@ -311,6 +311,7 @@ export component ComponentSignalListView {
     property <length> context-menu-x;
     property <length> context-menu-y;
     property <int> context-menu-item-index;
+
     context-menu-popup := MenuPopup {
         x: min(context-menu-x, parent.width - self.width - l.padding-right);
         y: context-menu-y;

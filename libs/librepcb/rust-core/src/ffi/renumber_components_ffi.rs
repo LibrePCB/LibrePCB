@@ -45,7 +45,9 @@ extern "C" fn ffi_renumber_components(
         .collect();
     let connections: Vec<(usize, usize)> =
       std::slice::from_raw_parts(connections, connections_len)
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| (c[0], c[1]))
         .collect();
     let names = from_qstringlist(names);

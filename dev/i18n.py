@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-# -*- coding: utf-8 -*-
 
 """
 Collects all translatable strings in source files and writes them to
@@ -17,32 +16,36 @@ import configparser
 import io
 import os
 import sys
-from defusedxml import ElementTree
 from subprocess import check_output as run
 from xml.sax.saxutils import escape as escape_xml
 
+from defusedxml import ElementTree
+
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-I18N_DIR = os.path.join(REPO_DIR, 'i18n')
-SOURCES_FILE = '.tx/sources.txt'
-UI_PO_FILE = '.tx/librepcb_ui.po'
-TS_FILE = '.tx/librepcb.ts'
+I18N_DIR = os.path.join(REPO_DIR, "i18n")
+SOURCES_FILE = ".tx/sources.txt"
+UI_PO_FILE = ".tx/librepcb_ui.po"
+TS_FILE = ".tx/librepcb.ts"
 
 
 def get_desktop_files():
-    return run(['git', 'ls-files', '--', ':/share/applications/*.desktop'],
-               cwd=REPO_DIR).decode("utf-8").splitlines()
+    return (
+        run(["git", "ls-files", "--", ":/share/applications/*.desktop"], cwd=REPO_DIR)
+        .decode("utf-8")
+        .splitlines()
+    )
 
 
 def po_str_to_qs(s):
-    s = s.replace('%', '%%')
-    s = s.replace('{n}', '%n')
+    s = s.replace("%", "%%")
+    s = s.replace("{n}", "%n")
     index = 1
-    while '{}' in s:
-        s = s.replace('{}', '{{{}}}'.format(index - 1), 1)
+    while "{}" in s:
+        s = s.replace("{}", f"{{{index - 1}}}", 1)
         index += 1
     index = 0
-    while '{}'.format(index) in s:
-        s = s.replace('{{{}}}'.format(index), '%{}'.format(index + 1))
+    while f"{index}" in s:
+        s = s.replace(f"{{{index}}}", f"%{index + 1}")
         index += 1
     return s
 
@@ -52,140 +55,167 @@ def update():
 
     # Prepare *.desktop.i18n files
     for desktop_file in get_desktop_files():
-        print("Processing desktop file {}...".format(desktop_file))
+        print(f"Processing desktop file {desktop_file}...")
         cfg = configparser.ConfigParser()
         cfg.read(os.path.join(REPO_DIR, desktop_file))
         s = ""
-        for key in ['Comment', 'Description', 'GenericName']:
-            if key in cfg['Desktop Entry']:
+        for key in ["Comment", "Description", "GenericName"]:
+            if key in cfg["Desktop Entry"]:
                 s += 'QT_TRANSLATE_NOOP3("{}", "{}", "{}");\n'.format(
-                    desktop_file.split('/')[-1],
-                    cfg['Desktop Entry'][key],
-                    '{} key of *.desktop file'.format(key),
+                    desktop_file.split("/")[-1],
+                    cfg["Desktop Entry"][key],
+                    f"{key} key of *.desktop file",
                 )
         if len(s) > 0:
-            desktop_file += '.i18n'
-            print(" => Translations written to {}".format(desktop_file))
-            with open(os.path.join(REPO_DIR, desktop_file), 'w') as f:
+            desktop_file += ".i18n"
+            print(f" => Translations written to {desktop_file}")
+            with open(os.path.join(REPO_DIR, desktop_file), "w") as f:
                 f.write(s)
             sources.append(desktop_file)
 
     # Create *.ts file of C++/Qt sources
-    print("Writing lupdate input to {}...".format(SOURCES_FILE))
-    sources += run(['git', 'ls-files', '--', '*.cpp', '*.h', '*.ui'],
-                   cwd=REPO_DIR).decode("utf-8").splitlines()
-    with open(os.path.join(REPO_DIR, SOURCES_FILE), 'w') as f:
-        f.write('\n'.join(sources))
-    print("Collected {} source files, exporting translations to {}..."
-          .format(len(sources), TS_FILE))
-    output = run(['lupdate', '-no-obsolete', '-locations', 'absolute',
-                  '-source-language', 'en', '-target-language', 'en',
-                  '@' + SOURCES_FILE, '-ts', TS_FILE],
-                 cwd=REPO_DIR)
+    print(f"Writing lupdate input to {SOURCES_FILE}...")
+    sources += (
+        run(["git", "ls-files", "--", "*.cpp", "*.h", "*.ui"], cwd=REPO_DIR)
+        .decode("utf-8")
+        .splitlines()
+    )
+    with open(os.path.join(REPO_DIR, SOURCES_FILE), "w") as f:
+        f.write("\n".join(sources))
+    print(
+        f"Collected {len(sources)} source files, exporting translations to {TS_FILE}..."
+    )
+    output = run(
+        [
+            "lupdate",
+            "-no-obsolete",
+            "-locations",
+            "absolute",
+            "-source-language",
+            "en",
+            "-target-language",
+            "en",
+            "@" + SOURCES_FILE,
+            "-ts",
+            TS_FILE,
+        ],
+        cwd=REPO_DIR,
+    )
     for line in output.decode("utf-8").splitlines():
-        print(' lupdate: ' + line)
+        print(" lupdate: " + line)
 
     # Create *.po file for Slint sources
-    sources = run(['git', 'ls-files', '--', '*.slint'],
-                  cwd=REPO_DIR).decode("utf-8").splitlines()
-    print("Collected {} Slint files, exporting translations to {}..."
-          .format(len(sources), UI_PO_FILE))
-    output = run(['slint-tr-extractor', '-o', UI_PO_FILE] + sources,
-                 cwd=REPO_DIR)
+    sources = (
+        run(["git", "ls-files", "--", "*.slint"], cwd=REPO_DIR)
+        .decode("utf-8")
+        .splitlines()
+    )
+    print(
+        f"Collected {len(sources)} Slint files, exporting translations to {UI_PO_FILE}..."
+    )
+    output = run(["slint-tr-extractor", "-o", UI_PO_FILE] + sources, cwd=REPO_DIR)
     for line in output.decode("utf-8").splitlines():
-        print(' slint-tr-extractor: ' + line)
+        print(" slint-tr-extractor: " + line)
 
     # Parse Slint strings
-    slint_strings = dict()
-    with open(os.path.join(REPO_DIR, UI_PO_FILE), 'r') as f:
-        sources = list()
+    slint_strings = {}
+    with open(os.path.join(REPO_DIR, UI_PO_FILE), "r") as f:
+        sources = []
         key = None
-        values = dict()
-        for line in f.readlines():
+        values = {}
+        for line in f:
             line = line.strip()
-            if line.startswith('#: '):
-                sources.extend(line.replace('#: ', '').split(' '))
-                values = dict()
+            if line.startswith("#: "):
+                sources.extend(line.replace("#: ", "").split(" "))
+                values = {}
             elif line.startswith('msgctxt "'):
-                key = 'msgctxt'
-                values[key] = line.replace('msgctxt "', '')[:-1]
+                key = "msgctxt"
+                values[key] = line.replace('msgctxt "', "")[:-1]
             elif line.startswith('msgid "'):
-                key = 'msgid'
-                values[key] = line.replace('msgid "', '')[:-1]
+                key = "msgid"
+                values[key] = line.replace('msgid "', "")[:-1]
             elif line.startswith('msgid_plural "'):
-                key = 'msgid_plural'
-                values[key] = line.replace('msgid_plural "', '')[:-1]
+                key = "msgid_plural"
+                values[key] = line.replace('msgid_plural "', "")[:-1]
             elif line.startswith('"') and key is not None:
                 values[key] += line[1:-1]
             elif len(sources) and key and values:
                 # If plural form is available, ignore the singular form.
                 # This is the way it is done by Qt.
-                msgid = values.get('msgid_plural', values['msgid'])
-                numerus = 'msgid_plural' in values
-                msgctxt = values['msgctxt']
+                msgid = values.get("msgid_plural", values["msgid"])
+                numerus = "msgid_plural" in values
+                msgctxt = values["msgctxt"]
                 if msgctxt not in slint_strings:
-                    slint_strings[msgctxt] = list()
+                    slint_strings[msgctxt] = []
                 slint_strings[msgctxt].append((sources, msgid, numerus))
-                sources = list()
+                sources = []
                 key = None
-                values = dict()
+                values = {}
     total_count = sum([len(ctx) for ctx in slint_strings])
-    print("Found {} translations in {} Slint sources".format(
-        total_count, len(slint_strings)))
+    print(f"Found {total_count} translations in {len(slint_strings)} Slint sources")
     assert total_count > 0
 
     # Append Slint strings to librepcb.ts
-    print("Merging Slint translations into {}...".format(TS_FILE))
-    with open(os.path.join(REPO_DIR, TS_FILE), 'r') as f:
+    print(f"Merging Slint translations into {TS_FILE}...")
+    with open(os.path.join(REPO_DIR, TS_FILE), "r") as f:
         ts = f.readlines()
-    assert ts[-1] == '</TS>\n'
+    assert ts[-1] == "</TS>\n"
     for context, strings in sorted(slint_strings.items()):
-        ts.insert(-1, '<context>\n')
-        ts.insert(-1, '    <name>ui::{}</name>\n'.format(context))
+        ts.insert(-1, "<context>\n")
+        ts.insert(-1, f"    <name>ui::{context}</name>\n")
         for sources, string, numerus in sorted(strings):
             if numerus is True:
                 ts.insert(-1, '    <message numerus="yes">\n')
             else:
-                ts.insert(-1, '    <message>\n')
+                ts.insert(-1, "    <message>\n")
             for source in sources:
-                path = source.split(':')[0].replace('"', '')
-                line = int(source.split(':')[1])
-                ts.insert(-1, '        <location filename="{}" line="{}"/>\n'
-                              .format(path, line))
-            ts.insert(-1, '        <source>{}</source>\n'
-                          .format(escape_xml(po_str_to_qs(string))))
+                path = source.split(":")[0].replace('"', "")
+                line = int(source.split(":")[1])
+                ts.insert(
+                    -1,
+                    f'        <location filename="{path}" line="{line}"/>\n',
+                )
+            ts.insert(
+                -1,
+                f"        <source>{escape_xml(po_str_to_qs(string))}</source>\n",
+            )
             if numerus is True:
                 ts.insert(-1, '        <translation type="unfinished">\n')
-                ts.insert(-1, '            <numerusform></numerusform>\n')
-                ts.insert(-1, '            <numerusform></numerusform>\n')
-                ts.insert(-1, '        </translation>\n')
+                ts.insert(-1, "            <numerusform></numerusform>\n")
+                ts.insert(-1, "            <numerusform></numerusform>\n")
+                ts.insert(-1, "        </translation>\n")
             else:
-                ts.insert(-1, '        <translation type="{}"></translation>\n'
-                              .format('unfinished'))
-            ts.insert(-1, '    </message>\n')
-        ts.insert(-1, '</context>\n')
-    with open(os.path.join(REPO_DIR, TS_FILE), 'w') as f:
-        f.write(''.join(ts)
-                .replace('filename="../', 'filename="')
-                .replace('\r', ''))
+                ts.insert(
+                    -1,
+                    '        <translation type="{}"></translation>\n'.format(
+                        "unfinished"
+                    ),
+                )
+            ts.insert(-1, "    </message>\n")
+        ts.insert(-1, "</context>\n")
+    with open(os.path.join(REPO_DIR, TS_FILE), "w") as f:
+        f.write("".join(ts).replace('filename="../', 'filename="').replace("\r", ""))
 
     # Check validity of *.ts file
-    print("Validating {}...".format(TS_FILE))
-    run(['lconvert', '-i', TS_FILE], cwd=REPO_DIR)
+    print(f"Validating {TS_FILE}...")
+    run(["lconvert", "-i", TS_FILE], cwd=REPO_DIR)
     print("Update Done")
 
 
 def get_desktop_translations(context):
     result = {}
-    files = run(['git', 'ls-files', '--', ':/librepcb_*.ts'],
-                cwd=I18N_DIR).decode("utf-8").splitlines()
+    files = (
+        run(["git", "ls-files", "--", ":/librepcb_*.ts"], cwd=I18N_DIR)
+        .decode("utf-8")
+        .splitlines()
+    )
     for ts_file in files:
         root = ElementTree.parse(os.path.join(I18N_DIR, ts_file))
-        lang = list(root.iter('TS'))[0].get('language')
+        lang = next(iter(root.iter("TS"))).get("language")
         result[lang] = {}
-        for ctx in root.iter('context'):
-            if ctx.findtext('name') == context:
-                for m in ctx.iter('message'):
+        for ctx in root.iter("context"):
+            if ctx.findtext("name") == context:
+                for m in ctx.iter("message"):
                     source = m.findtext("source")
                     translation = m.findtext("translation")
                     if translation:
@@ -194,63 +224,61 @@ def get_desktop_translations(context):
 
 
 def sanitize_desktop_str(s):
-    s = s.replace('\r', '').replace('\t', '').splitlines()[0]
-    return ''.join([c for c in s if c.isprintable()])
+    s = s.replace("\r", "").replace("\t", "").splitlines()[0]
+    return "".join([c for c in s if c.isprintable()])
 
 
 def translate():
     for desktop_file in get_desktop_files():
-        print("Translating desktop file {}...".format(desktop_file))
-        context = desktop_file.split('/')[-1]
+        print(f"Translating desktop file {desktop_file}...")
+        context = desktop_file.split("/")[-1]
         translations = get_desktop_translations(context)
         cfg = configparser.ConfigParser(strict=False, interpolation=None)
         cfg.optionxform = lambda option: option
         cfg.read(os.path.join(REPO_DIR, desktop_file))
-        ini = cfg['Desktop Entry']
-        for key in ['Comment', 'Description', 'GenericName']:
+        ini = cfg["Desktop Entry"]
+        for key in ["Comment", "Description", "GenericName"]:
             if key in ini:
                 for lang, strings in translations.items():
                     source = ini[key]
                     if source in strings:
-                        ini['{}[{}]'.format(key, lang)] = \
-                            sanitize_desktop_str(strings[source])
+                        ini[f"{key}[{lang}]"] = sanitize_desktop_str(strings[source])
         outfile = os.path.join(I18N_DIR, desktop_file)
         os.makedirs(os.path.dirname(outfile), exist_ok=True)
         outstream = io.StringIO()
         cfg.write(outstream, space_around_delimiters=False)
-        with open(outfile, 'w') as f:
+        with open(outfile, "w") as f:
             f.write(outstream.getvalue().strip() + "\n")
-        print(" => Written to {}".format(
-            os.path.relpath(outfile, REPO_DIR)))
+        print(f" => Written to {os.path.relpath(outfile, REPO_DIR)}")
     print("Translations Done")
 
 
 def check(actual, expected):
-    assert actual == expected, '"{}" != "{}"'.format(actual, expected)
+    assert actual == expected, f'"{actual}" != "{expected}"'
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     # Unit tests ;-)
-    check(po_str_to_qs(''), '')
-    check(po_str_to_qs('Foo {}'), 'Foo %1')
-    check(po_str_to_qs('Foo {} Bar {} {}'), 'Foo %1 Bar %2 %3')
-    check(po_str_to_qs('Foo {2} Bar {1} {0}'), 'Foo %3 Bar %2 %1')
-    check(po_str_to_qs('Foo {1} Bar {n} {0}'), 'Foo %2 Bar %n %1')
-    check(po_str_to_qs('Foo {} Bar {n} {}'), 'Foo %1 Bar %n %2')
-    check(po_str_to_qs('Foo % Bar {}'), 'Foo %% Bar %1')
+    check(po_str_to_qs(""), "")
+    check(po_str_to_qs("Foo {}"), "Foo %1")
+    check(po_str_to_qs("Foo {} Bar {} {}"), "Foo %1 Bar %2 %3")
+    check(po_str_to_qs("Foo {2} Bar {1} {0}"), "Foo %3 Bar %2 %1")
+    check(po_str_to_qs("Foo {1} Bar {n} {0}"), "Foo %2 Bar %n %1")
+    check(po_str_to_qs("Foo {} Bar {n} {}"), "Foo %1 Bar %n %2")
+    check(po_str_to_qs("Foo % Bar {}"), "Foo %% Bar %1")
 
     handled = False
-    if '--update' in sys.argv:
+    if "--update" in sys.argv:
         update()
         handled = True
-    if '--translate' in sys.argv:
+    if "--translate" in sys.argv:
         translate()
         handled = True
 
     if not handled:
-        print(f'Usage: {sys.argv[0]} [--update] [--translate]')
+        print(f"Usage: {sys.argv[0]} [--update] [--translate]")
         print()
-        print('Options:')
-        print('  --update      Generate .tx/librepcb.ts source file')
-        print('  --translate   Update special output files in i18n/ directory')
+        print("Options:")
+        print("  --update      Generate .tx/librepcb.ts source file")
+        print("  --translate   Update special output files in i18n/ directory")
         sys.exit(1)
