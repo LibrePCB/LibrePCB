@@ -85,7 +85,9 @@ TEST_F(DeviceTest, testUpgradeV01) {
       FileUtils::readFile(mTmpDir.getPathTo(".librepcb-dev"))
           .startsWith(Application::getFileFormatVersion().toStr().toUtf8() +
                       "\n"));
-  { std::unique_ptr<Device> obj = Device::open(createDir()); }
+  {
+    std::unique_ptr<Device> obj = Device::open(createDir());
+  }
 }
 
 /*******************************************************************************

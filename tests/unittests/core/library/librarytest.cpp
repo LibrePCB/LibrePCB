@@ -83,7 +83,9 @@ TEST_F(LibraryTest, testUpgradeV01) {
       FileUtils::readFile(mTmpDir.getPathTo(".librepcb-lib"))
           .startsWith(Application::getFileFormatVersion().toStr().toUtf8() +
                       "\n"));
-  { std::unique_ptr<Library> obj = Library::open(createDir()); }
+  {
+    std::unique_ptr<Library> obj = Library::open(createDir());
+  }
 }
 
 /*******************************************************************************

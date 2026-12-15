@@ -168,8 +168,7 @@ TEST_F(SQLiteDatabaseTest, testConcurrentReadAccessWhileWriteTransaction) {
 
   // Wait until the thread has inserted the first values.
   qint64 timeout = QDateTime::currentMSecsSinceEpoch() + 120000;
-  while ((count < 10) && (QDateTime::currentMSecsSinceEpoch() < timeout))
-    ;
+  while ((count < 10) && (QDateTime::currentMSecsSinceEpoch() < timeout));
   ASSERT_GE(count, 10);
   std::cout << "Thread inserted " << count << " values." << std::endl;
 

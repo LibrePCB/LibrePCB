@@ -126,7 +126,9 @@ TEST_F(DirectoryLockTest, testConstructorWithExistingFile) {
 
 TEST_F(DirectoryLockTest, testDestructorUnlock) {
   // destroying without lock
-  { DirectoryLock lock(mTempDir); }
+  {
+    DirectoryLock lock(mTempDir);
+  }
   EXPECT_FALSE(mTempLockFilePath.isExistingFile());
 
   // destroying after releasing lock

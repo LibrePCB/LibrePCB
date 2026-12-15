@@ -85,7 +85,9 @@ TEST_F(PackageTest, testUpgradeV01) {
       FileUtils::readFile(mTmpDir.getPathTo(".librepcb-pkg"))
           .startsWith(Application::getFileFormatVersion().toStr().toUtf8() +
                       "\n"));
-  { std::unique_ptr<Package> obj = Package::open(createDir()); }
+  {
+    std::unique_ptr<Package> obj = Package::open(createDir());
+  }
 }
 
 /*******************************************************************************

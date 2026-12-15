@@ -85,7 +85,9 @@ TEST_F(SymbolTest, testUpgradeV01) {
       FileUtils::readFile(mTmpDir.getPathTo(".librepcb-sym"))
           .startsWith(Application::getFileFormatVersion().toStr().toUtf8() +
                       "\n"));
-  { std::unique_ptr<Symbol> obj = Symbol::open(createDir()); }
+  {
+    std::unique_ptr<Symbol> obj = Symbol::open(createDir());
+  }
 }
 
 /*******************************************************************************

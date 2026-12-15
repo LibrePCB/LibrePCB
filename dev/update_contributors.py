@@ -16,14 +16,14 @@ Just call this script with no arguments provided.
 """
 
 import os
-from github import Auth, Github  # noqa: F401
 
+from github import Auth, Github  # noqa: F401
 
 auth = None
 # auth = Auth.Token("insert-token-here")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     # Fetch contributors from GitHub
     g = Github(auth=auth)
     repo = g.get_repo("LibrePCB/LibrePCB")
@@ -33,7 +33,7 @@ if __name__ == '__main__':
     )
     lines = []
     for c in contributors:
-        if c.login in ['ubruhin']:
+        if c.login in ["ubruhin"]:
             continue  # Skip main authors
         elif c.name is not None:
             line = f"- {c.name} ([@{c.login}]({c.html_url}))"
@@ -43,18 +43,20 @@ if __name__ == '__main__':
 
     # Update file AUTHORS.md
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    authors_file = os.path.join(root, 'AUTHORS.md')
-    with open(authors_file, 'r') as f:
+    authors_file = os.path.join(root, "AUTHORS.md")
+    with open(authors_file, "r") as f:
         content = f.read()
-    start_pattern = '## Contributors\n'
+    start_pattern = "## Contributors\n"
     start_index = content.find(start_pattern) + len(start_pattern)
-    end_index = content.find('\n\n', start_index)
+    end_index = content.find("\n\n", start_index)
     manual_lines = []
     for line in content[start_index:end_index].splitlines():
-        if line.startswith('- ') and ('github.com' not in line):
+        if line.startswith("- ") and ("github.com" not in line):
             manual_lines.append(line)
-    content = content[:start_index] + \
-        '\n'.join(lines + sorted(manual_lines)) + \
-        content[end_index:]
-    with open(authors_file, 'w') as f:
+    content = (
+        content[:start_index]
+        + "\n".join(lines + sorted(manual_lines))
+        + content[end_index:]
+    )
+    with open(authors_file, "w") as f:
         f.write(content)

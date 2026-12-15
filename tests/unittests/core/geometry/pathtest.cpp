@@ -347,10 +347,12 @@ TEST_F(PathTest, testCleanMultipleVertices) {
   Path actual = Path({
       Vertex(Point(1, 2), Angle::deg45()),
       Vertex(Point(1, 2), Angle::deg90()),  // duplicate
-      Vertex(Point(3, 4), Angle::deg0()), Vertex(Point(5, 6), Angle::deg0()),
+      Vertex(Point(3, 4), Angle::deg0()),
+      Vertex(Point(5, 6), Angle::deg0()),
       Vertex(Point(5, 6), Angle::deg180()),  // duplicate
       Vertex(Point(5, 6), Angle::deg270()),  // duplicate
-      Vertex(Point(7, 8), Angle::deg0()), Vertex(Point(9, 9), Angle::deg180()),
+      Vertex(Point(7, 8), Angle::deg0()),
+      Vertex(Point(9, 9), Angle::deg180()),
       Vertex(Point(9, 9), Angle::deg270()),  // duplicate
   });
   const Path expected = Path({

@@ -50,6 +50,7 @@ component QuickAccessListView inherits TreeView {
     property <length> context-menu-y;
     property <int> context-menu-item-index;
     property <TreeViewItemData> context-menu-item;
+
     context-menu-popup := MenuPopup {
         x: context-menu-x;
         y: context-menu-y;
@@ -132,6 +133,7 @@ component WorkspaceFolderTreeView inherits TreeView {
     property <int> context-menu-item-index;
     property <TreeViewItemData> context-menu-item;
     property <bool> context-menu-supports-pinning: false;
+
     context-menu-popup := MenuPopup {
         x: context-menu-x;
         y: context-menu-y;

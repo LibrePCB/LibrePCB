@@ -85,7 +85,9 @@ TEST_F(ComponentTest, testUpgradeV01) {
       FileUtils::readFile(mTmpDir.getPathTo(".librepcb-cmp"))
           .startsWith(Application::getFileFormatVersion().toStr().toUtf8() +
                       "\n"));
-  { std::unique_ptr<Component> obj = Component::open(createDir()); }
+  {
+    std::unique_ptr<Component> obj = Component::open(createDir());
+  }
 }
 
 /*******************************************************************************
