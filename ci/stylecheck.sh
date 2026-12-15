@@ -52,12 +52,13 @@ for f in $cargo_toml_files; do
 done
 
 # run python style checks
+(ruff format --check dev) || exit 1
 (uv --directory tests/cli run --only-dev ruff format --check) || exit 1
 (uv --directory tests/funq run --only-dev ruff format --check) || exit 1
 (uv --directory tests/ui run --only-dev ruff format --check) || exit 1
 
 # run python linters
-(flake8 --ignore=E501 dev) || exit 1
+(ruff check dev) || exit 1
 (uv --directory tests/cli run --only-dev ruff check) || exit 1
 (uv --directory tests/funq run --only-dev ruff check) || exit 1
 (uv --directory tests/ui run --only-dev ruff check) || exit 1

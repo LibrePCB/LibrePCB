@@ -28,7 +28,7 @@ set -eufo pipefail
 
 DOCKER=""
 DOCKER_CMD="docker"
-DOCKER_IMAGE="librepcb/librepcb-dev:devtools-6"
+DOCKER_IMAGE="librepcb/librepcb-dev:devtools-8"
 CLANGFORMAT=${CLANGFORMAT:-clang-format}
 RUSTFMT=${RUSTFMT:-rustfmt}
 BASE="master"

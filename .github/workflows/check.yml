@@ -4,8 +4,8 @@ on:
 jobs:
   stylecheck:
     name: Stylecheck
-    runs-on: ubuntu-24.04
-    container: librepcb/librepcb-dev:devtools-7
+    runs-on: ubuntu-26.04
+    container: librepcb/librepcb-dev:devtools-8
     steps:
       - uses: actions/checkout@v6
         with:
@@ -79,8 +79,8 @@ jobs:
 
   doxygen:
     name: Doxygen
-    runs-on: ubuntu-24.04
-    container: librepcb/librepcb-dev:devtools-7
+    runs-on: ubuntu-26.04
+    container: librepcb/librepcb-dev:devtools-8
     steps:
       - uses: actions/checkout@v6
       # https://github.com/actions/checkout/issues/1048
