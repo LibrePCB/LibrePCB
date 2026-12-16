@@ -60,8 +60,9 @@ SQLiteDatabase::TransactionScopeGuard::~TransactionScopeGuard() noexcept {
  *  Constructors / Destructor
  ******************************************************************************/
 
-SQLiteDatabase::SQLiteDatabase(const FilePath& filepath, QObject* parent)
-  : QObject(parent) {
+SQLiteDatabase::SQLiteDatabase(const FilePath& filepath, bool readOnly,
+                               QObject* parent)
+  : QObject(parent), mReadOnly(readOnly) {
   // create database (use random UUID as connection name)
   mDb = QSqlDatabase::addDatabase("QSQLITE", Uuid::createRandom().toStr());
   mDb.setDatabaseName(filepath.toStr());
@@ -72,6 +73,11 @@ SQLiteDatabase::SQLiteDatabase(const FilePath& filepath, QObject* parent)
                        tr("Invalid database: \"%1\"").arg(filepath.toNative()));
   }
 
+  // Set connection options.
+  if (mReadOnly) {
+    mDb.setConnectOptions("QSQLITE_OPEN_READONLY");
+  }
+
   // open the database
   if (!mDb.open()) {
     qCritical() << "SQLiteDatabase error:" << mDb.lastError().text();
@@ -80,8 +86,10 @@ SQLiteDatabase::SQLiteDatabase(const FilePath& filepath, QObject* parent)
         tr("Could not open database: \"%1\"").arg(filepath.toNative()));
   }
 
-  // set SQLite options
-  exec("PRAGMA foreign_keys = ON");  // can throw
+  // Set SQLite options.
+  if (!mReadOnly) {
+    exec("PRAGMA foreign_keys = ON");  // can throw
+  }
   enableSqliteWriteAheadLogging();  // can throw
 
   // check if all required features are available
@@ -93,7 +101,12 @@ SQLiteDatabase::SQLiteDatabase(const FilePath& filepath, QObject* parent)
 }
 
 SQLiteDatabase::~SQLiteDatabase() noexcept {
+  // Remove the connection to free its resources. This requires that there
+  // are no QSqlDatabase objects referring to it anymore.
+  const QString connectionName = mDb.connectionName();
   mDb.close();
+  mDb = QSqlDatabase();
+  QSqlDatabase::removeDatabase(connectionName);
 }
 
 /*******************************************************************************
@@ -139,6 +152,17 @@ QSqlQuery SQLiteDatabase::prepareQuery(QString query,
                                        const Replacements& replacements) const {
   for (auto it = replacements.begin(); it != replacements.end(); it++) {
     query.replace(it->first, it->second);
+  }
+
+  // In read-only mode, only allow plain queries: Statements like ATTACH or
+  // VACUUM INTO could access arbitrary files, even on a read-only database.
+  // Note that only a single statement can be executed per query.
+  static const QRegularExpression sRegex(
+      "^\\s*(SELECT|WITH)\\b", QRegularExpression::CaseInsensitiveOption);
+  if (mReadOnly && (!sRegex.match(query).hasMatch())) {
+    throw RuntimeError(__FILE__, __LINE__,
+                       "Only queries starting with SELECT or WITH are allowed "
+                       "on a read-only database.");
   }
 
   QSqlQuery q(mDb);
