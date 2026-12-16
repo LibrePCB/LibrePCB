@@ -197,6 +197,51 @@ TEST_F(SQLiteDatabaseTest, testConcurrentReadAccessWhileWriteTransaction) {
   EXPECT_EQ(rowCount, count);
 }
 
+TEST_F(SQLiteDatabaseTest, testReadOnlyAllowsQueries) {
+  {
+    SQLiteDatabase db(mTempDbFilePath);
+    db.exec("CREATE TABLE test (`id` INTEGER PRIMARY KEY NOT NULL)");
+    db.exec("INSERT INTO test (id) VALUES (42)");
+  }
+  SQLiteDatabase db(mTempDbFilePath, true);
+  QSqlQuery query1 = db.prepareQuery("SELECT id FROM test");
+  db.exec(query1);
+  ASSERT_TRUE(query1.first());
+  EXPECT_EQ(42, query1.value(0).toInt());
+  QSqlQuery query2 =
+      db.prepareQuery(" \n with x AS (SELECT id FROM test) SELECT * FROM x");
+  db.exec(query2);
+  ASSERT_TRUE(query2.first());
+  EXPECT_EQ(42, query2.value(0).toInt());
+}
+
+TEST_F(SQLiteDatabaseTest, testReadOnlyRejectsModifications) {
+  {
+    SQLiteDatabase db(mTempDbFilePath);
+    db.exec("CREATE TABLE test (`id` INTEGER PRIMARY KEY NOT NULL)");
+  }
+  SQLiteDatabase db(mTempDbFilePath, true);
+  EXPECT_THROW(db.exec("INSERT INTO test (id) VALUES (1)"), Exception);
+  EXPECT_THROW(db.exec("WITH x AS (SELECT 1) INSERT INTO test SELECT * FROM x"),
+               Exception);
+  EXPECT_THROW(db.exec("CREATE TABLE test2 (`id` INTEGER)"), Exception);
+  EXPECT_THROW(db.exec("SELECT 1; DROP TABLE test"), Exception);
+  EXPECT_THROW(db.clearTable("test"), Exception);
+}
+
+TEST_F(SQLiteDatabaseTest, testReadOnlyRejectsFileAccess) {
+  {
+    SQLiteDatabase db(mTempDbFilePath);
+  }
+  const FilePath fp = mTempDir.getPathTo("other.sqlite");
+  SQLiteDatabase db(mTempDbFilePath, true);
+  EXPECT_THROW(db.exec("ATTACH '" % fp.toStr() % "' AS other"), Exception);
+  EXPECT_THROW(db.exec("VACUUM INTO '" % fp.toStr() % "'"), Exception);
+  EXPECT_THROW(db.exec("SELECT 1; VACUUM INTO '" % fp.toStr() % "'"),
+               Exception);
+  EXPECT_FALSE(fp.isExistingFile());
+}
+
 /*******************************************************************************
  *  End of File
  ******************************************************************************/
