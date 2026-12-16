@@ -1007,10 +1007,12 @@ bool SchematicEditorState_Select::removeSelectedItems() noexcept {
   try {
     CmdRemoveSelectedSchematicItems* cmd =
         new CmdRemoveSelectedSchematicItems(*scene);
-    execCmd(cmd);  // can throw
-    execCmd(new CmdSimplifySchematicSegments(
-        cmd->getModifiedNetSegments(),
-        cmd->getModifiedBusSegments()));  // can throw
+    if (execCmd(cmd)) {  // can throw
+      // Note: If the command did nothing, it has already been deleted.
+      execCmd(new CmdSimplifySchematicSegments(
+          cmd->getModifiedNetSegments(),
+          cmd->getModifiedBusSegments()));  // can throw
+    }
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(parentWidget(), tr("Error"), e.getMsg());

@@ -74,6 +74,20 @@ void RuleCheckMessagesModel::setMessages(
   updateCounters();
 }
 
+void RuleCheckMessagesModel::setMessageApproved(const SExpression& approval,
+                                                bool approved) noexcept {
+  if (approved == mApprovals.contains(approval)) {
+    return;
+  }
+  if (approved) {
+    mApprovals.insert(approval);
+  } else {
+    mApprovals.remove(approval);
+  }
+  sortMessages();
+  updateCounters();
+}
+
 /*******************************************************************************
  *  Implementations
  ******************************************************************************/
@@ -104,16 +118,8 @@ void RuleCheckMessagesModel::set_row_data(
     std::size_t i, const ui::RuleCheckMessageData& data) noexcept {
   if (auto msg = mMessages.value(i)) {
     mActionWindowId = data.action_window_id;
-    if (data.approved && (!mApprovals.contains(msg->getApproval()))) {
-      mApprovals.insert(msg->getApproval());
-      emit approvalChanged(msg->getApproval(), true);
-      sortMessages();
-      updateCounters();
-    } else if ((!data.approved) && mApprovals.contains(msg->getApproval())) {
-      mApprovals.remove(msg->getApproval());
-      emit approvalChanged(msg->getApproval(), false);
-      sortMessages();
-      updateCounters();
+    if (data.approved != mApprovals.contains(msg->getApproval())) {
+      emit approvalRequested(msg->getApproval(), data.approved);
     } else if (data.action == ui::RuleCheckMessageAction::Highlight) {
       emit highlightRequested(msg, false, mActionWindowId);
     } else if (data.action == ui::RuleCheckMessageAction::HighlightAndZoomTo) {
@@ -125,8 +131,7 @@ void RuleCheckMessagesModel::set_row_data(
             if (mAutofixHandler && mAutofixHandler(msg, false)) {
               // If the message is approved, clean up the now obsolete approval.
               if (mApprovals.contains(msg->getApproval())) {
-                mApprovals.remove(msg->getApproval());
-                emit approvalChanged(msg->getApproval(), false);
+                emit approvalRequested(msg->getApproval(), false);
               }
               mAutoFixed.insert(msg->getApproval());
               if (mMessages.value(i) == msg) {

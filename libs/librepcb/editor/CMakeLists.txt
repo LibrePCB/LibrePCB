@@ -662,6 +662,8 @@ add_library(
   project/cmd/cmdprojectlibraryremoveelement.h
   project/cmd/cmdremoveboarditems.cpp
   project/cmd/cmdremoveboarditems.h
+  project/cmd/cmdremoveschematicitems.cpp
+  project/cmd/cmdremoveschematicitems.h
   project/cmd/cmdremoveselectedboarditems.cpp
   project/cmd/cmdremoveselectedboarditems.h
   project/cmd/cmdremoveselectedschematicitems.cpp

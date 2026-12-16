@@ -26,11 +26,13 @@
 #include "ui.h"
 #include "utils/uiobjectlist.h"
 
+#include <librepcb/core/fileio/directorylock.h>
 #include <librepcb/core/fileio/filepath.h>
 #include <librepcb/core/types/uuid.h>
 
 #include <QtCore>
 
+#include <functional>
 #include <memory>
 
 /*******************************************************************************
@@ -123,6 +125,10 @@ public:
   }
   std::shared_ptr<LibraryEditor> getLibrary(const FilePath& libDir) noexcept;
   std::shared_ptr<LibraryEditor> openLibrary(const FilePath& libDir) noexcept;
+  std::shared_ptr<LibraryEditor> openLibraryNonInteractive(
+      const FilePath& libDir,
+      std::function<bool(const FilePath&)> restoreCallback,
+      DirectoryLock::LockHandlerCallback lockCallback);
   void closeLibrary(const FilePath& libDir) noexcept;
   bool requestClosingAllLibraries() noexcept;
 
@@ -143,7 +149,10 @@ public:
    */
   std::shared_ptr<ProjectEditor> openProject(FilePath fp,
                                              QWidget* parent) noexcept;
-  void closeProject(int index) noexcept;
+  std::shared_ptr<ProjectEditor> openProjectNonInteractive(
+      const FilePath& fp, std::function<bool(const FilePath&)> restoreCallback,
+      DirectoryLock::LockHandlerCallback lockCallback);
+  void closeProject(ProjectEditor& editor) noexcept;
   bool requestClosingAllProjects() noexcept;
   void openProjectLibraryUpdater(const FilePath& project) noexcept;
 

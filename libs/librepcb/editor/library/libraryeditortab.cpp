@@ -70,8 +70,8 @@ LibraryEditorTab::LibraryEditorTab(LibraryEditor& editor,
           this, &LibraryEditorTab::notifyDerivedUiDataChanged);
   connect(mCheckMessages.get(), &RuleCheckMessagesModel::errorCountChanged,
           this, &LibraryEditorTab::notifyDerivedUiDataChanged);
-  connect(mCheckMessages.get(), &RuleCheckMessagesModel::approvalChanged, this,
-          &LibraryEditorTab::messageApprovalChanged);
+  connect(mCheckMessages.get(), &RuleCheckMessagesModel::approvalRequested,
+          this, &LibraryEditorTab::setMessageApproved);
 
   // Setup rule checks timer.
   mRuleCheckDelayTimer.setSingleShot(true);
@@ -95,21 +95,58 @@ LibraryEditorTab::~LibraryEditorTab() noexcept {
 }
 
 /*******************************************************************************
- *  Protected Methods
+ *  General Methods
  ******************************************************************************/
 
-bool LibraryEditorTab::isPathOutsideLibDir() const noexcept {
+bool LibraryEditorTab::isNewElement() const noexcept {
   const FilePath fp = getDirectoryPath();
   return (fp != mEditor.getFilePath()) &&
       (!fp.isLocatedInDir(mEditor.getFilePath()));
 }
 
-void LibraryEditorTab::updateAgeDays(const QDateTime& created) noexcept {
-  mAgeDays = created.secsTo(QDateTime::currentDateTime()) / float(24 * 3600);
+bool LibraryEditorTab::isDirty() const noexcept {
+  return mManualModificationsMade || (!mUndoStack->isClean());
 }
 
-bool LibraryEditorTab::hasUnsavedChanges() const noexcept {
-  return mManualModificationsMade || (!mUndoStack->isClean());
+std::optional<std::pair<RuleCheckMessageList, QSet<SExpression>>>
+    LibraryEditorTab::runChecks() noexcept {
+  std::optional<std::pair<RuleCheckMessageList, QSet<SExpression>>> result;
+  slint::SharedString err = mCheckError;
+
+  try {
+    result = runChecksImpl();  // can throw
+    if (result) {
+      const auto approvals = RuleCheckMessage::getAllApprovals(result->first);
+      mSupportedApprovals |= approvals;
+      mDisappearedApprovals = mSupportedApprovals - approvals;
+      mCheckMessages->setMessages(result->first, result->second);
+      mCheckError = slint::SharedString();
+    }
+  } catch (const Exception& e) {
+    result = std::nullopt;
+    mCheckMessages->clear();
+    err = q2s(e.getMsg());
+  }
+
+  if (err != mCheckError) {
+    mCheckError = err;
+    notifyDerivedUiDataChanged();
+  }
+  return result;
+}
+
+void LibraryEditorTab::setMessageApproved(const SExpression& approval,
+                                          bool approved) noexcept {
+  setMessageApprovedImpl(approval, approved);
+  mCheckMessages->setMessageApproved(approval, approved);
+}
+
+/*******************************************************************************
+ *  Protected Methods
+ ******************************************************************************/
+
+void LibraryEditorTab::updateAgeDays(const QDateTime& created) noexcept {
+  mAgeDays = created.secsTo(QDateTime::currentDateTime()) / float(24 * 3600);
 }
 
 void LibraryEditorTab::undoBreakingChanges(
@@ -169,28 +206,6 @@ void LibraryEditorTab::setWatchedFiles(
 
 void LibraryEditorTab::scheduleChecks() noexcept {
   mRuleCheckDelayTimer.start();
-}
-
-void LibraryEditorTab::runChecks() noexcept {
-  slint::SharedString err = mCheckError;
-
-  try {
-    if (auto result = runChecksImpl()) {  // can throw
-      const auto approvals = RuleCheckMessage::getAllApprovals(result->first);
-      mSupportedApprovals |= approvals;
-      mDisappearedApprovals = mSupportedApprovals - approvals;
-      mCheckMessages->setMessages(result->first, result->second);
-      mCheckError = slint::SharedString();
-    }
-  } catch (const Exception& e) {
-    mCheckMessages->clear();
-    err = q2s(e.getMsg());
-  }
-
-  if (err != mCheckError) {
-    mCheckError = err;
-    notifyDerivedUiDataChanged();
-  }
 }
 
 QString LibraryEditorTab::getWorkspaceSettingsUserName() const noexcept {

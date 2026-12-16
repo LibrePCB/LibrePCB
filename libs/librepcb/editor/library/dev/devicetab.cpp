@@ -61,6 +61,7 @@
 #include <librepcb/core/library/libraryelementcheckmessages.h>
 #include <librepcb/core/library/pkg/package.h>
 #include <librepcb/core/library/sym/symbol.h>
+#include <librepcb/core/utils/scopeguard.h>
 #include <librepcb/core/workspace/colorrole.h>
 #include <librepcb/core/workspace/workspace.h>
 #include <librepcb/core/workspace/workspacelibrarydb.h>
@@ -87,7 +88,7 @@ DeviceTab::DeviceTab(LibraryEditor& editor, std::unique_ptr<Device> dev,
     onDerivedUiDataChanged(*this),
     mDevice(std::move(dev)),
     mMode(mode),
-    mIsNewElement(isPathOutsideLibDir()),
+    mIsNewElement(isNewElement()),
     mPinoutBuilder(
         new DevicePinoutBuilder(mDevice->getPadSignalMap(), *mUndoStack)),
     mSignalNames(new ComponentSignalNameListModel()),
@@ -254,7 +255,7 @@ ui::TabData DeviceTab::getUiData() const noexcept {
       q2s(*mDevice->getNames().getDefaultValue()),  // Title
       features,  // Features
       !writable,  // Read-only
-      hasUnsavedChanges(),  // Unsaved changes
+      isDirty(),  // Unsaved changes
       q2s(mUndoStack->getUndoCmdText()),  // Undo text
       q2s(mUndoStack->getRedoCmdText()),  // Redo text
       slint::SharedString(),  // Find term
@@ -637,7 +638,7 @@ bool DeviceTab::processSceneKeyReleased(
 bool DeviceTab::requestClose() noexcept {
   commitUiData();
 
-  if (!hasUnsavedChanges()) {
+  if (!isDirty()) {
     return true;  // Nothing to save.
   }
 
@@ -660,6 +661,38 @@ bool DeviceTab::requestClose() noexcept {
   } else {
     return false;
   }
+}
+
+void DeviceTab::saveNonInteractive() {
+  // Always refresh the UI data, even if saving failed.
+  auto sg = scopeGuard([this]() { refreshUiData(); });
+
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronously.
+  runChecks();
+  mDevice->setMessageApprovals(mDevice->getMessageApprovals() -
+                               mDisappearedApprovals);
+
+  mDevice->save();
+  if (isNewElement()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Device>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mDevice->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mDevice->saveTo(dir);
+  }
+  mDevice->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  mOriginalComponentUuid = mDevice->getComponentUuid();
+  mOriginalPackageUuid = mDevice->getPackageUuid();
+  mOriginalPadSignalMap = mDevice->getPadSignalMap();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
 }
 
 /*******************************************************************************
@@ -744,7 +777,7 @@ bool DeviceTab::autoFixHelper(
   return false;
 }
 
-void DeviceTab::messageApprovalChanged(const SExpression& approval,
+void DeviceTab::setMessageApprovedImpl(const SExpression& approval,
                                        bool approved) noexcept {
   if (mDevice->setMessageApproved(approval, approved)) {
     if (!mManualModificationsMade) {
@@ -977,37 +1010,10 @@ void DeviceTab::commitUiData() noexcept {
 
 bool DeviceTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mDevice->setMessageApprovals(mDevice->getMessageApprovals() -
-                                 mDisappearedApprovals);
-
-    mDevice->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Device>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mDevice->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mDevice->saveTo(dir);
-    }
-    mDevice->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    mOriginalComponentUuid = mDevice->getComponentUuid();
-    mOriginalPackageUuid = mDevice->getPackageUuid();
-    mOriginalPadSignalMap = mDevice->getPadSignalMap();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
-    refreshUiData();
     return false;
   }
 }

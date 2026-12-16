@@ -102,6 +102,8 @@ BoardEditor::BoardEditor(ProjectEditor& prjEditor, Board& board, int uiIndex,
           mDrcNotification.get(), &Notification::setProgress);
   connect(mDrc.get(), &BoardDesignRuleCheck::progressStatus,
           mDrcNotification.get(), &Notification::setDescription);
+  connect(mDrc.get(), &BoardDesignRuleCheck::finished, mDrcNotification.get(),
+          &Notification::dismiss);
   connect(mDrc.get(), &BoardDesignRuleCheck::finished, this,
           &BoardEditor::setDrcResult);
 
@@ -320,7 +322,7 @@ void BoardEditor::startPlanesRebuild(bool force) noexcept {
   }
 }
 
-void BoardEditor::startDrc(bool quick) noexcept {
+BoardDesignRuleCheck& BoardEditor::startDrc(bool quick) noexcept {
   // Abort any ongoing run.
   mDrc->cancel();
 
@@ -334,6 +336,20 @@ void BoardEditor::startDrc(bool quick) noexcept {
   mDrcUndoStackState = mProjectEditor.getUndoStack().getUniqueStateId();
   mDrc->start(mBoard, mBoard.getDrcSettings(), quick);  // can throw
   onUiDataChanged.notify();
+  return *mDrc;
+}
+
+RuleCheckMessageList BoardEditor::getDrcMessages() const noexcept {
+  return mDrcMessages ? mDrcMessages->getMessages() : RuleCheckMessageList();
+}
+
+void BoardEditor::setDrcMessageApproved(const SExpression& approval,
+                                        bool approved) noexcept {
+  mBoard.setDrcMessageApproved(approval, approved);
+  mProjectEditor.setManualModificationsMade();
+  if (mDrcMessages) {
+    mDrcMessages->setMessageApproved(approval, approved);
+  }
 }
 
 void BoardEditor::registerActiveTab(Board2dTab* tab) noexcept {
@@ -413,9 +429,14 @@ void BoardEditor::execStepExportDialog() noexcept {
   }
 }
 
-void BoardEditor::prepareOrderPcb() noexcept {
+std::optional<QString> BoardEditor::prepareOrderPcb() noexcept {
   if (mOrderRequest) {
-    return;  // Already prepared.
+    if (mOrderRequest->isReadyForUpload()) {
+      return QString();  // Prepared.
+    } else if (mOrderStatus.isEmpty()) {
+      return std::nullopt;  // In progress.
+    }
+    // Otherwise the preparation failed, so try it again.
   }
 
   // Determine API endpoint.
@@ -426,17 +447,21 @@ void BoardEditor::prepareOrderPcb() noexcept {
         tr("This feature is not available because there is no API server "
            "configured in your workspace settings.");
     onUiDataChanged.notify();
-    return;
+    return mOrderStatus;
   }
 
   // Prepare network request.
   mOrderRequest = std::make_unique<OrderPcbApiRequest>(ep->url.toQUrl());
   connect(mOrderRequest.get(), &OrderPcbApiRequest::infoRequestSucceeded, this,
-          [this]() { onUiDataChanged.notify(); });
+          [this]() {
+            onUiDataChanged.notify();
+            emit orderPcbPrepared(QString());
+          });
   connect(mOrderRequest.get(), &OrderPcbApiRequest::infoRequestFailed, this,
           [this](QString errorMsg) {
             mOrderStatus = errorMsg;
             onUiDataChanged.notify();
+            emit orderPcbPrepared(errorMsg);
           });
   connect(mOrderRequest.get(), &OrderPcbApiRequest::uploadProgressState, this,
           [this](QString state) {
@@ -457,18 +482,21 @@ void BoardEditor::prepareOrderPcb() noexcept {
               DesktopServices ds(mProjectEditor.getWorkspace().getSettings());
               ds.openUrl(redirectUrl);
             }
+            emit orderPcbUploadFinished(redirectUrl, QString());
           });
   connect(mOrderRequest.get(), &OrderPcbApiRequest::uploadFailed, this,
           [this](QString errorMsg) {
             mOrderStatus = errorMsg;
             mOrderUploadProgressPercent = -1;
             onUiDataChanged.notify();
+            emit orderPcbUploadFinished(QUrl(), errorMsg);
           });
 
   // Request status from API server.
   mOrderStatus.clear();
   mOrderRequest->startInfoRequest();
   onUiDataChanged.notify();
+  return std::nullopt;
 }
 
 void BoardEditor::startOrderPcbUpload(bool openBrowser) noexcept {
@@ -543,6 +571,7 @@ void BoardEditor::startOrderPcbUpload(bool openBrowser) noexcept {
     mOrderRequest->startUpload(lppz, QString());
   } catch (const Exception& e) {
     mOrderStatus = e.getMsg();
+    emit orderPcbUploadFinished(QUrl(), e.getMsg());
   }
 
   onUiDataChanged.notify();
@@ -649,16 +678,13 @@ void BoardEditor::setDrcResult(
             this, [this]() { onUiDataChanged.notify(); });
     connect(mDrcMessages.get(), &RuleCheckMessagesModel::errorCountChanged,
             this, [this]() { onUiDataChanged.notify(); });
-    connect(mDrcMessages.get(), &RuleCheckMessagesModel::approvalChanged,
-            &mBoard, &Board::setDrcMessageApproved);
-    connect(mDrcMessages.get(), &RuleCheckMessagesModel::approvalChanged,
-            &mProjectEditor, &ProjectEditor::setManualModificationsMade);
+    connect(mDrcMessages.get(), &RuleCheckMessagesModel::approvalRequested,
+            this, &BoardEditor::setDrcMessageApproved);
     connect(mDrcMessages.get(), &RuleCheckMessagesModel::highlightRequested,
             this, &BoardEditor::drcMessageHighlightRequested);
   }
   mDrcMessages->setMessages(result.messages, mBoard.getDrcMessageApprovals());
   mDrcExecutionError = result.errors.join("\n\n");
-  mDrcNotification->dismiss();
   onUiDataChanged.notify();
   emit drcMessageHighlightRequested(nullptr, false);  // Clear markers.
 }
