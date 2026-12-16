@@ -150,6 +150,59 @@ TEST_F(GraphicsExportTest, testExportImageWithManualScaling) {
   EXPECT_EQ("4300x2150", str(getImageSize(outFile)));  // 4000x2000 + margins.
 }
 
+TEST_F(GraphicsExportTest, testExportImageWithRegion) {
+  std::shared_ptr<GraphicsPagePainter> page =
+      std::make_shared<GraphicsPagePainterMock>();
+  std::shared_ptr<GraphicsExportSettings> settings =
+      std::make_shared<GraphicsExportSettings>();
+  settings->setRegion(
+      std::make_pair(Point(0, 0), Point(50800000, 25400000)));  // 2"x1"
+  settings->setPixmapDpi(100);
+  settings->setScale(std::nullopt);
+  settings->setMarginLeft(UnsignedLength(12700000));  // 0.5"
+  settings->setMarginTop(UnsignedLength(12700000));  // 0.5"
+  settings->setMarginRight(UnsignedLength(12700000));  // 0.5"
+  settings->setMarginBottom(UnsignedLength(12700000));  // 0.5"
+  GraphicsExport::Pages pages = {std::make_pair(page, settings)};
+
+  GraphicsExport e;
+  FilePath outFile = getFilePath("out.png");
+  e.startExport(pages, outFile);
+  const GraphicsExport::Result result = e.waitForFinished();
+  EXPECT_EQ("", result.errorMsg.toStdString());
+  EXPECT_EQ("300x200", str(getImageSize(outFile)));  // 200x100 + margins.
+  ASSERT_EQ(1, result.pages.count());
+  EXPECT_EQ(Point(-12700000, 38100000), result.pages.at(0).topLeft);
+  EXPECT_EQ(Point(63500000, -12700000), result.pages.at(0).bottomRight);
+  EXPECT_EQ(100, result.pages.at(0).dpi);
+}
+
+TEST_F(GraphicsExportTest, testExportImageWithMaxSize) {
+  std::shared_ptr<GraphicsPagePainter> page =
+      std::make_shared<GraphicsPagePainterMock>();
+  std::shared_ptr<GraphicsExportSettings> settings =
+      std::make_shared<GraphicsExportSettings>();
+  settings->setRegion(
+      std::make_pair(Point(0, 0), Point(254000000, 127000000)));  // 10"x5"
+  settings->setPixmapDpi(100);
+  settings->setPixmapMaxSize(500);
+  settings->setScale(std::nullopt);
+  settings->setMarginLeft(UnsignedLength(0));
+  settings->setMarginTop(UnsignedLength(0));
+  settings->setMarginRight(UnsignedLength(0));
+  settings->setMarginBottom(UnsignedLength(0));
+  GraphicsExport::Pages pages = {std::make_pair(page, settings)};
+
+  GraphicsExport e;
+  FilePath outFile = getFilePath("out.png");
+  e.startExport(pages, outFile);
+  const GraphicsExport::Result result = e.waitForFinished();
+  EXPECT_EQ("", result.errorMsg.toStdString());
+  EXPECT_EQ("500x250", str(getImageSize(outFile)));
+  ASSERT_EQ(1, result.pages.count());
+  EXPECT_EQ(50, result.pages.at(0).dpi);
+}
+
 TEST_F(GraphicsExportTest, testExportMultipleImages) {
   std::shared_ptr<GraphicsPagePainter> page =
       std::make_shared<GraphicsPagePainterMock>(

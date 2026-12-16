@@ -260,6 +260,16 @@ GraphicsExport::Result GraphicsExport::run(RunArgs args) noexcept {
         dpi = pdfWriter->resolution();
       } else {
         dpi = page.second->getPixmapDpi();
+        const QSizeF size = pageSize.size(QPageSize::Inch);
+        const qreal inches = std::max(size.width(), size.height());
+        if (auto maxSize = page.second->getPixmapMaxSize();
+            maxSize && (inches > 0)) {
+          dpi = static_cast<int>(std::min<qreal>(*maxSize / inches, dpi));
+          if (dpi < 1) {
+            throw RuntimeError(__FILE__, __LINE__,
+                               "Page too large for the maximum image size.");
+          }
+        }
       }
       const qreal pxScale = static_cast<qreal>(dpi) / Length(25400000).toPx();
 
@@ -354,6 +364,13 @@ GraphicsExport::Result GraphicsExport::run(RunArgs args) noexcept {
       painter.setTransform(sourceTransform, true);
       painter.scale(scale, scale);
       painter.translate(-sourceRectPx.center().x(), -sourceRectPx.center().y());
+      const QTransform pageToScene = painter.transform().inverted();
+      const QRectF pageRect(pageRectPx);  // QRect::bottomRight() is off by one.
+      result.pages.append(PageResult{
+          Point::fromPx(pageToScene.map(pageRect.topLeft())),
+          Point::fromPx(pageToScene.map(pageRect.bottomRight())),
+          dpi,
+      });
       page.first->paint(painter, *page.second);
       painter.restore();
 
@@ -448,6 +465,10 @@ QTransform GraphicsExport::getSourceTransformation(
 QRectF GraphicsExport::calcSourceRect(
     const GraphicsPagePainter& page,
     const GraphicsExportSettings& settings) noexcept {
+  if (const auto& region = settings.getRegion()) {
+    return QRectF(region->first.toPxQPointF(), region->second.toPxQPointF())
+        .normalized();
+  }
   QPicture picture;
   QPainter painter;
   painter.begin(&picture);
