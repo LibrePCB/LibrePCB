@@ -48,6 +48,7 @@
 #include <librepcb/core/application.h>
 #include <librepcb/core/attribute/attributetype.h>
 #include <librepcb/core/attribute/attributeunit.h>
+#include <librepcb/core/fileio/instancefile.h>
 #include <librepcb/core/fileio/transactionalfilesystem.h>
 #include <librepcb/core/library/library.h>
 #include <librepcb/core/norms.h>
@@ -97,10 +98,20 @@ struct TabDataTransfer {
  *  Constructors / Destructor
  ******************************************************************************/
 
+static QByteArray generateInstanceSecret() noexcept {
+  QByteArray secret(32, Qt::Uninitialized);
+  QRandomGenerator::system()->fillRange(
+      reinterpret_cast<quint32*>(secret.data()),
+      secret.size() / sizeof(quint32));
+  return secret;
+}
+
 GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
                                const UiTheme* const& theme,
                                QObject* parent) noexcept
   : QObject(parent),
+    mSessionId(Uuid::createRandom()),
+    mSessionSecret(generateInstanceSecret()),
     mWorkspace(ws),
     mTheme(theme),
     mLibrariesContainStandardComponents(false),
@@ -346,11 +357,15 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
   // To allow opening files by the MacOS Finder, install event filter.
   qApp->installEventFilter(this);
 
+  // Announce this instance to other processes (e.g. RPC clients).
+  updateInstanceFile();
+
   // Start library rescan.
   mWorkspace.getLibraryDb().startLibraryRescan();
 }
 
 GuiApplication::~GuiApplication() noexcept {
+  mInstanceFile.reset();  // Remove it before starting shutdown.
   mProjectLibraryUpdater.reset();
 }
 
@@ -1126,6 +1141,31 @@ void GuiApplication::updateDesktopIntegrationNotification() noexcept {
     mNotifications->push(mNotificationDesktopIntegration);
   } else {
     mNotificationDesktopIntegration->dismiss();
+  }
+}
+
+void GuiApplication::updateInstanceFile() noexcept {
+  // Note: The format of this file is documented in the RPC server
+  // documentation and is considered as a public API (keep it compatible!).
+  QJsonObject obj;
+  obj["pid"] = QCoreApplication::applicationPid();
+  obj["session"] = mSessionId.toStr();
+  obj["secret"] = QString::fromLatin1(mSessionSecret.toHex());
+  obj["version"] = Application::getVersion();
+  obj["workspace"] = mWorkspace.getPath().toStr();
+  const QByteArray content = QJsonDocument(obj).toJson();
+
+  try {
+    if (mInstanceFile) {
+      mInstanceFile->update(content);
+    } else {
+      const FilePath dir = Application::getInstancesDir();
+      const QString name = mSessionId.toStr() % ".json";
+      mInstanceFile = std::make_unique<InstanceFile>(dir, name, content);
+      qInfo().noquote() << "Instance file:" << dir.getPathTo(name).toNative();
+    }
+  } catch (const Exception& e) {
+    qCritical() << e.getMsg();
   }
 }
 

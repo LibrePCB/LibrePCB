@@ -12,6 +12,7 @@
 mod ffi;
 
 // Modules
+pub mod instance_file;
 pub mod math;
 pub mod renumber_components;
 pub mod toolbox;
