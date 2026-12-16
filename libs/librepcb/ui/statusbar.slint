@@ -118,6 +118,7 @@ export component StatusBar inherits Rectangle {
                 width: 100%;
                 height: 100%;
                 vertical-alignment: center;
+                overflow: elide;
                 accessible-description: "status text";
 
                 states [
@@ -395,7 +396,8 @@ export component StatusBar inherits Rectangle {
         }
 
         Rectangle {
-            max-width: 150px;
+            // Fixed width to avoid jumping layout when status text changes.
+            width: min(0.08 * parent.width, 150px);
 
             progress-bar := ProgressBar {
                 property <NotificationData> notification: Data.notifications[Data.notifications-progress-index];
