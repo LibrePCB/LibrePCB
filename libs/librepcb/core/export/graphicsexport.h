@@ -25,6 +25,7 @@
  ******************************************************************************/
 #include "../fileio/filepath.h"
 #include "../types/length.h"
+#include "../types/point.h"
 #include "graphicsexportsettings.h"
 
 #include <QtCore>
@@ -98,8 +99,15 @@ public:
       Page;
   typedef QList<Page> Pages;
 
+  struct PageResult {
+    Point topLeft;  ///< Scene position of the page's top left corner
+    Point bottomRight;  ///< Scene position of the page's bottom right corner
+    int dpi = 0;  ///< Effective resolution
+  };
+
   struct Result {
     QVector<FilePath> writtenFiles;
+    QVector<PageResult> pages;
     QString errorMsg;
   };
 
