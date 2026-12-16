@@ -33,6 +33,7 @@
 #include <librepcb/core/library/pkg/package.h>
 #include <librepcb/core/library/sym/symbol.h>
 #include <librepcb/core/workspace/workspacelibrarydb.h>
+#include <type_traits>
 
 #include <QtCore>
 
@@ -80,6 +81,8 @@ static void clearAndCount(T& container, int& count) noexcept {
 }
 
 void LibraryElementCache::reset() noexcept {
+  mLatest.clear();
+
   int count = 0;
   clearAndCount(mCmpCat, count);
   clearAndCount(mPkgCat, count);
@@ -91,76 +94,25 @@ void LibraryElementCache::reset() noexcept {
   qDebug() << "Discarded" << count << "cached library elements.";
 }
 
-std::shared_ptr<const ComponentCategory>
-    LibraryElementCache::getComponentCategory(const Uuid& uuid,
-                                              bool throwIfNotFound) const {
-  return getElement(mCmpCat, uuid, throwIfNotFound);
+template <typename T>
+std::shared_ptr<const T> LibraryElementCache::get(const Uuid& uuid,
+                                                  bool throwIfNotFound) const {
+  const FilePath fp = getLatest<T>(uuid, throwIfNotFound);
+  return fp.isValid() ? get<T>(fp, throwIfNotFound) : nullptr;
 }
-
-std::shared_ptr<const PackageCategory> LibraryElementCache::getPackageCategory(
-    const Uuid& uuid, bool throwIfNotFound) const {
-  return getElement(mPkgCat, uuid, throwIfNotFound);
-}
-
-std::shared_ptr<const Symbol> LibraryElementCache::getSymbol(
-    const Uuid& uuid, bool throwIfNotFound) const {
-  return getElement(mSym, uuid, throwIfNotFound);
-}
-
-std::shared_ptr<const Package> LibraryElementCache::getPackage(
-    const Uuid& uuid, bool throwIfNotFound) const {
-  return getElement(mPkg, uuid, throwIfNotFound);
-}
-
-std::shared_ptr<const Component> LibraryElementCache::getComponent(
-    const Uuid& uuid, bool throwIfNotFound) const {
-  return getElement(mCmp, uuid, throwIfNotFound);
-}
-
-std::shared_ptr<const Device> LibraryElementCache::getDevice(
-    const Uuid& uuid, bool throwIfNotFound) const {
-  return getElement(mDev, uuid, throwIfNotFound);
-}
-
-std::shared_ptr<const Organization> LibraryElementCache::getOrganization(
-    const Uuid& uuid, bool throwIfNotFound) const {
-  return getElement(mOrg, uuid, throwIfNotFound);
-}
-
-/*******************************************************************************
- *  Private Methods
- ******************************************************************************/
 
 template <typename T>
-std::shared_ptr<const T> LibraryElementCache::getElement(
-    QHash<Uuid, std::shared_ptr<const T>>& container, const Uuid& uuid,
-    bool throwIfNotFound) const {
-  std::shared_ptr<const T> element = container.value(uuid);
+std::shared_ptr<const T> LibraryElementCache::get(const FilePath& fp,
+                                                  bool throwIfNotFound) const {
+  auto& container = getContainer<T>();
+  std::shared_ptr<const T> element = container.value(fp);
   QString errMsg = "Unknown error, please open an bug report.";
-  if ((!element) && mDb) {
-    const bool scanInProgress = mDb->isScanInProgress();
+  if (!element) {
     try {
-      FilePath fp = mDb->getLatest<T>(uuid);
-      if (fp.isValid()) {
-        element.reset(T::open(std::make_unique<TransactionalDirectory>(
-                                  TransactionalFileSystem::openRO(fp)))
-                          .release());
-        container.insert(uuid, element);
-      } else {
-        errMsg = tr("Library element '%1' with UUID '%2' not found in "
-                    "workspace library.")
-                     .arg(T::getLongElementName())
-                     .arg(uuid.toStr());
-        if (scanInProgress) {
-          errMsg += " " %
-              tr("Please try again after the background library rescan has "
-                 "completed.");
-        } else {
-          errMsg += " " %
-              tr("Please make sure that all dependent libraries are "
-                 "installed.");
-        }
-      }
+      element.reset(T::open(std::make_unique<TransactionalDirectory>(
+                                TransactionalFileSystem::openRO(fp)))
+                        .release());
+      container.insert(fp, element);
     } catch (const Exception& e) {
       qWarning() << "Failed to open library element:" << e.getMsg();
       errMsg = e.getMsg();
@@ -171,6 +123,103 @@ std::shared_ptr<const T> LibraryElementCache::getElement(
   }
   return element;
 }
+
+/*******************************************************************************
+ *  Private Methods
+ ******************************************************************************/
+
+template <typename T>
+auto& LibraryElementCache::getContainer() const noexcept {
+  if constexpr (std::is_same_v<T, ComponentCategory>) {
+    return mCmpCat;
+  } else if constexpr (std::is_same_v<T, PackageCategory>) {
+    return mPkgCat;
+  } else if constexpr (std::is_same_v<T, Symbol>) {
+    return mSym;
+  } else if constexpr (std::is_same_v<T, Package>) {
+    return mPkg;
+  } else if constexpr (std::is_same_v<T, Component>) {
+    return mCmp;
+  } else if constexpr (std::is_same_v<T, Device>) {
+    return mDev;
+  } else if constexpr (std::is_same_v<T, Organization>) {
+    return mOrg;
+  } else {
+    static_assert(!sizeof(T), "Unsupported type");
+  }
+}
+
+template <typename T>
+FilePath LibraryElementCache::getLatest(const Uuid& uuid,
+                                        bool throwIfNotFound) const {
+  const QString key = T::getShortElementName() % ":" % uuid.toStr();
+  QString errMsg;
+  FilePath fp = mLatest.value(key);
+  if ((!fp.isValid()) && mDb) {
+    try {
+      fp = mDb->getLatest<T>(uuid);
+      // Only memorize found elements since not found elements might appear
+      // later (e.g. after the library scan has indexed them).
+      if (fp.isValid()) {
+        mLatest.insert(key, fp);
+      }
+    } catch (const Exception& e) {
+      errMsg = e.getMsg();
+    }
+  }
+  if (throwIfNotFound && (!fp.isValid())) {
+    if (errMsg.isEmpty()) {
+      errMsg = tr("Library element '%1' with UUID '%2' not found in "
+                  "workspace library.")
+                   .arg(T::getLongElementName())
+                   .arg(uuid.toStr());
+      if (mDb && mDb->isScanInProgress()) {
+        errMsg += " " %
+            tr("Please try again after the background library rescan has "
+               "completed.");
+      } else {
+        errMsg += " " %
+            tr("Please make sure that all dependent libraries are "
+               "installed.");
+      }
+    }
+    throw RuntimeError(__FILE__, __LINE__, errMsg);
+  }
+  return fp;
+}
+
+/*******************************************************************************
+ *  Explicit Template Instantiations
+ ******************************************************************************/
+
+template std::shared_ptr<const ComponentCategory> LibraryElementCache::get(
+    const Uuid& uuid, bool throwIfNotFound) const;
+template std::shared_ptr<const ComponentCategory> LibraryElementCache::get(
+    const FilePath& fp, bool throwIfNotFound) const;
+template std::shared_ptr<const PackageCategory> LibraryElementCache::get(
+    const Uuid& uuid, bool throwIfNotFound) const;
+template std::shared_ptr<const PackageCategory> LibraryElementCache::get(
+    const FilePath& fp, bool throwIfNotFound) const;
+template std::shared_ptr<const Symbol> LibraryElementCache::get(
+    const Uuid& uuid, bool throwIfNotFound) const;
+template std::shared_ptr<const Symbol> LibraryElementCache::get(
+    const FilePath& fp, bool throwIfNotFound) const;
+template std::shared_ptr<const Package> LibraryElementCache::get(
+    const Uuid& uuid, bool throwIfNotFound) const;
+template std::shared_ptr<const Package> LibraryElementCache::get(
+    const FilePath& fp, bool throwIfNotFound) const;
+template std::shared_ptr<const Component> LibraryElementCache::get(
+    const Uuid& uuid, bool throwIfNotFound) const;
+template std::shared_ptr<const Component> LibraryElementCache::get(
+    const FilePath& fp, bool throwIfNotFound) const;
+template std::shared_ptr<const Device> LibraryElementCache::get(
+    const Uuid& uuid, bool throwIfNotFound) const;
+template std::shared_ptr<const Device> LibraryElementCache::get(
+    const FilePath& fp, bool throwIfNotFound) const;
+template std::shared_ptr<const Organization> LibraryElementCache::get(
+    const Uuid& uuid, bool throwIfNotFound) const;
+template std::shared_ptr<const Organization> LibraryElementCache::get(
+    const FilePath& fp, bool throwIfNotFound) const;
 
 /*******************************************************************************
  *  End of File
