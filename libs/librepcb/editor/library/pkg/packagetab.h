@@ -93,6 +93,8 @@ public:
   ~PackageTab() noexcept override;
 
   // General Methods
+  Package& getPackage() noexcept { return *mPackage; }
+  std::shared_ptr<Footprint> getCurrentFootprint() noexcept;
   FilePath getDirectoryPath() const noexcept override;
   ui::TabData getUiData() const noexcept override;
   ui::PackageTabData getDerivedUiData() const noexcept;
@@ -113,6 +115,7 @@ public:
   bool processSceneKeyReleased(
       const slint::language::KeyEvent& e) noexcept override;
   bool requestClose() noexcept override;
+  void saveNonInteractive();
 
   // IF_GraphicsViewEventHandler
   bool graphicsSceneKeyPressed(
@@ -199,11 +202,14 @@ protected:
   bool autoFix(const MessageType& msg);
   template <typename MessageType>
   bool fixPadFunction(const MessageType& msg);
-  void messageApprovalChanged(const SExpression& approval,
+  void setMessageApprovedImpl(const SExpression& approval,
                               bool approved) noexcept override;
   void notifyDerivedUiDataChanged() noexcept override;
 
 private:
+  void footprintsEdited(const FootprintList& list, int index,
+                        const std::shared_ptr<const Footprint>& obj,
+                        FootprintList::Event event) noexcept;
   void setCurrentFootprintIndex(int index) noexcept;
   void setCurrentModelIndex(int index) noexcept;
   void autoSelectCurrentModelIndex() noexcept;
@@ -317,6 +323,9 @@ private:
 
   /// Find usages
   std::shared_ptr<slint::VectorModel<ui::TreeViewItemData>> mUsagesModel;
+
+  // Slots
+  FootprintList::OnEditedSlot mOnFootprintsEditedSlot;
 };
 
 /*******************************************************************************

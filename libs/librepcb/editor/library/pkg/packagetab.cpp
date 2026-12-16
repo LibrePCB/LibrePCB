@@ -78,6 +78,7 @@
 #include <librepcb/core/library/pkg/package.h>
 #include <librepcb/core/library/pkg/packagecheckmessages.h>
 #include <librepcb/core/types/pcbcolor.h>
+#include <librepcb/core/utils/scopeguard.h>
 #include <librepcb/core/workspace/colorrole.h>
 #include <librepcb/core/workspace/workspace.h>
 #include <librepcb/core/workspace/workspacelibrarydb.h>
@@ -110,7 +111,7 @@ PackageTab::PackageTab(LibraryEditor& editor, std::unique_ptr<Package> pkg,
                                 SlintGraphicsView::defaultEditorMargins(),
                                 this)),
     mOpenGlSceneRebuildScheduled(false),
-    mIsNewElement(isPathOutsideLibDir()),
+    mIsNewElement(isNewElement()),
     mWizardMode(mode != Mode::Open),
     mCurrentPageIndex(mWizardMode ? 0 : 2),
     mView3d(false),
@@ -162,7 +163,8 @@ PackageTab::PackageTab(LibraryEditor& editor, std::unique_ptr<Package> pkg,
     mBackgroundImageGraphicsItem(new QGraphicsPixmapItem()),
     mIsInterfaceBroken(false),
     mOriginalPackagePadUuids(mPackage->getPads().getUuidSet()),
-    mOriginalFootprints(mPackage->getFootprints()) {
+    mOriginalFootprints(mPackage->getFootprints()),
+    mOnFootprintsEditedSlot(*this, &PackageTab::footprintsEdited) {
   mMinCopperClearance.configure(mPackage->getMinCopperClearance(),
                                 LengthEditContext::Steps::generic(),
                                 "package_editor/min_copper_clearance");
@@ -204,6 +206,7 @@ PackageTab::PackageTab(LibraryEditor& editor, std::unique_ptr<Package> pkg,
           &PackageTab::commitUiData, Qt::QueuedConnection);
   connect(mFootprints.get(), &FootprintListModel::footprintAdded, this,
           &PackageTab::setCurrentFootprintIndex);
+  mPackage->getFootprints().onEdited.attach(mOnFootprintsEditedSlot);
 
   // Setup background image.
   mBackgroundImageGraphicsItem->setFlag(QGraphicsItem::ItemIsSelectable, true);
@@ -317,7 +320,7 @@ ui::TabData PackageTab::getUiData() const noexcept {
       q2s(*mPackage->getNames().getDefaultValue()),  // Title
       features,  // Features
       !writable,  // Read-only
-      hasUnsavedChanges(),  // Unsaved changes
+      isDirty(),  // Unsaved changes
       q2s(mUndoStack->getUndoCmdText()),  // Undo text
       q2s(mUndoStack->getRedoCmdText()),  // Redo text
       slint::SharedString(),  // Find term
@@ -1262,7 +1265,7 @@ bool PackageTab::processSceneKeyReleased(
 bool PackageTab::requestClose() noexcept {
   commitUiData();
 
-  if (!hasUnsavedChanges()) {
+  if (!isDirty()) {
     return true;  // Nothing to save.
   }
 
@@ -1285,6 +1288,45 @@ bool PackageTab::requestClose() noexcept {
   } else {
     return false;
   }
+}
+
+void PackageTab::saveNonInteractive() {
+  // Always refresh the UI data, even if saving failed.
+  auto sg = scopeGuard([this]() { refreshUiData(); });
+
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronously.
+  runChecks();
+  mPackage->setMessageApprovals(mPackage->getMessageApprovals() -
+                                mDisappearedApprovals);
+
+  mPackage->save();
+  if (isNewElement()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Package>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mPackage->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mPackage->saveTo(dir);
+  }
+  mPackage->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  memorizeInterface();
+  updateWatchedFiles();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
+  if (mWizardMode && (mCurrentPageIndex == 0)) {
+    ++mCurrentPageIndex;
+    scheduleChecks();
+  }
+}
+
+std::shared_ptr<Footprint> PackageTab::getCurrentFootprint() noexcept {
+  return mFsm->getCurrentFootprint();
 }
 
 /*******************************************************************************
@@ -2250,7 +2292,7 @@ bool PackageTab::autoFixHelper(
   return false;
 }
 
-void PackageTab::messageApprovalChanged(const SExpression& approval,
+void PackageTab::setMessageApprovedImpl(const SExpression& approval,
                                         bool approved) noexcept {
   if (mPackage->setMessageApproved(approval, approved)) {
     if (!mManualModificationsMade) {
@@ -2610,6 +2652,29 @@ bool PackageTab::fixPadFunction(const MessageType& msg) {
  *  Private Methods
  ******************************************************************************/
 
+void PackageTab::footprintsEdited(const FootprintList& list, int index,
+                                  const std::shared_ptr<const Footprint>& obj,
+                                  FootprintList::Event event) noexcept {
+  Q_UNUSED(list);
+  Q_UNUSED(obj);
+
+  // If the current footprint was removed (e.g. by undo), show another one.
+  // Delayed since a footprint might be replaced by removing it and inserting
+  // a new one at the same index.
+  if (event == FootprintList::Event::ElementRemoved) {
+    QMetaObject::invokeMethod(
+        this,
+        [this, index]() {
+          const FootprintList& footprints = mPackage->getFootprints();
+          if (mFsm &&
+              (footprints.indexOf(mFsm->getCurrentFootprint().get()) < 0)) {
+            setCurrentFootprintIndex(std::min(index, footprints.count() - 1));
+          }
+        },
+        Qt::QueuedConnection);
+  }
+}
+
 void PackageTab::setCurrentFootprintIndex(int index) noexcept {
   std::shared_ptr<Footprint> footprint = mPackage->getFootprints().value(index);
   if ((!mFsm) || (footprint == mFsm->getCurrentFootprint())) {
@@ -2758,40 +2823,10 @@ void PackageTab::commitUiData() noexcept {
 
 bool PackageTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mPackage->setMessageApprovals(mPackage->getMessageApprovals() -
-                                  mDisappearedApprovals);
-
-    mPackage->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Package>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mPackage->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mPackage->saveTo(dir);
-    }
-    mPackage->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    memorizeInterface();
-    updateWatchedFiles();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-    if (mWizardMode && (mCurrentPageIndex == 0)) {
-      ++mCurrentPageIndex;
-      scheduleChecks();
-    }
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
-    refreshUiData();
     return false;
   }
 }

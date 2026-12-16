@@ -84,6 +84,7 @@ public:
   ~SymbolTab() noexcept override;
 
   // General Methods
+  Symbol& getSymbol() noexcept { return *mSymbol; }
   FilePath getDirectoryPath() const noexcept override;
   ui::TabData getUiData() const noexcept override;
   ui::SymbolTabData getDerivedUiData() const noexcept;
@@ -104,6 +105,7 @@ public:
   bool processSceneKeyReleased(
       const slint::language::KeyEvent& e) noexcept override;
   bool requestClose() noexcept override;
+  void saveNonInteractive();
 
   // IF_GraphicsViewEventHandler
   bool graphicsSceneKeyPressed(
@@ -180,7 +182,7 @@ protected:
                      bool checkOnly);
   template <typename MessageType>
   bool autoFix(const MessageType& msg);
-  void messageApprovalChanged(const SExpression& approval,
+  void setMessageApprovedImpl(const SExpression& approval,
                               bool approved) noexcept override;
   void notifyDerivedUiDataChanged() noexcept override;
 

@@ -122,7 +122,7 @@ ui::TabData ComponentCategoryTab::getUiData() const noexcept {
       q2s(*mCategory->getNames().getDefaultValue()),  // Title
       features,  // Features
       !writable,  // Read-only
-      hasUnsavedChanges(),  // Unsaved changes
+      isDirty(),  // Unsaved changes
       q2s(mUndoStack->getUndoCmdText()),  // Undo text
       q2s(mUndoStack->getRedoCmdText()),  // Redo text
       slint::SharedString(),  // Find term
@@ -234,7 +234,7 @@ void ComponentCategoryTab::trigger(ui::TabAction a) noexcept {
 bool ComponentCategoryTab::requestClose() noexcept {
   commitUiData();
 
-  if ((!hasUnsavedChanges()) || (!isWritable())) {
+  if ((!isDirty()) || (!isWritable())) {
     return true;  // Nothing to save.
   }
 
@@ -286,7 +286,7 @@ bool ComponentCategoryTab::autoFixHelper(
   return false;
 }
 
-void ComponentCategoryTab::messageApprovalChanged(const SExpression& approval,
+void ComponentCategoryTab::setMessageApprovedImpl(const SExpression& approval,
                                                   bool approved) noexcept {
   if (mCategory->setMessageApproved(approval, approved)) {
     if (!mManualModificationsMade) {
@@ -324,7 +324,7 @@ bool ComponentCategoryTab::autoFix(const MsgMissingAuthor& msg) {
  ******************************************************************************/
 
 bool ComponentCategoryTab::isWritable() const noexcept {
-  return isPathOutsideLibDir() || mCategory->getDirectory().isWritable();
+  return isNewElement() || mCategory->getDirectory().isWritable();
 }
 
 void ComponentCategoryTab::refreshUiData() noexcept {
@@ -387,13 +387,13 @@ bool ComponentCategoryTab::save() noexcept {
   try {
     // Remove obsolete message approvals (bypassing the undo stack). Since
     // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
+    // we first run the checks once synchronously.
     runChecks();
     mCategory->setMessageApprovals(mCategory->getMessageApprovals() -
                                    mDisappearedApprovals);
 
     mCategory->save();
-    if (isPathOutsideLibDir()) {
+    if (isNewElement()) {
       const QString dirName =
           mEditor.getLibrary().getElementsDirectoryName<ComponentCategory>();
       const FilePath fp =
