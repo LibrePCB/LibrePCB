@@ -161,7 +161,6 @@ def test_toolbar(librepcb):
         radius_edt.get("RatioEdit::down-btn").click()
         radius_edt.wait_for(value="50.0 %")
         # Press-Fit
-        pressfit_btn.refresh()  # Not sure why this is needed here...
         pressfit_btn.click()
         pressfit_btn.wait_for(checked=True)
         pressfit_btn.click()
@@ -205,7 +204,6 @@ def test_toolbar(librepcb):
         height_edt.set_value("12mm")
         drill_edt.set_value("55mils")
         radius_edt.set_value("42%")
-        pressfit_btn.refresh()  # Not sure why this is needed here...
         pressfit_btn.click()
         pressfit_btn.wait_for(checked=True)  # Wait for backend sync
 

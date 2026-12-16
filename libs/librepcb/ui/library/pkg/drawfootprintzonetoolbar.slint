@@ -14,18 +14,14 @@ export component DrawFootprintZoneToolBar inherits HorizontalLayout {
     layers := TextFlagsBox {
         title: @tr("Layers");
         model: [
-            {
-                text: @tr("Top"),
-                checked: tabs[section.current-tab-index].tool-layer-top,
-            },
-            {
-                text: @tr("Inner"),
-                checked: tabs[section.current-tab-index].tool-layer-inner,
-            },
-            {
-                text: @tr("Bottom"),
-                checked: tabs[section.current-tab-index].tool-layer-bottom,
-            },
+            { text: @tr("Top") },
+            { text: @tr("Inner") },
+            { text: @tr("Bottom") },
+        ];
+        checked: [
+            tabs[section.current-tab-index].tool-layer-top,
+            tabs[section.current-tab-index].tool-layer-inner,
+            tabs[section.current-tab-index].tool-layer-bottom,
         ];
 
         toggled(idx, state) => {
@@ -42,22 +38,16 @@ export component DrawFootprintZoneToolBar inherits HorizontalLayout {
     rules := TextFlagsBox {
         title: @tr("Keepout");
         model: [
-            {
-                text: @tr("Copper"),
-                checked: tabs[section.current-tab-index].tool-no-copper,
-            },
-            {
-                text: @tr("Planes"),
-                checked: tabs[section.current-tab-index].tool-no-planes,
-            },
-            {
-                text: @tr("Exposures"),
-                checked: tabs[section.current-tab-index].tool-no-exposures,
-            },
-            {
-                text: @tr("Devices"),
-                checked: tabs[section.current-tab-index].tool-no-devices,
-            },
+            { text: @tr("Copper") },
+            { text: @tr("Planes") },
+            { text: @tr("Exposures") },
+            { text: @tr("Devices") },
+        ];
+        checked: [
+            tabs[section.current-tab-index].tool-no-copper,
+            tabs[section.current-tab-index].tool-no-planes,
+            tabs[section.current-tab-index].tool-no-exposures,
+            tabs[section.current-tab-index].tool-no-devices,
         ];
 
         toggled(idx, state) => {

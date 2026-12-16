@@ -162,9 +162,9 @@ export component AddPadToolBar inherits HorizontalLayout {
             {
                 text: @tr("Press-Fit"),
                 status-tip: @tr("Mark this pad as a press-fit pad"),
-                checked: tabs[section.current-tab-index].tool-pressfit,
             },
         ];
+        checked: [tabs[section.current-tab-index].tool-pressfit];
 
         toggled(index, state) => {
             if index == 0 {

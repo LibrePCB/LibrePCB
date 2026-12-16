@@ -5,17 +5,21 @@ import { Data } from "../api.slint";
 export struct TextFlagsBoxItemData {
     text: string,
     status-tip: string,
-    checked: bool,
 }
 
 export component TextFlagsBox inherits ToolBarWidget {
     in property <string> title;
-    in-out property <[TextFlagsBoxItemData]> model;
+
+    // Note: The checked states are not part of the model to keep the model
+    // constant. Otherwise every change of the bound data would create a new
+    // model, recreating all items (which aborts ongoing mouse clicks).
+    in property <[TextFlagsBoxItemData]> model;
+    in-out property <[bool]> checked;
     property <int> current-index: 0;
 
     callback toggled(int, bool);
     toggled(index, state) => {
-        model[index].checked = state;
+        checked[index] = state;
     }
 
     content-padding-left: 8px;
@@ -30,14 +34,16 @@ export component TextFlagsBox inherits ToolBarWidget {
     }
 
     for item[index] in model: item-btn := LinkText {
+        property <bool> is-checked: checked[index];
+
         font-size: 11px;
         vertical-alignment: center;
-        text-color: item.checked ? Data.theme.control-text : Data.theme.control-text-disabled;
-        text-color-hovered: item.checked ? Data.theme.control-text : Data.theme.control-text-muted;
+        text-color: is-checked ? Data.theme.control-text : Data.theme.control-text-disabled;
+        text-color-hovered: is-checked ? Data.theme.control-text : Data.theme.control-text-muted;
         text: item.text.to-uppercase();
         accessible-label: title + " " + item.text;
         accessible-checkable: true;
-        accessible-checked: item.checked;
+        accessible-checked: is-checked;
 
         if root.has-focus && (index == current-index): Rectangle {
             y: parent.height + 2px;  // 2px above border!
@@ -46,7 +52,7 @@ export component TextFlagsBox inherits ToolBarWidget {
         }
 
         clicked => {
-            toggled(index, !item.checked);
+            toggled(index, !is-checked);
         }
     }
 
@@ -62,7 +68,7 @@ export component TextFlagsBox inherits ToolBarWidget {
             }
             return accept;
         } else if event.text == Key.Space {
-            toggled(current-index, !model[current-index].checked);
+            toggled(current-index, !checked[current-index]);
             return accept;
         }
         reject
