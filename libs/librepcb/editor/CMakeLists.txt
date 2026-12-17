@@ -883,13 +883,53 @@ add_library(
   project/schematic/symbolinstancepropertiesdialog.cpp
   project/schematic/symbolinstancepropertiesdialog.h
   project/schematic/symbolinstancepropertiesdialog.ui
+  rpc/api/boardeditorunstablerpc.cpp
+  rpc/api/boardeditorunstablerpc.h
+  rpc/api/componenteditorunstablerpc.cpp
+  rpc/api/componenteditorunstablerpc.h
+  rpc/api/componentinstanceunstablerpc.cpp
+  rpc/api/componentinstanceunstablerpc.h
+  rpc/api/deviceeditorunstablerpc.cpp
+  rpc/api/deviceeditorunstablerpc.h
+  rpc/api/deviceinstanceunstablerpc.cpp
+  rpc/api/deviceinstanceunstablerpc.h
+  rpc/api/graphicsexportunstablerpc.cpp
+  rpc/api/graphicsexportunstablerpc.h
+  rpc/api/libraryelementeditorunstablerpc.cpp
+  rpc/api/libraryelementeditorunstablerpc.h
+  rpc/api/libraryunstablerpc.cpp
+  rpc/api/libraryunstablerpc.h
+  rpc/api/netunstablerpc.cpp
+  rpc/api/netunstablerpc.h
+  rpc/api/outputjobsunstablerpc.cpp
+  rpc/api/outputjobsunstablerpc.h
+  rpc/api/packageeditorunstablerpc.cpp
+  rpc/api/packageeditorunstablerpc.h
+  rpc/api/partinformationunstablerpc.cpp
+  rpc/api/partinformationunstablerpc.h
+  rpc/api/projecteditorunstablerpc.cpp
+  rpc/api/projecteditorunstablerpc.h
   rpc/api/protocolrpc.cpp
   rpc/api/protocolrpc.h
+  rpc/api/remotelibraryunstablerpc.cpp
+  rpc/api/remotelibraryunstablerpc.h
   rpc/api/rpccommands.cpp
   rpc/api/rpcerrors.h
   rpc/api/rpchelpers.cpp
   rpc/api/rpchelpers.h
   rpc/api/rpctypes.h
+  rpc/api/rulecheckunstablerpc.cpp
+  rpc/api/rulecheckunstablerpc.h
+  rpc/api/schematiceditorunstablerpc.cpp
+  rpc/api/schematiceditorunstablerpc.h
+  rpc/api/symboleditorunstablerpc.cpp
+  rpc/api/symboleditorunstablerpc.h
+  rpc/api/symbolinstanceunstablerpc.cpp
+  rpc/api/symbolinstanceunstablerpc.h
+  rpc/api/undostackunstablerpc.cpp
+  rpc/api/undostackunstablerpc.h
+  rpc/api/workspacedbunstablerpc.cpp
+  rpc/api/workspacedbunstablerpc.h
   rpc/rpcaccesscontrol.cpp
   rpc/rpcaccesscontrol.h
   rpc/rpcclientsmodel.cpp

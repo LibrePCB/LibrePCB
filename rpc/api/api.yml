@@ -217,3 +217,24 @@ permission_scopes:
 
 includes:
   - protocol.yml
+  - common_unstable.yml
+  - workspace_db_unstable.yml
+  - remote_library_unstable.yml
+  - part_information_unstable.yml
+  - library_unstable.yml
+  - library_element_editor_unstable.yml
+  - symbol_editor_unstable.yml
+  - package_editor_unstable.yml
+  - component_editor_unstable.yml
+  - device_editor_unstable.yml
+  - project_editor_unstable.yml
+  - net_unstable.yml
+  - component_instance_unstable.yml
+  - schematic_editor_unstable.yml
+  - symbol_instance_unstable.yml
+  - board_editor_unstable.yml
+  - device_instance_unstable.yml
+  - undo_stack_unstable.yml
+  - rule_check_unstable.yml
+  - graphics_export_unstable.yml
+  - output_jobs_unstable.yml
