@@ -7,6 +7,8 @@ requires-python = ">=3.13"
 dependencies = [
     "pytest",
     "slint-testing",
+    "u-msgpack-python",
+    "cryptography",
 ]
 
 # slint-testing is not public, see https://testing.slint.dev/

@@ -93,6 +93,7 @@ Files:
  img/zoom-fit.svg
  libs/README.md
  README.md
+ rpc/*
  SECURITY.md
 Copyright: LibrePCB Developers, see AUTHORS.md
 License: CC0-1.0

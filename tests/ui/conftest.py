@@ -28,6 +28,10 @@ DATA_DIR = os.path.join(TESTS_DIR, "data")
 # seems to be only 1600x653 available (observed 2026-11-01 on macos-15).
 WINDOW_SIZE = (1024, 640)
 
+# Ed25519 private key of the RPC client "Test Client", which is registered in
+# the test workspace with full access.
+RPC_CLIENT_PRIVKEY = "b681889d0725532d7dab0822b6bac2968a7f88ddf220b7ce1803f15b666f6524"
+
 
 def pytest_addoption(parser):
     parser.addoption(
@@ -622,6 +626,26 @@ class LibrePcbFixture:
         with open(fp, "w") as f:
             f.write("\n".join(lines))
 
+    def add_rpc_client(self, pubkey, name, levels, on_demand):
+        """
+        Add an RPC client to the workspace settings, with the given permission
+        levels per scope (e.g. {"project": "read"})
+        """
+        scopes = " ".join(f'(scope {k} (path "*" {v}))' for k, v in levels.items())
+        on_demand = "true" if on_demand else "false"
+        fp = self.get_workspace_path("data/settings.lp")
+        with open(fp, "r") as f:
+            content = f.read()
+        old_value = " (rpc_clients\n"
+        assert old_value in content
+        content = content.replace(
+            old_value,
+            f' (rpc_clients\n  (client "{pubkey}" (name "{name}")'
+            f" (permissions_on_demand {on_demand}) {scopes})\n",
+        )
+        with open(fp, "w") as f:
+            f.write(content)
+
     def add_project(self, project, as_lppz=False):
         src = os.path.join(DATA_DIR, "projects", project)
         dst = os.path.join(self.tmpdir, project)
@@ -798,6 +822,25 @@ class Helpers:
                 return None
             if time.time() > (start + timeout):
                 raise TimeoutError(f"Notification not emitted: {title}")
+            time.sleep(0.02)
+
+    @staticmethod
+    def accept_rpc_request(app, name, timeout=10.0):
+        """
+        Wait until the RPC clients popup shows a connection or permission
+        request of the given client and accept the request.
+        """
+        start = time.time()
+        while True:
+            items = app.get("#RpcClientsPopup #RpcClientItem *")
+            panels = app.get("#RpcClientsPopup #RequestPanel *")
+            if any(item.label == name for item in items) and len(panels):
+                button = app.get("#RpcClientsPopup #RequestPanel #Button *")
+                button.wait_for_item(lambda b: b.label == "Accept" and b.enabled)
+                next(b for b in button if b.label == "Accept").trigger()
+                return
+            if time.time() > (start + timeout):
+                raise TimeoutError(f"RPC request not shown: {name}")
             time.sleep(0.02)
 
 

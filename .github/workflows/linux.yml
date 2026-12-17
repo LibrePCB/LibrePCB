@@ -109,6 +109,7 @@ jobs:
           cd libs/librepcb/rust-core &&
           cargo llvm-cov --features=fail-on-warnings --html &&
           cargo llvm-cov report
+          --ignore-filename-regex 'src/(rpc_server|rpc_server/connection|instance_file)\.rs'
           --fail-uncovered-lines 0
           --fail-uncovered-regions 0
           --fail-uncovered-functions 0

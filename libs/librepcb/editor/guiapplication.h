@@ -56,6 +56,7 @@ class OrganizationsDbModel;
 class ProjectEditor;
 class ProjectLibraryUpdater;
 class QuickAccessModel;
+class RpcServer;
 class SlintKeyEventTextBuilder;
 
 /*******************************************************************************
@@ -203,6 +204,7 @@ private:
   std::unique_ptr<ProjectLibraryUpdater> mProjectLibraryUpdater;
   std::shared_ptr<UiObjectList<MainWindow, int>> mWindows;
   std::unique_ptr<InstanceFile> mInstanceFile;
+  std::unique_ptr<RpcServer> mRpcServer;
   QTimer mSaveOpenedWindowsCountdown;
 
   // Cache
