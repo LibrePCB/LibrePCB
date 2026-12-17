@@ -90,6 +90,14 @@ struct GraphicsSceneCursor {
 
 /**
  * @brief The GraphicsScene class
+ *
+ * Each rendered frame consists of three layers, in order: the Background, the
+ * Content, and the Foreground. The layers can be rendered individually with
+ * ::renderBackground(), ::renderContent() and ::renderForeground(), or all
+ * together with ::renderAll(). The inherited QGraphicsScene::render() draws
+ * only the content.
+ *
+ * @see @ref doc_render_cache_layers
  */
 class GraphicsScene : public QGraphicsScene {
   Q_OBJECT
@@ -147,9 +155,40 @@ public:
   QPixmap toPixmap(const QSize& size,
                    const QColor& background = Qt::transparent) noexcept;
 
-protected:
-  void drawBackground(QPainter* painter, const QRectF& rect) noexcept override;
-  void drawForeground(QPainter* painter, const QRectF& rect) noexcept override;
+  /**
+   * @brief Render only the background layer of the scene
+   *
+   * Draws the background fill and the grid, independent of the scene
+   * content.
+   *
+   * @param painter  Painter with the scene-to-device transform applied.
+   * @param rect     The visible scene area.
+   */
+  void renderBackground(QPainter* painter, const QRectF& rect) noexcept;
+
+  /**
+   * @brief Render only the scene content
+   *
+   * Draws the scene items (components, pads, etc.) without the background
+   * and foreground layers. Takes the same arguments as ::renderBackground().
+   */
+  void renderContent(QPainter* painter, const QRectF& rect) noexcept;
+
+  /**
+   * @brief Render only the foreground layer of the scene
+   *
+   * Draws the foreground layer, independent of the scene content. This
+   * includes cursors, rulers, etc. Takes the same arguments as
+   * ::renderBackground().
+   */
+  void renderForeground(QPainter* painter, const QRectF& rect) noexcept;
+
+  /**
+   * @brief Render the background, the content and the foreground
+   *
+   * Takes the same arguments as ::renderBackground().
+   */
+  void renderAll(QPainter* painter, const QRectF& rect) noexcept;
 
 private:
   GridStyle mGridStyle;

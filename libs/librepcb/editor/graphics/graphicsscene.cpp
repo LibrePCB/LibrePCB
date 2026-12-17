@@ -183,16 +183,16 @@ QPixmap GraphicsScene::toPixmap(const QSize& size,
   QPainter painter(&pixmap);
   painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing |
                          QPainter::SmoothPixmapTransform);
-  render(&painter, QRectF(), rect, Qt::KeepAspectRatio);
+  const qreal scale =
+      qMin(size.width() / rect.width(), size.height() / rect.height());
+  painter.scale(scale, scale);
+  painter.translate(-rect.topLeft());
+  renderAll(&painter, rect);
   return pixmap;
 }
 
-/*******************************************************************************
- *  Protected Methods
- ******************************************************************************/
-
-void GraphicsScene::drawBackground(QPainter* painter,
-                                   const QRectF& rect) noexcept {
+void GraphicsScene::renderBackground(QPainter* painter,
+                                     const QRectF& rect) noexcept {
   QPen gridPen(mGridColor);
   gridPen.setCosmetic(true);
 
@@ -273,8 +273,14 @@ void GraphicsScene::drawBackground(QPainter* painter,
   }
 }
 
-void GraphicsScene::drawForeground(QPainter* painter,
-                                   const QRectF& rect) noexcept {
+void GraphicsScene::renderContent(QPainter* painter,
+                                  const QRectF& rect) noexcept {
+  // Identical source and target rects keep the painter transform.
+  render(painter, rect, rect, Qt::KeepAspectRatio);
+}
+
+void GraphicsScene::renderForeground(QPainter* painter,
+                                     const QRectF& rect) noexcept {
   QPen originPen(mGridColor);
   originPen.setWidth(0);
   painter->setPen(originPen);
@@ -436,6 +442,12 @@ void GraphicsScene::drawForeground(QPainter* painter,
       painter->drawEllipse(pos, radiusPx, radiusPx);
     }
   }
+}
+
+void GraphicsScene::renderAll(QPainter* painter, const QRectF& rect) noexcept {
+  renderBackground(painter, rect);
+  renderContent(painter, rect);
+  renderForeground(painter, rect);
 }
 
 /*******************************************************************************
