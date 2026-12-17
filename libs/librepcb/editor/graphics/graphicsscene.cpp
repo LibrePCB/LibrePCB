@@ -43,7 +43,6 @@ namespace editor {
 
 GraphicsScene::GraphicsScene(QObject* parent) noexcept
   : QGraphicsScene(parent),
-    mContentOnly(false),
     mGridStyle(GridStyle::None),
     mGridInterval(2540000),
     mBackgroundColor(Qt::white),
@@ -184,65 +183,16 @@ QPixmap GraphicsScene::toPixmap(const QSize& size,
   QPainter painter(&pixmap);
   painter.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing |
                          QPainter::SmoothPixmapTransform);
-  render(&painter, QRectF(), rect, Qt::KeepAspectRatio);
+  const qreal scale =
+      qMin(size.width() / rect.width(), size.height() / rect.height());
+  painter.scale(scale, scale);
+  painter.translate(-rect.topLeft());
+  renderAll(&painter, rect);
   return pixmap;
 }
 
-void GraphicsScene::renderBackground(QPainter* painter, const QSize& size,
-                                     const QTransform& sceneToDevice) noexcept {
-  // Call drawBackground() directly, with the painter transform and the scene
-  // area which QGraphicsScene::render() would provide.
-  const QRectF target(QPointF(0, 0), size);
-  painter->save();
-  painter->setClipRect(target, Qt::IntersectClip);
-  painter->setWorldTransform(sceneToDevice, true);
-  drawBackground(painter, sceneToDevice.inverted().mapRect(target));
-  painter->restore();
-}
-
-void GraphicsScene::renderContent(QPainter* painter, const QSize& size,
-                                  const QTransform& sceneToDevice) noexcept {
-  // Source rect is the area of the scene visible in the target.
-  const QRectF target(QPointF(0, 0), size);
-  const QRectF source = sceneToDevice.inverted().mapRect(target);
-  painter->save();
-
-  // QGraphicsScene::render() cannot flip, so mirror the painter instead.
-  if (sceneToDevice.m11() < 0) {
-    painter->translate(size.width(), 0);
-    painter->scale(-1, 1);
-  }
-
-  // Skip the background and foreground layers.
-  mContentOnly = true;
-  render(painter, target, source, Qt::KeepAspectRatio);
-  mContentOnly = false;
-  painter->restore();
-}
-
-void GraphicsScene::renderForeground(QPainter* painter, const QSize& size,
-                                     const QTransform& sceneToDevice) noexcept {
-  // Call drawForeground() directly, with the painter transform and the scene
-  // area which QGraphicsScene::render() would provide.
-  const QRectF target(QPointF(0, 0), size);
-  painter->save();
-  painter->setClipRect(target, Qt::IntersectClip);
-  painter->setWorldTransform(sceneToDevice, true);
-  drawForeground(painter, sceneToDevice.inverted().mapRect(target));
-  painter->restore();
-}
-
-/*******************************************************************************
- *  Protected Methods
- ******************************************************************************/
-
-void GraphicsScene::drawBackground(QPainter* painter,
-                                   const QRectF& rect) noexcept {
-  // Skip while rendering the content only.
-  if (mContentOnly) {
-    return;
-  }
-
+void GraphicsScene::renderBackground(QPainter* painter,
+                                     const QRectF& rect) noexcept {
   QPen gridPen(mGridColor);
   gridPen.setCosmetic(true);
 
@@ -323,13 +273,14 @@ void GraphicsScene::drawBackground(QPainter* painter,
   }
 }
 
-void GraphicsScene::drawForeground(QPainter* painter,
-                                   const QRectF& rect) noexcept {
-  // Skip while rendering the content only.
-  if (mContentOnly) {
-    return;
-  }
+void GraphicsScene::renderContent(QPainter* painter,
+                                  const QRectF& rect) noexcept {
+  // Identical source and target rects keep the painter transform.
+  render(painter, rect, rect, Qt::KeepAspectRatio);
+}
 
+void GraphicsScene::renderForeground(QPainter* painter,
+                                     const QRectF& rect) noexcept {
   QPen originPen(mGridColor);
   originPen.setWidth(0);
   painter->setPen(originPen);
@@ -485,6 +436,12 @@ void GraphicsScene::drawForeground(QPainter* painter,
       painter->drawEllipse(pos, radiusPx, radiusPx);
     }
   }
+}
+
+void GraphicsScene::renderAll(QPainter* painter, const QRectF& rect) noexcept {
+  renderBackground(painter, rect);
+  renderContent(painter, rect);
+  renderForeground(painter, rect);
 }
 
 /*******************************************************************************

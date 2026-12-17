@@ -92,7 +92,10 @@ struct GraphicsSceneCursor {
  * @brief The GraphicsScene class
  *
  * Each rendered frame consists of three layers, in order: the Background, the
- * Content, and the Foreground. 
+ * Content, and the Foreground. The layers can be rendered individually with
+ * ::renderBackground(), ::renderContent() and ::renderForeground(), or all
+ * together with ::renderAll(). The inherited QGraphicsScene::render() draws
+ * only the content.
  *
  * @see @ref doc_render_cache_layers
  */
@@ -156,63 +159,38 @@ public:
    * @brief Render only the background layer of the scene
    *
    * Draws the background fill and the grid, independent of the scene
-   * content. Takes the same arguments as ::renderContent().
+   * content.
+   *
+   * @param painter  Painter with the scene-to-device transform applied.
+   * @param rect     The visible scene area.
    */
-  void renderBackground(QPainter* painter, const QSize& size,
-                        const QTransform& sceneToDevice) noexcept;
+  void renderBackground(QPainter* painter, const QRectF& rect) noexcept;
 
   /**
-   * @brief Render the scene content only
+   * @brief Render only the scene content
    *
    * Draws the scene items (components, pads, etc.) without the background
-   * and foreground layers.
-   *
-   * @param painter        Painter to draw with.
-   * @param size           Size of the target area, starting at the origin.
-   * @param sceneToDevice  Maps scene coordinates to the target area. Only a
-   *                       uniform scale with an optional horizontal flip and
-   *                       a translation is supported.
+   * and foreground layers. Takes the same arguments as ::renderBackground().
    */
-  void renderContent(QPainter* painter, const QSize& size,
-                     const QTransform& sceneToDevice) noexcept;
+  void renderContent(QPainter* painter, const QRectF& rect) noexcept;
 
   /**
    * @brief Render only the foreground layer of the scene
    *
    * Draws the foreground layer, independent of the scene content. This
    * includes cursors, rulers, etc. Takes the same arguments as
-   * ::renderContent().
+   * ::renderBackground().
    */
-  void renderForeground(QPainter* painter, const QSize& size,
-                        const QTransform& sceneToDevice) noexcept;
-
-protected:
-  /**
-   * @brief Callback function to draw the background layer
-   *
-   * Called by QGraphicsScene before drawing the scene items. Also called
-   * directly by ::renderBackground(). Draws nothing when rendering with
-   * ::renderContent().
-   *
-   * @param painter  Painter with the scene-to-device transform applied.
-   * @param rect     The scene area to draw.
-   */
-  void drawBackground(QPainter* painter, const QRectF& rect) noexcept override;
+  void renderForeground(QPainter* painter, const QRectF& rect) noexcept;
 
   /**
-   * @brief Callback function to draw the foreground layer
+   * @brief Render the background, the content and the foreground
    *
-   * Called by QGraphicsScene after drawing the scene items. Also called
-   * directly by ::renderForeground(). Draws nothing when rendering with
-   * ::renderContent().
-   *
-   * @param painter  Painter with the scene-to-device transform applied.
-   * @param rect     The scene area to draw.
+   * Takes the same arguments as ::renderBackground().
    */
-  void drawForeground(QPainter* painter, const QRectF& rect) noexcept override;
+  void renderAll(QPainter* painter, const QRectF& rect) noexcept;
 
 private:
-  bool mContentOnly;  ///< Whether the background and foreground draw nothing.
   GridStyle mGridStyle;
   PositiveLength mGridInterval;
   QColor mBackgroundColor;

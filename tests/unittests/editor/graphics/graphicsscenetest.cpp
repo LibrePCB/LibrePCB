@@ -89,54 +89,58 @@ protected:
     return tf;
   }
 
+  QRectF visibleSceneRect() const {
+    QRectF rect(QPointF(0, 0), QSizeF(mSize) / mScale);
+    rect.translate(mOffset);
+    return rect;
+  }
+
   QImage newImage() const {
     QImage img(mSize, QImage::Format_RGBA8888_Premultiplied);
     img.fill(Qt::transparent);
     return img;
   }
 
-  /// Render the whole scene in one go, the way it was done before the
-  /// layers could be rendered separately.
-  QImage renderAtOnce(bool mirror) {
+  /// Render with Qt's own mapping from source to target rect, the way the
+  /// content was rendered before it could be rendered separately.
+  QImage renderWithQt(bool mirror) {
     QImage img = newImage();
     QPainter painter(&img);
     painter.setRenderHints(QPainter::Antialiasing |
                            QPainter::SmoothPixmapTransform);
-    QRectF source(0, 0, mSize.width() / mScale, mSize.height() / mScale);
-    source.translate(mOffset);
     if (mirror) {
       painter.translate(mSize.width(), 0);
       painter.scale(-1, 1);
     }
-    mScene.render(&painter, QRectF(QPointF(0, 0), mSize), source);
+    mScene.render(&painter, QRectF(QPointF(0, 0), mSize), visibleSceneRect());
+    return img;
+  }
+
+  template <typename Fn>
+  QImage renderLayer(Fn layer, bool mirror) {
+    QImage img = newImage();
+    QPainter painter(&img);
+    painter.setRenderHints(QPainter::Antialiasing |
+                           QPainter::SmoothPixmapTransform);
+    painter.setWorldTransform(sceneToDevice(mirror));
+    (mScene.*layer)(&painter, visibleSceneRect());
     return img;
   }
 
   QImage renderBackground(bool mirror) {
-    QImage img = newImage();
-    QPainter painter(&img);
-    painter.setRenderHints(QPainter::Antialiasing |
-                           QPainter::SmoothPixmapTransform);
-    mScene.renderBackground(&painter, mSize, sceneToDevice(mirror));
-    return img;
+    return renderLayer(&GraphicsScene::renderBackground, mirror);
   }
 
   QImage renderContent(bool mirror) {
-    QImage img = newImage();
-    QPainter painter(&img);
-    painter.setRenderHints(QPainter::Antialiasing |
-                           QPainter::SmoothPixmapTransform);
-    mScene.renderContent(&painter, mSize, sceneToDevice(mirror));
-    return img;
+    return renderLayer(&GraphicsScene::renderContent, mirror);
   }
 
   QImage renderForeground(bool mirror) {
-    QImage img = newImage();
-    QPainter painter(&img);
-    painter.setRenderHints(QPainter::Antialiasing |
-                           QPainter::SmoothPixmapTransform);
-    mScene.renderForeground(&painter, mSize, sceneToDevice(mirror));
-    return img;
+    return renderLayer(&GraphicsScene::renderForeground, mirror);
+  }
+
+  QImage renderAll(bool mirror) {
+    return renderLayer(&GraphicsScene::renderAll, mirror);
   }
 
   /// Largest difference of any channel of any pixel, or -1 if the sizes
@@ -171,17 +175,26 @@ protected:
  *  Test Methods
  ******************************************************************************/
 
-TEST_F(GraphicsSceneTest, testLayersMatchRenderAtOnce) {
+TEST_F(GraphicsSceneTest, testRenderAllMatchesLayers) {
   for (bool mirror : {false, true}) {
     QImage img = renderBackground(mirror);
     {
       QPainter painter(&img);
       painter.setRenderHints(QPainter::Antialiasing |
                              QPainter::SmoothPixmapTransform);
-      mScene.renderContent(&painter, mSize, sceneToDevice(mirror));
-      mScene.renderForeground(&painter, mSize, sceneToDevice(mirror));
+      painter.setWorldTransform(sceneToDevice(mirror));
+      mScene.renderContent(&painter, visibleSceneRect());
+      mScene.renderForeground(&painter, visibleSceneRect());
     }
-    const int diff = maxDifference(img, renderAtOnce(mirror));
+    const int diff = maxDifference(img, renderAll(mirror));
+    EXPECT_GE(diff, 0) << "mirror: " << mirror;
+    EXPECT_LE(diff, 2) << "mirror: " << mirror;
+  }
+}
+
+TEST_F(GraphicsSceneTest, testContentMatchesQtRender) {
+  for (bool mirror : {false, true}) {
+    const int diff = maxDifference(renderContent(mirror), renderWithQt(mirror));
     EXPECT_GE(diff, 0) << "mirror: " << mirror;
     EXPECT_LE(diff, 2) << "mirror: " << mirror;
   }

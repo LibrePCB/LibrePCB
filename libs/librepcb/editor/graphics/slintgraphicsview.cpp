@@ -201,12 +201,17 @@ slint::Image SlintGraphicsView::render(GraphicsScene& scene, float width,
           initialRect.center() - target.center() / mProjection.scale;
     }
 
-    // Render the background, the scene content and the foreground layer.
+    QRectF sceneRect(0, 0, size.width() / mProjection.scale,
+                     size.height() / mProjection.scale);
+    sceneRect.translate(mProjection.offset);
+
+    // Render the scene, either mirrored or not.
     const QTransform tf = viewTransform(mProjection.scale, mProjection.offset,
                                         mMirror, size.width());
-    scene.renderBackground(&painter, size, tf);
-    scene.renderContent(&painter, size, tf);
-    scene.renderForeground(&painter, size, tf);
+    painter.save();
+    painter.setWorldTransform(tf);
+    scene.renderAll(&painter, sceneRect);
+    painter.restore();
 
     // If there was an OpenGL error, print it at the bottom right.
     if (!openGlError.isEmpty()) {

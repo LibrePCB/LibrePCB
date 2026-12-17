@@ -18,8 +18,9 @@ Every frame consists of three layers, drawn in this order:
 Each layer can be rendered on its own with
 @ref librepcb::editor::GraphicsScene::renderBackground(),
 @ref librepcb::editor::GraphicsScene::renderContent() and
-@ref librepcb::editor::GraphicsScene::renderForeground(). All of them use
-the same scene-to-device transform.
+@ref librepcb::editor::GraphicsScene::renderForeground(), or all together with
+@ref librepcb::editor::GraphicsScene::renderAll(). The caller sets the
+scene-to-device transform on the painter.
 
 Only the Content layer is cached.  The Background and Foreground layers are re-drawn
 each frame.
