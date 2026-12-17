@@ -12,7 +12,7 @@ popd
 files=$(git ls-files -- '**Cargo.toml')
 for f in $files; do
   cargo doc --manifest-path="$f" --target-dir="./dev/doxygen/build/rust/" \
-    --no-deps --document-private-items --features="fail-on-warnings,ffi"
+    --no-deps --document-private-items --all-features
   cp -rf ./dev/doxygen/build/rust/doc/* ./dev/doxygen/build/html/
   rm -rf ./dev/doxygen/build/rust
 done
