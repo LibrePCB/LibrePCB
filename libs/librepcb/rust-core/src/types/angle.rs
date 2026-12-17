@@ -254,9 +254,9 @@ mod tests {
 
   #[test]
   fn from_to_udeg_f() {
-    assert_eq!(af(std::f64::NAN), None);
-    assert_eq!(af(std::f64::INFINITY), None);
-    assert_eq!(af(std::f64::NEG_INFINITY), None);
+    assert_eq!(af(f64::NAN), None);
+    assert_eq!(af(f64::INFINITY), None);
+    assert_eq!(af(f64::NEG_INFINITY), None);
     assert_eq!(af(361000000.7).unwrap().to_udeg(), 1_000_001);
     assert_eq!(af(361000000.3).unwrap().to_udeg(), 1_000_000);
     assert_eq!(af(-361000000.7).unwrap().to_udeg(), -1_000_001);
@@ -273,7 +273,7 @@ mod tests {
 
   #[test]
   fn from_to_deg_f_nan() {
-    assert_eq!(Angle::from_deg_f(std::f64::NAN), None);
+    assert_eq!(Angle::from_deg_f(f64::NAN), None);
   }
 
   #[test]
@@ -302,7 +302,7 @@ mod tests {
 
   #[test]
   fn from_to_rad_f_nan() {
-    assert_eq!(Angle::from_rad_f(std::f64::NAN), None);
+    assert_eq!(Angle::from_rad_f(f64::NAN), None);
   }
 
   #[test]

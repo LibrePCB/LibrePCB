@@ -244,9 +244,9 @@ mod tests {
 
   #[test]
   fn from_nm_f() {
-    assert_eq!(Length::from_nm_f(std::f64::NAN), None);
-    assert_eq!(Length::from_nm_f(std::f64::INFINITY), None);
-    assert_eq!(Length::from_nm_f(std::f64::NEG_INFINITY), None);
+    assert_eq!(Length::from_nm_f(f64::NAN), None);
+    assert_eq!(Length::from_nm_f(f64::INFINITY), None);
+    assert_eq!(Length::from_nm_f(f64::NEG_INFINITY), None);
     assert_eq!(Length::from_nm_f(100.3).unwrap().to_nm(), 100);
     assert_eq!(Length::from_nm_f(100.7).unwrap().to_nm(), 101);
     assert_eq!(Length::from_nm_f(-100.3).unwrap().to_nm(), -100);
