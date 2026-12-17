@@ -33,6 +33,7 @@
 #include "notificationsmodel.h"
 #include "project/newprojectwizard/newprojectwizard.h"
 #include "project/projecteditor.h"
+#include "rpc/rpcclientsmodel.h"
 #include "rpc/rpcserver.h"
 #include "utils/editortoolbox.h"
 #include "utils/slinthelpers.h"
@@ -125,7 +126,8 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
     mLibrariesFilter(new SlintKeyEventTextBuilder()),
     mProjects(new UiObjectList<ProjectEditor, ui::ProjectData>()),
     mLibraries(new UiObjectList<LibraryEditor, ui::LibraryData>()),
-    mWindows(new UiObjectList<MainWindow, int>()) {
+    mWindows(new UiObjectList<MainWindow, int>()),
+    mRpcClients(new RpcClientsModel(*this)) {
   QSettings cs;
 
   // Check if this is the first run with this application version. This can
@@ -367,6 +369,9 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
     if (enable && (!mRpcServer)) {
       try {
         mRpcServer = std::make_unique<RpcServer>(*this);
+        connect(mRpcServer.get(), &RpcServer::activity, this,
+                &GuiApplication::rpcActivity);
+        mRpcClients->setAccessControl(&mRpcServer->getAccessControl());
       } catch (const Exception& e) {
         qCritical() << "Failed to start RPC server:" << e.getMsg();
       }
@@ -374,6 +379,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
       // This might be called from a nested event loop within an RPC command
       // handler, so the server must not be destroyed immediately.
       mRpcServer.release()->deleteLater();
+      mRpcClients->setAccessControl(nullptr);
     }
     updateInstanceFile();
   };
@@ -387,6 +393,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
 
 GuiApplication::~GuiApplication() noexcept {
   mInstanceFile.reset();  // Remove it before starting shutdown.
+  mRpcClients->setAccessControl(nullptr);
   mRpcServer.reset();  // Blocks until RPC server is stopped.
   mProjectLibraryUpdater.reset();
 }
@@ -825,6 +832,7 @@ std::shared_ptr<MainWindow> GuiApplication::createNewWindow(
   d.set_about_librepcb_details(q2s(Application::buildFullVersionDetails()));
   d.set_workspace_path(q2s(mWorkspace.getPath().toNative()));
   d.set_notifications(mNotifications);
+  d.set_rpc_clients(mRpcClients);
   d.set_quick_access_items(mQuickAccessModel);
   d.set_local_libraries(filteredLibs(mLocalLibraries));
   d.set_remote_libraries(sortedLibs(filteredLibs(mRemoteLibraries)));
@@ -987,6 +995,10 @@ std::shared_ptr<MainWindow> GuiApplication::createNewWindow(
 
   // Build wrapper.
   auto mw = std::make_shared<MainWindow>(*this, win, id);
+  bind(mw.get(), d, &ui::Data::set_rpc_server_enabled,
+       &mWorkspace.getSettings().enableRpcServer,
+       &WorkspaceSettingsItem::edited,
+       [this]() { return mWorkspace.getSettings().enableRpcServer.get(); });
   bind(mw.get(), d, &ui::Data::set_local_libraries_data, mLocalLibraries.get(),
        &LibrariesModel::uiDataChanged, mLocalLibraries->getUiData());
   bind(mw.get(), d, &ui::Data::set_remote_libraries_data,

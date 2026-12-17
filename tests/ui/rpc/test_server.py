@@ -49,8 +49,50 @@ def test_authenticate(librepcb, helpers):
     # server, so the first connection needs an interactive confirmation.
     client_key = Ed25519PrivateKey.generate()
 
-    with librepcb.open():
+    with librepcb.open() as app:
         instance_file = helpers.wait_for_instance_file(librepcb)
+
+        # The user has to accept the connection interactively: The server
+        # proves its identity right away in a notification, but the
+        # response is only sent after accepting the client in the RPC
+        # clients popup.
+        with RpcClient(instance_file) as rpc:
+            nonce = rpc.initialize()
+            client_nonce = secrets.token_hex(32)
+            params = rpc.build_auth_params(client_key, nonce, client_nonce)
+            rpc.send([0, 2, "authenticate", params])
+            message = rpc.receive()  # Notification with proof
+            assert message[0:2] == [2, 2], message
+            rpc.assert_server_proof(client_nonce, message[2]["result"])
+            message = rpc.receive()  # Notification with interactive=True
+            assert message[0:2] == [2, 2], message
+            assert message[2]["interactive"] is True, message
+            assert message[2]["message"], message
+            helpers.accept_rpc_request(app, "RPC Test")
+            message = rpc.receive()  # Notification with interactive=False
+            assert message[0:2] == [2, 2], message
+            assert message[2]["interactive"] is False, message
+            message = rpc.receive()  # Response with result
+            assert message[0:2] == [1, 2], message
+            assert message[2] == Status.SUCCESS, message
+            result = message[3]
+            assert result["server"] == "LibrePCB", result
+            assert isinstance(result["version"], str), result
+            assert result["session"] == instance_file.data["session"], result
+
+        # A second connection with the now-known key is authenticated
+        # without any user interaction.
+        with RpcClient(instance_file) as rpc:
+            nonce = rpc.initialize()
+            client_nonce = secrets.token_hex(32)
+            params = rpc.build_auth_params(client_key, nonce, client_nonce)
+            rpc.send([0, 2, "authenticate", params])
+            message = rpc.receive()  # Notification with proof
+            assert message[0:2] == [2, 2], message
+            rpc.assert_server_proof(client_nonce, message[2]["result"])
+            message = rpc.receive()  # Response with result
+            assert message[0:2] == [1, 2], message
+            assert message[2] == Status.SUCCESS, message
 
         # An invalid signature is rejected, and the connection stays
         # unauthenticated.
@@ -151,3 +193,34 @@ def test_errors(librepcb, helpers):
                 assert message[0:2] == [1, msgid], message
                 assert message[2] == Status.SUCCESS, message
                 assert message[3] == {}, message
+
+
+def test_client_disconnect(librepcb, helpers):
+    """
+    Test if the connection status of a client is shown in the RPC clients popup.
+    """
+    with librepcb.open() as app:
+        instance_file = helpers.wait_for_instance_file(librepcb)
+        app.get("StatusBar::rpc-clients-btn").expand()
+        items = app.get("#RpcClientsPopup #RpcClientItem #Image *")
+        items.wait_for_item(lambda x: x.label == "Disconnected")
+        with RpcClient.authenticated(instance_file):
+            items.wait_for_item(lambda x: x.label == "Connected")
+        items.wait_for_item(lambda x: x.label == "Disconnected")
+
+
+def test_client_remove(librepcb, helpers):
+    """
+    Test if removing a client immediately closes the client connection.
+    """
+    with librepcb.open() as app:
+        instance_file = helpers.wait_for_instance_file(librepcb)
+        app.get("StatusBar::rpc-clients-btn").expand()
+        items = app.get("#RpcClientsPopup #RpcClientItem #Image *")
+        with RpcClient.authenticated(instance_file) as rpc:
+            items.wait_for_item(lambda x: x.label == "Connected")
+            # Note: click() does not work reliable on Windows (maybe because
+            # the popup is animated?), so we use trigger() instead.
+            app.get("#RpcClientsPopup RpcClientItem::remove-btn").trigger()
+            rpc.wait_for_disconnect()
+            items.wait(0)

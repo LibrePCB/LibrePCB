@@ -890,6 +890,8 @@ add_library(
   rpc/api/rpctypes.h
   rpc/rpcaccesscontrol.cpp
   rpc/rpcaccesscontrol.h
+  rpc/rpcclientsmodel.cpp
+  rpc/rpcclientsmodel.h
   rpc/rpccontext.h
   rpc/rpcerror.h
   rpc/rpcnotification.h

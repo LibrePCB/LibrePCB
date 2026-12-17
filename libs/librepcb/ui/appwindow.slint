@@ -41,6 +41,10 @@ export component AppWindow inherits Window {
     preferred-height: 768px;
     forward-focus: fs;
 
+    public function rpc-activity() {
+        statusbar.rpc-activity();
+    }
+
     fs := FocusScope {
         // This is an ugly hack to not make any undesired element having the
         // focus after application startup. The preview-mode is true at the
