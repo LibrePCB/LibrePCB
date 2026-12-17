@@ -29,6 +29,7 @@
 #include <librepcb/core/types/elementname.h>
 #include <librepcb/core/types/url.h>
 #include <librepcb/core/types/version.h>
+#include <type_traits>
 
 #include <QtCore>
 #include <QtGui>
@@ -139,6 +140,17 @@ inline void bind(
                      (target.*setter)(convert(value));
                    });
   (target.*setter)(convert(defaultValue));
+}
+
+// Bind property with signal that doesn't emit the value
+template <typename TTarget, typename TSource, typename TClass, typename T>
+inline void bind(QObject* context, const TTarget& target,
+                 void (TTarget::*setter)(const T&) const, TSource* source,
+                 void (TClass::*signal)(),
+                 std::type_identity_t<std::function<T()>> getter) noexcept {
+  QObject::connect(source, signal, context,
+                   [&target, setter, getter]() { (target.*setter)(getter()); });
+  (target.*setter)(getter());
 }
 
 std::optional<ElementName> validateElementName(
