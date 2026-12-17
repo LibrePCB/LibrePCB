@@ -188,6 +188,8 @@ MainWindow::MainWindow(GuiApplication& app,
   d.set_notifications_progress_index(
       mApp.getNotifications().getCurrentProgressIndex());
   d.set_notifications_shown(false);
+  d.set_rpc_clients_index(0);
+  d.set_rpc_clients_shown(false);
   d.set_project_preview_rendering(false);
 
   // Bind global data to signals.
@@ -201,6 +203,8 @@ MainWindow::MainWindow(GuiApplication& app,
           [this](int index) {
             mWindow->global<ui::Data>().set_notifications_progress_index(index);
           });
+  connect(&mApp, &GuiApplication::rpcActivity, this,
+          [this]() { mWindow->invoke_rpc_activity(); });
   connect(mProjectPreviewRenderer.get(), &ProjectReadmeRenderer::runningChanged,
           this, [this](bool running) {
             mWindow->global<ui::Data>().set_project_preview_rendering(running);
@@ -280,7 +284,7 @@ MainWindow::MainWindow(GuiApplication& app,
     if (auto section = mSections->value(sectionIndex)) {
       const qreal scale = mWidget->devicePixelRatioF();
       const QPointF pos(x * scale, y * scale);
-      // Process pointer events asynchronosuly to avoid focus issues as reported
+      // Process pointer events asynchronously to avoid focus issues as reported
       // in https://github.com/LibrePCB/LibrePCB/issues/1740. We do it at this
       // early stage because we need to process *all* pointer events
       // asynchronously, not just click events, since otherwise the events may
@@ -456,6 +460,14 @@ void MainWindow::addSection(int newIndex, bool makeCurrent) noexcept {
   updateHomeTabSection();
 }
 
+std::shared_ptr<WindowTab> MainWindow::getCurrentTab() noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  if (auto s = mSections->value(d.get_current_section_index())) {
+    return s->getCurrentTab();
+  }
+  return nullptr;
+}
+
 void MainWindow::addTab(std::shared_ptr<WindowTab> tab, int section, int index,
                         bool switchToTab, bool switchToSection) noexcept {
   // If no section was specified, add it to the end.
@@ -541,6 +553,11 @@ void MainWindow::highlightErcMessage(
 void MainWindow::setCurrentLibrary(int index) noexcept {
   const ui::Data& d = mWindow->global<ui::Data>();
   d.invoke_set_current_library(index);
+}
+
+int MainWindow::getCurrentProject() const noexcept {
+  const ui::Data& d = mWindow->global<ui::Data>();
+  return d.get_current_project_index();
 }
 
 void MainWindow::setCurrentProject(int index) noexcept {
@@ -1088,7 +1105,7 @@ void MainWindow::triggerProject(int index, ui::ProjectAction a) noexcept {
   switch (a) {
     case ui::ProjectAction::Close: {
       if (editor->requestClose()) {
-        mApp.closeProject(index);
+        mApp.closeProject(*editor);
       }
       break;
     }

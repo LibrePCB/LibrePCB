@@ -55,9 +55,9 @@ UndoStackTransaction::~UndoStackTransaction() noexcept {
   }
 }
 
-void UndoStackTransaction::append(UndoCommand* cmd) {
+bool UndoStackTransaction::append(UndoCommand* cmd) {
   if (!mCmdActive) throw LogicError(__FILE__, __LINE__);
-  mStack.appendToCmdGroup(cmd);  // can throw
+  return mStack.appendToCmdGroup(cmd);  // can throw
 }
 
 void UndoStackTransaction::abort() {

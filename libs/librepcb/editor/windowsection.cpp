@@ -124,6 +124,10 @@ void WindowSection::setHomeTabVisible(bool visible) noexcept {
   }
 }
 
+std::shared_ptr<WindowTab> WindowSection::getCurrentTab() noexcept {
+  return mTabs->value(mUiData.current_tab_index);
+}
+
 void WindowSection::addTab(std::shared_ptr<WindowTab> tab, int index,
                            bool switchToTab) noexcept {
   // Connect closeRequested() asynchronously to avoid complex nested function
@@ -273,10 +277,6 @@ void WindowSection::setCurrentTab(int index, bool forceUpdate) noexcept {
   mPreviousTabs.append(tab.get());
   onUiDataChanged.notify();
   emit currentTabChanged();
-}
-
-std::shared_ptr<WindowTab> WindowSection::getCurrentTab() noexcept {
-  return mTabs->value(mUiData.current_tab_index);
 }
 
 void WindowSection::highlight() noexcept {

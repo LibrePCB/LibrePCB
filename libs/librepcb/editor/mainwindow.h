@@ -89,6 +89,7 @@ public:
   void makeCurrentWindow() noexcept;
   QWidget& getWidget() noexcept { return *mWidget; }
   void addSection(int newIndex, bool makeCurrent) noexcept;
+  std::shared_ptr<WindowTab> getCurrentTab() noexcept;
   void addTab(std::shared_ptr<WindowTab> tab, int section = -1, int index = -1,
               bool switchToTab = true, bool switchToSection = true) noexcept;
   std::shared_ptr<WindowTab> removeTab(
@@ -101,6 +102,7 @@ public:
                            std::shared_ptr<const RuleCheckMessage> msg,
                            bool zoomTo) noexcept;
   void setCurrentLibrary(int index) noexcept;
+  int getCurrentProject() const noexcept;
   void setCurrentProject(int index) noexcept;
   void openLibraryTab(const FilePath& fp, bool wizardMode) noexcept;
   void openComponentCategoryTab(LibraryEditor& editor,

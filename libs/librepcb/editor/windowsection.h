@@ -72,6 +72,7 @@ public:
   const ui::WindowSectionData& getUiData() const noexcept { return mUiData; }
   void setUiData(const ui::WindowSectionData& data) noexcept;
   void setHomeTabVisible(bool visible) noexcept;
+  std::shared_ptr<WindowTab> getCurrentTab() noexcept;
   void addTab(std::shared_ptr<WindowTab> tab, int index = -1,
               bool switchToTab = true) noexcept;
   std::shared_ptr<WindowTab> removeTab(int index,
@@ -153,7 +154,6 @@ signals:
 
 private:
   void setCurrentTab(int index, bool forceUpdate = false) noexcept;
-  std::shared_ptr<WindowTab> getCurrentTab() noexcept;
   void highlight() noexcept;
   void tabCloseRequested() noexcept;
 

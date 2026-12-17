@@ -30,6 +30,8 @@
 
 #include <QtCore>
 
+#include <optional>
+
 /*******************************************************************************
  *  Namespace / Forward Declarations
  ******************************************************************************/
@@ -80,7 +82,10 @@ public:
   bool isRebuildingPlanes() const noexcept;
   void schedulePlanesRebuild();
   void startPlanesRebuild(bool force = false) noexcept;
-  void startDrc(bool quick) noexcept;
+  BoardDesignRuleCheck& startDrc(bool quick) noexcept;
+  RuleCheckMessageList getDrcMessages() const noexcept;
+  void setDrcMessageApproved(const SExpression& approval,
+                             bool approved) noexcept;
   void registerActiveTab(Board2dTab* tab) noexcept;
   void unregisterActiveTab(Board2dTab* tab) noexcept;
   void registerActiveTab(Board3dTab* tab) noexcept;
@@ -89,12 +94,30 @@ public:
   void execStepExportDialog() noexcept;
 
   /**
-   * @brief Prepare the "Order PCB" feature (request server status)
+   * @brief Check if an "Order PCB" upload is in progress
+   *
+   * @return Whether an upload is in progress or not.
    */
-  void prepareOrderPcb() noexcept;
+  bool isOrderPcbUploadInProgress() const noexcept {
+    return mOrderUploadProgressPercent >= 0;
+  }
+
+  /**
+   * @brief Prepare the "Order PCB" feature (request server status)
+   *
+   * If a previous preparation failed, it is started again.
+   *
+   * @return  `std::nullopt` if the preparation is in progress (then
+   *          #orderPcbPrepared() is emitted when finished), otherwise the
+   *          result of the preparation: An empty string on success, or the
+   *          error message on failure.
+   */
+  std::optional<QString> prepareOrderPcb() noexcept;
 
   /**
    * @brief Start the "Order PCB" upload
+   *
+   * Emits #orderPcbUploadFinished() when finished.
    *
    * @param openBrowser   Whether to open the web browser after the upload
    *                      or not.
@@ -110,6 +133,9 @@ signals:
   void planesUpdated();
   void drcMessageHighlightRequested(std::shared_ptr<const RuleCheckMessage> msg,
                                     bool zoomTo);
+  void orderPcbPrepared(const QString& errorMsg);  ///< Empty on success
+  void orderPcbUploadFinished(const QUrl& redirectUrl,
+                              const QString& errorMsg);  ///< Empty on success
   void aboutToBeDestroyed();
 
 private:

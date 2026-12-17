@@ -95,6 +95,16 @@ TEST_F(ApplicationTest, testGetCacheDir) {
   FileUtils::removeFile(tmpFp);
 }
 
+TEST_F(ApplicationTest, testGetInstancesDir) {
+  const FilePath fp = Application::getInstancesDir();
+  std::cout << qPrintable(fp.toStr()) << std::endl;
+  EXPECT_TRUE(fp.isValid());
+  EXPECT_EQ("instances", fp.getFilename());
+  // Must not be located within the temporary directory to be safe from its
+  // automatic cleanup.
+  EXPECT_FALSE(fp.isLocatedInDir(Application::getTempDir()));
+}
+
 TEST_F(ApplicationTest, testGetResourcesDir) {
   // check if the resources directory is valid, exists and is not empty
   EXPECT_TRUE(Application::getResourcesDir().isValid());

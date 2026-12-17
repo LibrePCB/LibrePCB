@@ -47,6 +47,7 @@
 #include <librepcb/core/library/library.h>
 #include <librepcb/core/library/librarybaseelementcheckmessages.h>
 #include <librepcb/core/library/libraryelementcheckmessages.h>
+#include <librepcb/core/utils/scopeguard.h>
 #include <librepcb/core/workspace/workspace.h>
 #include <librepcb/core/workspace/workspacelibrarydb.h>
 #include <librepcb/core/workspace/workspacesettings.h>
@@ -70,7 +71,7 @@ ComponentTab::ComponentTab(LibraryEditor& editor,
   : LibraryEditorTab(editor, parent),
     onDerivedUiDataChanged(*this),
     mComponent(std::move(cmp)),
-    mIsNewElement(isPathOutsideLibDir()),
+    mIsNewElement(isNewElement()),
     mWizardMode(mode != Mode::Open),
     mCurrentPageIndex(mWizardMode ? 0 : 2),
     mChooseCategory(false),
@@ -171,7 +172,7 @@ ui::TabData ComponentTab::getUiData() const noexcept {
       q2s(*mComponent->getNames().getDefaultValue()),  // Title
       features,  // Features
       !writable,  // Read-only
-      hasUnsavedChanges(),  // Unsaved changes
+      isDirty(),  // Unsaved changes
       q2s(mUndoStack->getUndoCmdText()),  // Undo text
       q2s(mUndoStack->getRedoCmdText()),  // Redo text
       slint::SharedString(),  // Find term
@@ -400,7 +401,7 @@ slint::Image ComponentTab::renderScene(float width, float height,
 bool ComponentTab::requestClose() noexcept {
   commitUiData();
 
-  if (!hasUnsavedChanges()) {
+  if (!isDirty()) {
     return true;  // Nothing to save.
   }
 
@@ -422,6 +423,42 @@ bool ComponentTab::requestClose() noexcept {
     return true;
   } else {
     return false;
+  }
+}
+
+void ComponentTab::saveNonInteractive() {
+  // Always refresh the UI data, even if saving failed.
+  auto sg = scopeGuard([this]() { refreshUiData(); });
+
+  // Remove obsolete message approvals (bypassing the undo stack). Since
+  // the checks are run asynchronously, the approvals may be outdated, so
+  // we first run the checks once synchronously.
+  runChecks();
+  mComponent->setMessageApprovals(mComponent->getMessageApprovals() -
+                                  mDisappearedApprovals);
+
+  mComponent->save();
+  if (isNewElement()) {
+    const QString dirName =
+        mEditor.getLibrary().getElementsDirectoryName<Component>();
+    const FilePath fp =
+        mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
+            mComponent->getUuid().toStr());
+    TransactionalDirectory dir(TransactionalFileSystem::open(
+        fp, mEditor.isWritable(),
+        &TransactionalFileSystem::RestoreMode::abort));
+    mComponent->saveTo(dir);
+  }
+  mComponent->getDirectory().getFileSystem()->save();
+  mUndoStack->setClean();
+  mManualModificationsMade = false;
+  mOriginalIsSchematicOnly = mComponent->isSchematicOnly();
+  mOriginalSignalUuids = mComponent->getSignals().getUuidSet();
+  mOriginalSymbolVariants = mComponent->getSymbolVariants();
+  mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
+
+  if (mWizardMode && (mCurrentPageIndex == 0)) {
+    ++mCurrentPageIndex;
   }
 }
 
@@ -469,7 +506,7 @@ bool ComponentTab::autoFixHelper(
   return false;
 }
 
-void ComponentTab::messageApprovalChanged(const SExpression& approval,
+void ComponentTab::setMessageApprovedImpl(const SExpression& approval,
                                           bool approved) noexcept {
   if (mComponent->setMessageApproved(approval, approved)) {
     if (!mManualModificationsMade) {
@@ -720,41 +757,10 @@ void ComponentTab::commitUiData() noexcept {
 
 bool ComponentTab::save() noexcept {
   try {
-    // Remove obsolete message approvals (bypassing the undo stack). Since
-    // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
-    runChecks();
-    mComponent->setMessageApprovals(mComponent->getMessageApprovals() -
-                                    mDisappearedApprovals);
-
-    mComponent->save();
-    if (isPathOutsideLibDir()) {
-      const QString dirName =
-          mEditor.getLibrary().getElementsDirectoryName<Component>();
-      const FilePath fp =
-          mEditor.getLibrary().getDirectory().getAbsPath(dirName).getPathTo(
-              mComponent->getUuid().toStr());
-      TransactionalDirectory dir(TransactionalFileSystem::open(
-          fp, mEditor.isWritable(),
-          &TransactionalFileSystem::RestoreMode::abort));
-      mComponent->saveTo(dir);
-    }
-    mComponent->getDirectory().getFileSystem()->save();
-    mUndoStack->setClean();
-    mManualModificationsMade = false;
-    mOriginalIsSchematicOnly = mComponent->isSchematicOnly();
-    mOriginalSignalUuids = mComponent->getSignals().getUuidSet();
-    mOriginalSymbolVariants = mComponent->getSymbolVariants();
-    mEditor.getWorkspace().getLibraryDb().startLibraryRescan();
-
-    if (mWizardMode && (mCurrentPageIndex == 0)) {
-      ++mCurrentPageIndex;
-    }
-    refreshUiData();
+    saveNonInteractive();  // can throw
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(getWindow(), tr("Error"), e.getMsg());
-    refreshUiData();
     return false;
   }
 }

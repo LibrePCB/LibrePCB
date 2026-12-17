@@ -74,6 +74,7 @@ public:
   ~ComponentTab() noexcept override;
 
   // General Methods
+  Component& getComponent() noexcept { return *mComponent; }
   FilePath getDirectoryPath() const noexcept override;
   ui::TabData getUiData() const noexcept override;
   ui::ComponentTabData getDerivedUiData() const noexcept;
@@ -82,6 +83,7 @@ public:
   slint::Image renderScene(float width, float height,
                            int scene) noexcept override;
   bool requestClose() noexcept override;
+  void saveNonInteractive();
 
   // Operator Overloadings
   ComponentTab& operator=(const ComponentTab& rhs) = delete;
@@ -96,7 +98,7 @@ protected:
                      bool checkOnly);
   template <typename MessageType>
   bool autoFix(const MessageType& msg);
-  void messageApprovalChanged(const SExpression& approval,
+  void setMessageApprovedImpl(const SExpression& approval,
                               bool approved) noexcept override;
   void notifyDerivedUiDataChanged() noexcept override;
 

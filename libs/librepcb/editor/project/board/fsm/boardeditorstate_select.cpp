@@ -1534,9 +1534,11 @@ bool BoardEditorState_Select::removeSelectedItems() noexcept {
   try {
     CmdRemoveSelectedBoardItems* cmd =
         new CmdRemoveSelectedBoardItems(*scene, getIgnoreLocks());
-    execCmd(cmd);  // can throw
-    execCmd(new CmdSimplifyBoardNetSegments(
-        cmd->getModifiedNetSegments()));  // can throw
+    if (execCmd(cmd)) {  // can throw
+      // Note: If the command did nothing, it has already been deleted.
+      execCmd(new CmdSimplifyBoardNetSegments(
+          cmd->getModifiedNetSegments()));  // can throw
+    }
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(parentWidget(), tr("Error"), e.getMsg());

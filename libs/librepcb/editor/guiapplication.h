@@ -26,10 +26,13 @@
 #include "ui.h"
 #include "utils/uiobjectlist.h"
 
+#include <librepcb/core/fileio/directorylock.h>
 #include <librepcb/core/fileio/filepath.h>
+#include <librepcb/core/types/uuid.h>
 
 #include <QtCore>
 
+#include <functional>
 #include <memory>
 
 /*******************************************************************************
@@ -37,6 +40,7 @@
  ******************************************************************************/
 namespace librepcb {
 
+class InstanceFile;
 class RuleCheckMessage;
 class Workspace;
 struct UiTheme;
@@ -54,6 +58,8 @@ class OrganizationsDbModel;
 class ProjectEditor;
 class ProjectLibraryUpdater;
 class QuickAccessModel;
+class RpcClientsModel;
+class RpcServer;
 class SlintKeyEventTextBuilder;
 
 /*******************************************************************************
@@ -74,6 +80,24 @@ public:
                           const UiTheme* const& theme,
                           QObject* parent = nullptr) noexcept;
   ~GuiApplication() noexcept override;
+
+  // Instance
+  /**
+   * @brief Get the UUID identifying this application process
+   *
+   * Changes on every application restart. Also used as the name of the
+   * instance file (see ::librepcb::Application::getInstancesDir()).
+   */
+  const Uuid& getSessionId() const noexcept { return mSessionId; }
+
+  /**
+   * @brief Get the random secret of this application process
+   *
+   * Written to the instance file (which is only accessible by the current
+   * user) and used by the RPC server to prove the identity of both the
+   * server and its clients, see the RPC server documentation.
+   */
+  const QByteArray& getSessionSecret() const noexcept { return mSessionSecret; }
 
   // Workspace
   Workspace& getWorkspace() noexcept { return mWorkspace; }
@@ -101,6 +125,10 @@ public:
   }
   std::shared_ptr<LibraryEditor> getLibrary(const FilePath& libDir) noexcept;
   std::shared_ptr<LibraryEditor> openLibrary(const FilePath& libDir) noexcept;
+  std::shared_ptr<LibraryEditor> openLibraryNonInteractive(
+      const FilePath& libDir,
+      std::function<bool(const FilePath&)> restoreCallback,
+      DirectoryLock::LockHandlerCallback lockCallback);
   void closeLibrary(const FilePath& libDir) noexcept;
   bool requestClosingAllLibraries() noexcept;
 
@@ -121,7 +149,10 @@ public:
    */
   std::shared_ptr<ProjectEditor> openProject(FilePath fp,
                                              QWidget* parent) noexcept;
-  void closeProject(int index) noexcept;
+  std::shared_ptr<ProjectEditor> openProjectNonInteractive(
+      const FilePath& fp, std::function<bool(const FilePath&)> restoreCallback,
+      DirectoryLock::LockHandlerCallback lockCallback);
+  void closeProject(ProjectEditor& editor) noexcept;
   bool requestClosingAllProjects() noexcept;
   void openProjectLibraryUpdater(const FilePath& project) noexcept;
 
@@ -143,6 +174,7 @@ public:
 signals:
   void statusBarMessageChanged(const QString& message, int timeoutMs);
   void librariesContainStandardComponentsChanged(bool contains);
+  void rpcActivity();
 
 protected:
   bool eventFilter(QObject* watched, QEvent* event) noexcept override;
@@ -157,12 +189,15 @@ private:
   void updateLibrariesContainStandardComponents() noexcept;
   void updateNoLibrariesInstalledNotification() noexcept;
   void updateDesktopIntegrationNotification() noexcept;
+  void updateInstanceFile() noexcept;
 
   void moveTab(int srcWindowId, int srcSectionIndex, int srcTabIndex,
                int dstWindowId, int dstSectionIndex, int dstTabIndex,
                bool forceSwitchToTab) noexcept;
   std::shared_ptr<MainWindow> getWindowById(int id) noexcept;
 
+  const Uuid mSessionId;
+  const QByteArray mSessionSecret;
   Workspace& mWorkspace;
   const UiTheme* const& mTheme;
   bool mLibrariesContainStandardComponents;
@@ -179,6 +214,9 @@ private:
   std::shared_ptr<UiObjectList<LibraryEditor, ui::LibraryData>> mLibraries;
   std::unique_ptr<ProjectLibraryUpdater> mProjectLibraryUpdater;
   std::shared_ptr<UiObjectList<MainWindow, int>> mWindows;
+  std::unique_ptr<InstanceFile> mInstanceFile;
+  std::unique_ptr<RpcServer> mRpcServer;
+  std::shared_ptr<RpcClientsModel> mRpcClients;
   QTimer mSaveOpenedWindowsCountdown;
 
   // Cache

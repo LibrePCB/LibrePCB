@@ -37,6 +37,7 @@ add_executable(
   core/fileio/directorylocktest.cpp
   core/fileio/filepathtest.cpp
   core/fileio/fileutilstest.cpp
+  core/fileio/instancefiletest.cpp
   core/fileio/transactionaldirectorytest.cpp
   core/fileio/transactionalfilesystemtest.cpp
   core/fileio/versionfiletest.cpp
@@ -131,6 +132,8 @@ add_executable(
   editor/project/board/cmdremoveboarditemstest.cpp
   editor/project/schematic/cmddragselectedschematicitemstest.cpp
   editor/project/schematic/schematicclipboarddatatest.cpp
+  editor/rpc/rpcaccesscontroltest.cpp
+  editor/rpc/rpchelperstest.cpp
   editor/utils/shortcutsreferencegeneratortest.cpp
   editor/utils/slinthelperstest.cpp
   editor/widgets/editabletablewidgetreceiver.h

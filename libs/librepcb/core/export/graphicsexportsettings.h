@@ -24,6 +24,7 @@
  *  Includes
  ******************************************************************************/
 #include "../types/length.h"
+#include "../types/point.h"
 #include "../types/ratio.h"
 
 #include <QtCore>
@@ -63,6 +64,9 @@ public:
   ~GraphicsExportSettings() noexcept;
 
   // Getters
+  const std::optional<std::pair<Point, Point>>& getRegion() const noexcept {
+    return mRegion;
+  }
   const std::optional<QPageSize>& getPageSize() const noexcept {
     return mPageSize;
   }
@@ -79,6 +83,9 @@ public:
     return mScale;
   }
   int getPixmapDpi() const noexcept { return mPixmapDpi; }
+  const std::optional<int>& getPixmapMaxSize() const noexcept {
+    return mPixmapMaxSize;
+  }
   bool getBlackWhite() const noexcept { return mBlackWhite; }
   const QColor& getBackgroundColor() const noexcept { return mBackgroundColor; }
   const UnsignedLength& getMinLineWidth() const noexcept {
@@ -93,6 +100,10 @@ public:
                       bool isGrabArea) const noexcept;
 
   // Setters
+  void setRegion(
+      const std::optional<std::pair<Point, Point>>& region) noexcept {
+    mRegion = region;
+  }
   void setPageSize(const std::optional<QPageSize>& size) noexcept {
     mPageSize = size;
   }
@@ -117,6 +128,9 @@ public:
     mScale = scale;
   }
   void setPixmapDpi(int dpi) noexcept { mPixmapDpi = dpi; }
+  void setPixmapMaxSize(const std::optional<int>& size) noexcept {
+    mPixmapMaxSize = size;
+  }
   void setBlackWhite(bool blackWhite) noexcept { mBlackWhite = blackWhite; }
   void setBackgroundColor(const QColor& c) noexcept { mBackgroundColor = c; }
   void setMinLineWidth(const UnsignedLength& width) noexcept {
@@ -182,6 +196,7 @@ private:  // Methods
   QColor getColorImpl(const QString& name) const noexcept;
 
 private:  // Data
+  std::optional<std::pair<Point, Point>> mRegion;
   std::optional<QPageSize> mPageSize;
   Orientation mOrientation;
   UnsignedLength mMarginLeft;
@@ -192,6 +207,7 @@ private:  // Data
   bool mMirror;
   std::optional<UnsignedRatio> mScale;
   int mPixmapDpi;
+  std::optional<int> mPixmapMaxSize;
   bool mBlackWhite;
   QColor mBackgroundColor;
   UnsignedLength mMinLineWidth;
