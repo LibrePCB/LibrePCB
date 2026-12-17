@@ -56,6 +56,7 @@ class OrganizationsDbModel;
 class ProjectEditor;
 class ProjectLibraryUpdater;
 class QuickAccessModel;
+class RpcClientsModel;
 class RpcServer;
 class SlintKeyEventTextBuilder;
 
@@ -164,6 +165,7 @@ public:
 signals:
   void statusBarMessageChanged(const QString& message, int timeoutMs);
   void librariesContainStandardComponentsChanged(bool contains);
+  void rpcActivity();
 
 protected:
   bool eventFilter(QObject* watched, QEvent* event) noexcept override;
@@ -205,6 +207,7 @@ private:
   std::shared_ptr<UiObjectList<MainWindow, int>> mWindows;
   std::unique_ptr<InstanceFile> mInstanceFile;
   std::unique_ptr<RpcServer> mRpcServer;
+  std::shared_ptr<RpcClientsModel> mRpcClients;
   QTimer mSaveOpenedWindowsCountdown;
 
   // Cache
