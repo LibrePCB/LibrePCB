@@ -577,7 +577,8 @@ class LibrePcbFixture:
         self.env["LC_ALL"] = "C"
         self.env["LANGUAGE"] = ""  # Make sure only LC_ALL is used
         # Override configuration location to make tests independent of existing configs
-        self.env["LIBREPCB_CONFIG_DIR"] = os.path.join(self.tmpdir, "config")
+        self.config_dir = os.path.join(self.tmpdir, "config")
+        self.env["LIBREPCB_CONFIG_DIR"] = self.config_dir
         # Override cache location to make each test indepotent
         self.env["LIBREPCB_CACHE_DIR"] = os.path.join(self.tmpdir, "cache")
         # Isolate the instance files from other LibrePCB processes.
@@ -880,22 +881,50 @@ class ApiServerHandler(http.server.SimpleHTTPRequestHandler):
         return os.path.join(DATA_DIR, "server", relpath)
 
     def do_GET(self):
-        if not self._respond_from_mock():
+        if self._respond_from_mock():
+            return
+        elif self.path == "/api/v1/parts":
+            # Default: The parts information API is available
+            self._send_json(
+                {
+                    "provider_name": "Test Provider",
+                    "query_url": "http://localhost:50080/api/v1/parts/query",
+                    "max_parts": 10,
+                }
+            )
+        else:
             super().do_GET()
 
     def do_POST(self):
         content_length = int(self.headers.get("Content-Length", 0))
-        self.rfile.read(content_length)
+        body = self.rfile.read(content_length)
         if self._respond_from_mock():
             return
-        if self.path == "/api/v1/order/upload":
+        elif self.path == "/api/v1/order/upload":
             # Default: Let uploads succeed, redirecting to this URL
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.end_headers()
-            self.wfile.write(b'{"redirect_url": "https://example.com/order/123"}')
+            self._send_json({"redirect_url": "https://example.com/order/123"})
+        elif self.path == "/api/v1/parts/query":
+            # Default: The same information for any requested part
+            parts = json.loads(body)["parts"]
+            info = {
+                "results": 1,
+                "status": "Active",
+                "availability": 10,
+                "prices": [{"quantity": 1, "price": 0.5}],
+                "resources": [
+                    {"name": "Datasheet", "url": "https://example.com/ds.pdf"}
+                ],
+            }
+            self._send_json({"parts": [dict(part, **info) for part in parts]})
         else:
             super().do_POST()
+
+    def _send_json(self, data):
+        """Respond with the given data as JSON"""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(data).encode())
 
     def _respond_from_mock(self):
         """Respond with the custom response for this path, if one is set"""

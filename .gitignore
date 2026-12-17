@@ -22,6 +22,7 @@ Thumbs.db
 
 # Directories
 build/
+target/
 
 # Translation Files
 /.tx/librepcb_ui.po
