@@ -33,6 +33,8 @@
 #include "notificationsmodel.h"
 #include "project/newprojectwizard/newprojectwizard.h"
 #include "project/projecteditor.h"
+#include "rpc/rpcclientsmodel.h"
+#include "rpc/rpcserver.h"
 #include "utils/editortoolbox.h"
 #include "utils/slinthelpers.h"
 #include "utils/slintkeyeventtextbuilder.h"
@@ -48,6 +50,7 @@
 #include <librepcb/core/application.h>
 #include <librepcb/core/attribute/attributetype.h>
 #include <librepcb/core/attribute/attributeunit.h>
+#include <librepcb/core/fileio/instancefile.h>
 #include <librepcb/core/fileio/transactionalfilesystem.h>
 #include <librepcb/core/library/library.h>
 #include <librepcb/core/norms.h>
@@ -97,10 +100,20 @@ struct TabDataTransfer {
  *  Constructors / Destructor
  ******************************************************************************/
 
+static QByteArray generateInstanceSecret() noexcept {
+  QByteArray secret(32, Qt::Uninitialized);
+  QRandomGenerator::system()->fillRange(
+      reinterpret_cast<quint32*>(secret.data()),
+      secret.size() / sizeof(quint32));
+  return secret;
+}
+
 GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
                                const UiTheme* const& theme,
                                QObject* parent) noexcept
   : QObject(parent),
+    mSessionId(Uuid::createRandom()),
+    mSessionSecret(generateInstanceSecret()),
     mWorkspace(ws),
     mTheme(theme),
     mLibrariesContainStandardComponents(false),
@@ -113,7 +126,8 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
     mLibrariesFilter(new SlintKeyEventTextBuilder()),
     mProjects(new UiObjectList<ProjectEditor, ui::ProjectData>()),
     mLibraries(new UiObjectList<LibraryEditor, ui::LibraryData>()),
-    mWindows(new UiObjectList<MainWindow, int>()) {
+    mWindows(new UiObjectList<MainWindow, int>()),
+    mRpcClients(new RpcClientsModel(*this)) {
   QSettings cs;
 
   // Check if this is the first run with this application version. This can
@@ -346,11 +360,41 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
   // To allow opening files by the MacOS Finder, install event filter.
   qApp->installEventFilter(this);
 
+  // Start/stop RPC server according configuration in workspace settings.
+  // The instance file announces this instance to other processes (e.g. RPC
+  // clients) and is updated accordingly. It never refers to a port which is
+  // no longer served (the server is stopped only after updating it).
+  auto updateRpcServerEnabled = [this]() {
+    const bool enable = mWorkspace.getSettings().enableRpcServer.get();
+    if (enable && (!mRpcServer)) {
+      try {
+        mRpcServer = std::make_unique<RpcServer>(*this);
+        connect(mRpcServer.get(), &RpcServer::activity, this,
+                &GuiApplication::rpcActivity);
+        mRpcClients->setAccessControl(&mRpcServer->getAccessControl());
+      } catch (const Exception& e) {
+        qCritical() << "Failed to start RPC server:" << e.getMsg();
+      }
+    } else if ((!enable) && mRpcServer) {
+      // This might be called from a nested event loop within an RPC command
+      // handler, so the server must not be destroyed immediately.
+      mRpcServer.release()->deleteLater();
+      mRpcClients->setAccessControl(nullptr);
+    }
+    updateInstanceFile();
+  };
+  updateRpcServerEnabled();
+  connect(&mWorkspace.getSettings().enableRpcServer,
+          &WorkspaceSettingsItem::edited, this, updateRpcServerEnabled);
+
   // Start library rescan.
   mWorkspace.getLibraryDb().startLibraryRescan();
 }
 
 GuiApplication::~GuiApplication() noexcept {
+  mInstanceFile.reset();  // Remove it before starting shutdown.
+  mRpcClients->setAccessControl(nullptr);
+  mRpcServer.reset();  // Blocks until RPC server is stopped.
   mProjectLibraryUpdater.reset();
 }
 
@@ -788,6 +832,7 @@ std::shared_ptr<MainWindow> GuiApplication::createNewWindow(
   d.set_about_librepcb_details(q2s(Application::buildFullVersionDetails()));
   d.set_workspace_path(q2s(mWorkspace.getPath().toNative()));
   d.set_notifications(mNotifications);
+  d.set_rpc_clients(mRpcClients);
   d.set_quick_access_items(mQuickAccessModel);
   d.set_local_libraries(filteredLibs(mLocalLibraries));
   d.set_remote_libraries(sortedLibs(filteredLibs(mRemoteLibraries)));
@@ -950,6 +995,10 @@ std::shared_ptr<MainWindow> GuiApplication::createNewWindow(
 
   // Build wrapper.
   auto mw = std::make_shared<MainWindow>(*this, win, id);
+  bind(mw.get(), d, &ui::Data::set_rpc_server_enabled,
+       &mWorkspace.getSettings().enableRpcServer,
+       &WorkspaceSettingsItem::edited,
+       [this]() { return mWorkspace.getSettings().enableRpcServer.get(); });
   bind(mw.get(), d, &ui::Data::set_local_libraries_data, mLocalLibraries.get(),
        &LibrariesModel::uiDataChanged, mLocalLibraries->getUiData());
   bind(mw.get(), d, &ui::Data::set_remote_libraries_data,
@@ -1126,6 +1175,33 @@ void GuiApplication::updateDesktopIntegrationNotification() noexcept {
     mNotifications->push(mNotificationDesktopIntegration);
   } else {
     mNotificationDesktopIntegration->dismiss();
+  }
+}
+
+void GuiApplication::updateInstanceFile() noexcept {
+  // Note: The format of this file is documented in the RPC server
+  // documentation and is considered as a public API (keep it compatible!).
+  QJsonObject obj;
+  obj["pid"] = QCoreApplication::applicationPid();
+  obj["session"] = mSessionId.toStr();
+  obj["secret"] = QString::fromLatin1(mSessionSecret.toHex());
+  obj["version"] = Application::getVersion();
+  obj["workspace"] = mWorkspace.getPath().toStr();
+  obj["rpc_port"] = mRpcServer ? QJsonValue(mRpcServer->getPort())
+                               : QJsonValue(QJsonValue::Null);
+  const QByteArray content = QJsonDocument(obj).toJson();
+
+  try {
+    if (mInstanceFile) {
+      mInstanceFile->update(content);
+    } else {
+      const FilePath dir = Application::getInstancesDir();
+      const QString name = mSessionId.toStr() % ".json";
+      mInstanceFile = std::make_unique<InstanceFile>(dir, name, content);
+      qInfo().noquote() << "Instance file:" << dir.getPathTo(name).toNative();
+    }
+  } catch (const Exception& e) {
+    qCritical() << e.getMsg();
   }
 }
 

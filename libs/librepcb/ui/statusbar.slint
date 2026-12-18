@@ -5,6 +5,7 @@ import {
     ToolTip,
 } from "widgets.slint";
 import { NotificationsPopup } from "notificationspopup.slint";
+import { RpcClientsPopup } from "rpcclientspopup.slint";
 import {
     Backend,
     Data,
@@ -101,6 +102,14 @@ export component StatusBar inherits Rectangle {
     public function focus-grid-interval() {
         grid-interval-edt.enabled = true;
         grid-interval-edt.focus();
+    }
+
+    // Flash the RPC activity indicator
+    public function rpc-activity() {
+        if !rpc-activity-timer.running {
+            rpc-activity-r.visible = true;
+            rpc-activity-timer.running = true;
+        }
     }
 
     callback focus-root;
@@ -412,6 +421,74 @@ export component StatusBar inherits Rectangle {
             width: 10px;
         }
 
+        rpc-clients-btn := IconButton {
+            // Clients waiting for the user's decision are listed first, and
+            // they show the popup (once) since the user has to decide.
+            property <bool> pending: (Data.rpc-clients.length > 0) && (!Data.rpc-clients[0].request.is-empty);
+            changed pending => {
+                if pending {
+                    Data.rpc-clients-index = 0;
+                    Data.rpc-clients-shown = true;
+                    Data.notifications-shown = false;
+                }
+            }
+
+            width: self.visible ? self.preferred-width : 0;
+            icon: @image-url("../../font-awesome/svgs/solid/plug.svg");
+            icon-scale: 0.7;
+            tooltip: @tr("RPC Clients");
+            tooltip-position: top;
+            background: pending ? Data.theme.accent : transparent;
+            color-enabled: pending ? Data.theme.accent-text : Data.theme.base-text;
+            visible: Data.rpc-server-enabled;
+
+            // Accessibility
+            accessible-expandable: true;
+            accessible-expanded: Data.rpc-clients-shown;
+            accessible-label: self.tooltip;
+            accessible-action-expand => {
+                self.clicked();
+            }
+
+            // Flash for 100ms, then keep it off for at least 100ms.
+            rpc-activity-timer := Timer {
+                interval: 100ms;
+                running: false;
+
+                triggered => {
+                    self.running = rpc-activity-r.visible;
+                    rpc-activity-r.visible = false;
+                }
+            }
+
+            // Activity indicator
+            rpc-activity-r := Rectangle {
+                x: 3px;
+                y: parent.height - self.height - 3px;
+                width: 3px;
+                height: self.width;
+                border-radius: self.width / 2;
+                background: pending ? Data.theme.accent-text : Data.theme.base-text-success;
+                visible: false;  // Will be set by rpc-activity()
+            }
+
+            rpc-clients-popup := RpcClientsPopup {
+                x: parent.width - self.width;
+                y: -self.height;
+                width: min(max(self.preferred-width, 300px), root.width * 0.5, 450px);
+                height: Data.rpc-clients-shown ? self.preferred-height : 0;
+                visible: self.height > 0;
+                clip: true;
+
+                animate height { duration: 100ms; }
+            }
+
+            clicked => {
+                Data.rpc-clients-shown = !Data.rpc-clients-shown;
+                Data.notifications-shown = false;
+            }
+        }
+
         notifications-btn := IconButton {
             property <int> item-count: Data.notifications.length;
 
@@ -438,7 +515,7 @@ export component StatusBar inherits Rectangle {
                 x: parent.width - self.width;
                 y: -self.height;
                 width: min(max(self.preferred-width, 300px), root.width * 0.5, 700px);
-                height: Data.notifications-shown ? self.preferred-height : 0;
+                height: (Data.notifications-shown && (!Data.rpc-clients-shown)) ? self.preferred-height : 0;
                 visible: self.height > 0;
                 clip: true;
 
@@ -447,6 +524,7 @@ export component StatusBar inherits Rectangle {
 
             clicked => {
                 Data.notifications-shown = !Data.notifications-shown;
+                Data.rpc-clients-shown = false;
             }
         }
     }

@@ -133,6 +133,18 @@ TEST_F(WorkspaceSettingsTest, testStoreAndLoad) {
   obj1.externalWebBrowserCommands.set({"foo", "bar"});
   obj1.externalFileManagerCommands.set({"file", "manager"});
   obj1.externalPdfReaderCommands.set({"pdf", "reader"});
+  obj1.enableRpcServer.set(true);
+  obj1.rpcClients.set({
+      WorkspaceSettings::RpcClient{
+          "0123abcd",
+          "Foo",
+          true,
+          {
+              {"project", {{"*", "read"}, {"projects/foo", "admin"}}},
+              {"library", {{"*", "write"}}},
+          }},
+      WorkspaceSettings::RpcClient{"4567cdef", "Bar", false, {}},
+  });
   obj1.schematicGridStyle.set(GridStyle::None);
   obj1.boardGridStyle.set(GridStyle::Lines);
   obj1.dismissedMessages.set({"foo", "bar"});
@@ -159,6 +171,8 @@ TEST_F(WorkspaceSettingsTest, testStoreAndLoad) {
             obj2.externalFileManagerCommands.get());
   EXPECT_EQ(obj1.externalPdfReaderCommands.get(),
             obj2.externalPdfReaderCommands.get());
+  EXPECT_EQ(obj1.enableRpcServer.get(), obj2.enableRpcServer.get());
+  EXPECT_EQ(obj1.rpcClients.get(), obj2.rpcClients.get());
   EXPECT_EQ(obj1.schematicGridStyle.get(), obj2.schematicGridStyle.get());
   EXPECT_EQ(obj1.boardGridStyle.get(), obj2.boardGridStyle.get());
   EXPECT_EQ(obj1.dismissedMessages.get(), obj2.dismissedMessages.get());
