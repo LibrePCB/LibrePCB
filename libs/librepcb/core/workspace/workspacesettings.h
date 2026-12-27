@@ -64,6 +64,8 @@ class WorkspaceSettings final : public QObject {
 
 public:
   // Types
+
+  /// API Endpoint
   struct ApiEndpoint {
     Url url;
     bool useForLibraries = false;  ///< Can be set on 0..n endpoints
@@ -71,6 +73,22 @@ public:
     bool useForOrder = false;  ///< Can be set on 0..1 endpoints
 
     bool operator==(const ApiEndpoint& rhs) const noexcept = default;
+  };
+
+  /// An RPC client which the user has accepted, with its permissions
+  struct RpcClient {
+    QString key;  ///< Public key of the client (unique, hex, not empty)
+    QString name;  ///< Name of the client, as reported by itself
+
+    /// Whether the client may request more permissions from the user
+    bool permissionsOnDemand = false;
+
+    /// Permission levels (e.g. "write") by scope (e.g. "project") and
+    /// path ("*" for the whole scope, otherwise a relative or absolute
+    /// directory path). Unknown scopes and levels are kept.
+    QMap<QString, QMap<QString, QString>> permissions;
+
+    bool operator==(const RpcClient& rhs) const noexcept = default;
   };
 
   // Constructors / Destructor
@@ -309,6 +327,25 @@ public:
    * Default: []
    */
   WorkspaceSettingsItem_GenericValueList<QStringList> externalPdfReaderCommands;
+
+  /**
+   * @brief Enable the RPC server for external tools (MCP, plugins, ...)
+   *
+   * @see ::librepcb::editor::RpcServer
+   *
+   * Default: False
+   */
+  WorkspaceSettingsItem_GenericValue<bool> enableRpcServer;
+
+  /**
+   * @brief RPC clients accepted by the user, with their permissions
+   *
+   * @attention Do *not* expose this setting through the RPC interface, as
+   *            this would break the whole RPC security!
+   *
+   * Default: []
+   */
+  WorkspaceSettingsItem_GenericValueList<QList<RpcClient>, true> rpcClients;
 
   /**
    * @brief Keyboard shortcuts

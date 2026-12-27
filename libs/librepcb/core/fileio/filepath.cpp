@@ -114,10 +114,24 @@ QString FilePath::toNative() const noexcept {
 FilePath FilePath::toUnique() const noexcept {
   if (!mIsValid) return FilePath();
 
-  FilePath unique(mFileInfo.canonicalFilePath());
+  // Walk up to the longest existing part of the path, since only that part
+  // can be canonicalized. The non-existing rest is appended again afterwards.
+  QString suffix;
+  QFileInfo info(mFileInfo.filePath());
+  while ((!info.exists()) && (!info.isRoot())) {
+    suffix.prepend(QLatin1Char('/') % info.fileName());
+    info.setFile(info.absolutePath());
+  }
 
+  // If not even the root exists (e.g. a non-existent drive on Windows),
+  // nothing can be canonicalized.
+  const QString canonical = info.canonicalFilePath();
+  if (canonical.isEmpty()) {
+    return *this;
+  }
+
+  FilePath unique(canonical % suffix);
   if (!unique.isValid()) unique = *this;
-
   return unique;
 }
 

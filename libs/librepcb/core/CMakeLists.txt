@@ -147,6 +147,8 @@ add_library(
   fileio/filesystem.h
   fileio/fileutils.cpp
   fileio/fileutils.h
+  fileio/instancefile.cpp
+  fileio/instancefile.h
   fileio/outputdirectorywriter.cpp
   fileio/outputdirectorywriter.h
   fileio/transactionaldirectory.cpp

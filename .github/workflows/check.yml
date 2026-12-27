@@ -25,6 +25,9 @@ jobs:
       - name: Check EditorCommandSet
         run: python3 ./dev/generate_editorcommandset.py --check
         if: ${{ !cancelled() }}
+      - name: Check RPC API Generator
+        run: uv --directory rpc run gen.py --check
+        if: ${{ !cancelled() }}
       - name: Find Unused Code
         run: python3 ./dev/find_unused_code.py
         if: ${{ !cancelled() }}

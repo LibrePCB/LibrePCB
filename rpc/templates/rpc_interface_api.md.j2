@@ -1,0 +1,201 @@
+{% macro type_link(t, array=False) -%}
+{%- if t is sequence and t is not string -%}
+{{ type_link(t[0], array=True) }}
+{%- else -%}
+{%- set label = '[' ~ t ~ ']' if array else t -%}
+{%- if t in (spec.structs | map(attribute="name") | list) or t in (spec.enums | map(attribute="name") | list) -%}
+[`{{ label }}`](@ref doc_rpc_api_type_{{ t }})
+{%- else -%}
+`{{ label }}`
+{%- endif -%}
+{%- endif -%}
+{%- endmacro -%}
+
+{% macro fields_table(fields) -%}
+<table>
+  <tr>
+    <th>Name
+    <th>Type
+    <th>Description
+{% for field in fields %}
+  <tr>
+{% if field.name == "obj" and not field.get("type") %}
+    <td>`obj`
+    <td>`handle`
+    <td>The opaque receiver handle of this method.
+{% else %}
+    <td>`{{ field.name }}`
+    <td>{{ type_link(field.type) }}{% if field.get("default") %} (default: `{{ field["default"] }}`){% endif +%}
+    <td>{{ (field.get("description") or "") | wrap(8) }}
+{% endif %}
+{% endfor %}
+</table>
+{%- endmacro -%}
+
+RPC Interface API {{ "{" }}#doc_rpc_api}
+================================
+
+[TOC]
+
+This reference documents the data types, error codes and commands (methods)
+which the RPC server offers. It is generated from the specification files in
+`rpc/api/`. The transport protocol (framing, handshake, conventions) is
+described in @ref doc_rpc_interface.
+
+# Error Codes {{ "{" }}#doc_rpc_api_errors}
+
+<table>
+  <tr>
+    <th>Code
+    <th>Type
+    <th>Message
+    <th>Description
+{% for error in spec.errors %}
+  <tr>
+    <td>{{ error.code }}
+    <td>`{{ error.name }}`
+    <td>{{ error.message }}
+    <td>{{ error.description | wrap(8) }}
+{% endfor %}
+</table>
+
+---
+
+# Permissions {{ "{" }}#doc_rpc_api_permission_scopes}
+
+Every method requires permissions of the form `<scope>:<level>` (see
+@ref doc_rpc_interface_permissions). The levels are ordered, each level includes
+all lower levels:
+
+<table>
+  <tr>
+    <th>Level
+    <th>Description
+{% for level in spec.permission_levels %}
+  <tr>
+    <td>`{{ level.name }}`
+    <td>{{ level.description | wrap(8) }}
+{% endfor %}
+</table>
+
+The scopes, with the directory the permissions are granted for and the
+operations covered by each level:
+
+<table>
+  <tr>
+    <th>Scope
+    <th>Directory
+    <th>`read`
+    <th>`write`
+    <th>`admin`
+{% for scope in spec.permission_scopes %}
+  <tr>
+    <td>`{{ scope.name }}` ({{ scope.title }})
+    <td>{{ scope.path | wrap(8) }}
+    <td>{{ scope.read | wrap(8) }}
+    <td>{{ scope.write | wrap(8) }}
+    <td>{{ scope.admin | wrap(8) }}
+{% endfor %}
+</table>
+
+---
+
+# Data Types {{ "{" }}#doc_rpc_api_types}
+
+{% for struct in spec.structs %}
+## {{ struct.name }} {{ "{" }}#doc_rpc_api_type_{{ struct.name }}}
+{% if struct.get("description") %}
+
+{{ struct.description | wrap(0) }}
+
+{% endif %}
+{% if struct.fields %}
+{{ fields_table(struct.fields) }}
+{% endif %}
+---
+
+{% endfor %}
+{% for enum in spec.enums %}
+## {{ enum.name }} (Enum) {{ "{" }}#doc_rpc_api_type_{{ enum.name }}}
+{% if enum.get("description") %}
+
+{{ enum.description | wrap(0) }}
+
+{% endif %}
+<table>
+  <tr>
+    <th>Value
+    <th>Description
+{% for value in enum["values"] %}
+  <tr>
+    <td>`{{ value.name }}`
+    <td>{{ (value.get("description") or "") | wrap(8) }}
+{% endfor %}
+</table>
+
+---
+{% endfor %}
+
+{% for unstable in [False, True] %}
+{% if not unstable %}
+# Commands {{ "{" }}#doc_rpc_api_commands}
+
+{% else %}
+# Unstable Commands {{ "{" }}#doc_rpc_api_unstable_commands}
+
+@warning The following classes are *unstable*: they may change or be removed
+in any minor release (see @ref doc_rpc_interface_stability). Their wire names
+are prefixed by `~`.
+
+{% endif %}
+{% for cls in spec.classes if cls.unstable == unstable %}
+{% if cls.name %}
+## Class {{ cls.name }} {{ "{" }}#doc_rpc_api_class_{{ cls.cpp_name }}}
+{% else %}
+## Protocol-Level Methods {{ "{" }}#doc_rpc_api_class_protocol_methods}
+{% endif %}
+{% if cls.description %}
+
+{{ cls.description | wrap(0) }}
+
+{% endif %}
+{% set prefix = cls.name ~ "/" if cls.name else "" %}
+{% set anchor = cls.cpp_name ~ "_" if cls.name else "" %}
+{% for method in cls.methods %}
+### {{ prefix }}{{ method.name }} {{ "{" }}#doc_rpc_api_method_{{ anchor }}{{ method.name }}}
+{% if method.description %}
+
+{{ method.description | wrap(0) }}
+
+{% endif %}
+**Permissions:** {% for p in method.permissions %}`{{ p }}`{{ ", " if not loop.last }}{% endfor %}
+
+{% set since = method.get("since") or cls.get("since") %}
+
+{% if since %}
+**Since:** {{ since }}
+
+{% endif %}
+{% if method.params %}
+**Params:**
+
+{{ fields_table(method.params) }}
+{% else %}
+**Params:** None
+
+{% endif %}
+{% if method.result is none or (method.result is sequence and method.result is not string and not method.result) %}
+**Result:** Empty map
+{% elif method.result is string %}
+**Result:** {{ type_link(method.result) }}
+{% else %}
+**Result:**
+
+{{ fields_table(method.result) }}
+{% endif %}
+
+---
+
+{% endfor %}
+{% endfor %}
+{% endfor %}

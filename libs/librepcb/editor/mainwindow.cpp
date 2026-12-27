@@ -188,6 +188,8 @@ MainWindow::MainWindow(GuiApplication& app,
   d.set_notifications_progress_index(
       mApp.getNotifications().getCurrentProgressIndex());
   d.set_notifications_shown(false);
+  d.set_rpc_clients_index(0);
+  d.set_rpc_clients_shown(false);
   d.set_project_preview_rendering(false);
 
   // Bind global data to signals.
@@ -201,6 +203,8 @@ MainWindow::MainWindow(GuiApplication& app,
           [this](int index) {
             mWindow->global<ui::Data>().set_notifications_progress_index(index);
           });
+  connect(&mApp, &GuiApplication::rpcActivity, this,
+          [this]() { mWindow->invoke_rpc_activity(); });
   connect(mProjectPreviewRenderer.get(), &ProjectReadmeRenderer::runningChanged,
           this, [this](bool running) {
             mWindow->global<ui::Data>().set_project_preview_rendering(running);

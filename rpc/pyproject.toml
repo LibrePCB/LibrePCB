@@ -1,0 +1,13 @@
+[project]
+name = "librepcb-rpc-generator"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "pyyaml",
+    "jinja2",
+]
+
+[dependency-groups]
+dev = [
+    "ruff",
+]

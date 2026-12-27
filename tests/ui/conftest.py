@@ -1,12 +1,15 @@
 #!/usr/bin/env python
 
+import glob
 import http.server
+import json
 import os
 import platform
 import re
 import shutil
 import socket
 import socketserver
+import sys
 import threading
 import time
 from collections.abc import Iterable
@@ -24,6 +27,10 @@ DATA_DIR = os.path.join(TESTS_DIR, "data")
 # if there is enough space for them. However, on the macOS CI runner, there
 # seems to be only 1600x653 available (observed 2026-11-01 on macos-15).
 WINDOW_SIZE = (1024, 640)
+
+# Ed25519 private key of the RPC client "Test Client", which is registered in
+# the test workspace with full access.
+RPC_CLIENT_PRIVKEY = "b681889d0725532d7dab0822b6bac2968a7f88ddf220b7ce1803f15b666f6524"
 
 
 def pytest_addoption(parser):
@@ -573,6 +580,9 @@ class LibrePcbFixture:
         self.env["LIBREPCB_CONFIG_DIR"] = os.path.join(self.tmpdir, "config")
         # Override cache location to make each test indepotent
         self.env["LIBREPCB_CACHE_DIR"] = os.path.join(self.tmpdir, "cache")
+        # Isolate the instance files from other LibrePCB processes.
+        self.instances_dir = os.path.join(self.tmpdir, "instances")
+        self.env["LIBREPCB_INSTANCES_DIR"] = self.instances_dir
         # Use a neutral username
         self.env["USERNAME"] = "testuser"
         # Force window size for reproducible tests
@@ -615,6 +625,26 @@ class LibrePcbFixture:
         lines.insert(1, f' (keyboard_shortcuts (shortcut {id} "{shortcut}"))')
         with open(fp, "w") as f:
             f.write("\n".join(lines))
+
+    def add_rpc_client(self, pubkey, name, levels, on_demand):
+        """
+        Add an RPC client to the workspace settings, with the given permission
+        levels per scope (e.g. {"project": "read"})
+        """
+        scopes = " ".join(f'(scope {k} (path "*" {v}))' for k, v in levels.items())
+        on_demand = "true" if on_demand else "false"
+        fp = self.get_workspace_path("data/settings.lp")
+        with open(fp, "r") as f:
+            content = f.read()
+        old_value = " (rpc_clients\n"
+        assert old_value in content
+        content = content.replace(
+            old_value,
+            f' (rpc_clients\n  (client "{pubkey}" (name "{name}")'
+            f" (permissions_on_demand {on_demand}) {scopes})\n",
+        )
+        with open(fp, "w") as f:
+            f.write(content)
 
     def add_project(self, project, as_lppz=False):
         src = os.path.join(DATA_DIR, "projects", project)
@@ -697,6 +727,44 @@ class LibrePcbFixture:
         return args
 
 
+class InstanceFile:
+    """
+    The instance file of a running application (see the documentation in
+    dev/doxygen/pages/instance_file.md)
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.lock_path = path + ".lock"
+        with open(path) as f:
+            self.data = json.load(f)
+
+    def is_locked(self):
+        """
+        Whether the lock file is locked, i.e. the application is alive
+        """
+        fd = os.open(self.lock_path, os.O_RDWR)
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+
+                try:
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                except OSError:
+                    return True
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            else:
+                import fcntl
+
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return True
+            return False
+        finally:
+            os.close(fd)
+
+
 class Helpers:
     @staticmethod
     def wait_for_file_exists(path, timeout=10.0):
@@ -725,6 +793,24 @@ class Helpers:
             time.sleep(0.02)
 
     @staticmethod
+    def wait_for_instance_file(librepcb, timeout=10.0):
+        """
+        Wait until the running application has written its instance file
+        """
+        start = time.time()
+        while True:
+            for path in glob.glob(os.path.join(librepcb.instances_dir, "*.json")):
+                try:
+                    instance_file = InstanceFile(path)
+                    if instance_file.is_locked():
+                        return instance_file
+                except (OSError, ValueError):
+                    pass  # Not written yet, or just removed.
+            if time.time() > (start + timeout):
+                raise TimeoutError(f"No instance file in {librepcb.instances_dir}.")
+            time.sleep(0.02)
+
+    @staticmethod
     def wait_for_notification(app, title, visible=True, timeout=10.0):
         start = time.time()
         while True:
@@ -736,6 +822,25 @@ class Helpers:
                 return None
             if time.time() > (start + timeout):
                 raise TimeoutError(f"Notification not emitted: {title}")
+            time.sleep(0.02)
+
+    @staticmethod
+    def accept_rpc_request(app, name, timeout=10.0):
+        """
+        Wait until the RPC clients popup shows a connection or permission
+        request of the given client and accept the request.
+        """
+        start = time.time()
+        while True:
+            items = app.get("#RpcClientsPopup #RpcClientItem *")
+            panels = app.get("#RpcClientsPopup #RequestPanel *")
+            if any(item.label == name for item in items) and len(panels):
+                button = app.get("#RpcClientsPopup #RequestPanel #Button *")
+                button.wait_for_item(lambda b: b.label == "Accept" and b.enabled)
+                next(b for b in button if b.label == "Accept").trigger()
+                return
+            if time.time() > (start + timeout):
+                raise TimeoutError(f"RPC request not shown: {name}")
             time.sleep(0.02)
 
 
