@@ -33,6 +33,7 @@
 #include "notificationsmodel.h"
 #include "project/newprojectwizard/newprojectwizard.h"
 #include "project/projecteditor.h"
+#include "rpc/rpcserver.h"
 #include "utils/editortoolbox.h"
 #include "utils/slinthelpers.h"
 #include "utils/slintkeyeventtextbuilder.h"
@@ -357,8 +358,28 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
   // To allow opening files by the MacOS Finder, install event filter.
   qApp->installEventFilter(this);
 
-  // Announce this instance to other processes (e.g. RPC clients).
-  updateInstanceFile();
+  // Start/stop RPC server according configuration in workspace settings.
+  // The instance file announces this instance to other processes (e.g. RPC
+  // clients) and is updated accordingly. It never refers to a port which is
+  // no longer served (the server is stopped only after updating it).
+  auto updateRpcServerEnabled = [this]() {
+    const bool enable = mWorkspace.getSettings().enableRpcServer.get();
+    if (enable && (!mRpcServer)) {
+      try {
+        mRpcServer = std::make_unique<RpcServer>(*this);
+      } catch (const Exception& e) {
+        qCritical() << "Failed to start RPC server:" << e.getMsg();
+      }
+    } else if ((!enable) && mRpcServer) {
+      // This might be called from a nested event loop within an RPC command
+      // handler, so the server must not be destroyed immediately.
+      mRpcServer.release()->deleteLater();
+    }
+    updateInstanceFile();
+  };
+  updateRpcServerEnabled();
+  connect(&mWorkspace.getSettings().enableRpcServer,
+          &WorkspaceSettingsItem::edited, this, updateRpcServerEnabled);
 
   // Start library rescan.
   mWorkspace.getLibraryDb().startLibraryRescan();
@@ -366,6 +387,7 @@ GuiApplication::GuiApplication(Workspace& ws, bool fileFormatIsOutdated,
 
 GuiApplication::~GuiApplication() noexcept {
   mInstanceFile.reset();  // Remove it before starting shutdown.
+  mRpcServer.reset();  // Blocks until RPC server is stopped.
   mProjectLibraryUpdater.reset();
 }
 
@@ -1153,6 +1175,8 @@ void GuiApplication::updateInstanceFile() noexcept {
   obj["secret"] = QString::fromLatin1(mSessionSecret.toHex());
   obj["version"] = Application::getVersion();
   obj["workspace"] = mWorkspace.getPath().toStr();
+  obj["rpc_port"] = mRpcServer ? QJsonValue(mRpcServer->getPort())
+                               : QJsonValue(QJsonValue::Null);
   const QByteArray content = QJsonDocument(obj).toJson();
 
   try {

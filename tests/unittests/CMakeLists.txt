@@ -132,6 +132,7 @@ add_executable(
   editor/project/board/cmdremoveboarditemstest.cpp
   editor/project/schematic/cmddragselectedschematicitemstest.cpp
   editor/project/schematic/schematicclipboarddatatest.cpp
+  editor/rpc/rpcaccesscontroltest.cpp
   editor/utils/shortcutsreferencegeneratortest.cpp
   editor/utils/slinthelperstest.cpp
   editor/widgets/editabletablewidgetreceiver.h
