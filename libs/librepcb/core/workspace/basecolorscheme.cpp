@@ -212,6 +212,72 @@ static QVector<BaseColorScheme::Colors> repeatedInnerCopperLayers(
   return items;
 }
 
+const BaseColorScheme& BaseColorScheme::boardLibrePcbLight() noexcept {
+  static const BaseColorScheme sObj = create(  //
+      "bb97f486-11ac-4325-b22b-1c22df4fcbdc",  // UUID
+      "LibrePCB Light",  // Name
+      QVector<Colors>{
+          // Primary     Secondary   Role
+          {"#fff6f6f1", "#ffbac1c2", &ColorRole::boardBackground()},
+          {"#d0323c48", "#ffffe098", &ColorRole::boardOverlays()},
+          {"#e0323c48", "#fffff3ce", &ColorRole::boardInfoBox()},
+          {"#00000000", "#ffd94d00", &ColorRole::boardDrcMarker()},
+          {"#ff125aa2", "#482279c9", &ColorRole::boardSelection()},
+          {"#c85b656a", "#ff27343d", &ColorRole::boardFrames()},
+          {"#ff30383c", "#ff070c10", &ColorRole::boardOutlines()},
+          {"#dc00797a", "#ff004d55", &ColorRole::boardPlatedCutouts()},
+          {"#e03b454b", "#ff121a21", &ColorRole::boardHoles()},
+          {"#c0357447", "#ff124f28", &ColorRole::boardPads()},
+          {"#cf417d59", "#ff184931", &ColorRole::boardVias()},
+          {"#80747877", "#b0475658", &ColorRole::boardZones()},
+          {"#ff765500", "#ff4e3800", &ColorRole::boardAirWires()},
+          {"#dc62631a", "#ff383f06", &ColorRole::boardMeasures()},
+          {"#c88a5100", "#ff573100", &ColorRole::boardAlignment()},
+          {"#a66b583d", "#e03f382d", &ColorRole::boardDocumentation()},
+          {"#dc82520c", "#ff513300", &ColorRole::boardComments()},
+          {"#dc686515", "#ff413800", &ColorRole::boardGuide()},
+          {"#c83e483c", "#ff202e1d", &ColorRole::boardNamesTop()},
+          {"#c83e483c", "#ff202e1d", &ColorRole::boardNamesBot()},
+          {"#c83a525e", "#ff203644", &ColorRole::boardValuesTop()},
+          {"#c83a525e", "#ff203644", &ColorRole::boardValuesBot()},
+          {"#e0444a49", "#ff192323", &ColorRole::boardLegendTop()},
+          {"#e0444a49", "#ff192323", &ColorRole::boardLegendBot()},
+          {"#a66b583d", "#e03f382d", &ColorRole::boardDocumentationTop()},
+          {"#a66b583d", "#e03f382d", &ColorRole::boardDocumentationBot()},
+          {"#cf007775", "#ff004c4c", &ColorRole::boardPackageOutlinesTop()},
+          {"#cf007775", "#ff004c4c", &ColorRole::boardPackageOutlinesBot()},
+          {"#b48c3178", "#ff5c1757", &ColorRole::boardCourtyardTop()},
+          {"#b48c3178", "#ff5c1757", &ColorRole::boardCourtyardBot()},
+          {"#16424e55", "#35424e55", &ColorRole::boardGrabAreasTop()},
+          {"#16424e55", "#35424e55", &ColorRole::boardGrabAreasBot()},
+          {"#25424e55", "#50424e55", &ColorRole::boardHiddenGrabAreasTop()},
+          {"#25424e55", "#50424e55", &ColorRole::boardHiddenGrabAreasBot()},
+          {"#b04e585e", "#e32e3538", &ColorRole::boardReferencesTop()},
+          {"#b04e585e", "#e32e3538", &ColorRole::boardReferencesBot()},
+          {"#3032664a", "#60538c66", &ColorRole::boardStopMaskTop()},
+          {"#3032664a", "#60538c66", &ColorRole::boardStopMaskBot()},
+          {"#30555d69", "#60808a91", &ColorRole::boardSolderPasteTop()},
+          {"#30555d69", "#60808a91", &ColorRole::boardSolderPasteBot()},
+          {"#82775d12", "#b45c4608", &ColorRole::boardFinishTop()},
+          {"#82775d12", "#b45c4608", &ColorRole::boardFinishBot()},
+          {"#64545860", "#90505a62", &ColorRole::boardGlueTop()},
+          {"#64545860", "#90505a62", &ColorRole::boardGlueBot()},
+          {"#d0b13b27", "#ffa91d0c", &ColorRole::boardCopperTop()},
+      } +
+          repeatedInnerCopperLayers({
+              {"#d08e4289", "#ff692268"},  //
+              {"#d0936b19", "#ff705009"},  //
+              {"#d0256f68", "#ff095a51"},  //
+              {"#d070549c", "#ff53317e"},  //
+              {"#d0794c34", "#ff63331d"},  //
+              {"#d0496533", "#ff304e18"},  //
+          }) +
+          QVector<Colors>{
+              {"#d0265f9e", "#ff084d9d", &ColorRole::boardCopperBot()},
+          });
+  return sObj;
+}
+
 const BaseColorScheme& BaseColorScheme::boardLibrePcbDark() noexcept {
   static const BaseColorScheme sObj = create(  //
       "c605f278-5210-472e-a59f-1b73a15aee2d",  // UUID
