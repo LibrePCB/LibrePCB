@@ -62,7 +62,7 @@ public:
   ~UndoStackTransaction() noexcept;
 
   // General Methods
-  void append(UndoCommand* cmd);
+  bool append(UndoCommand* cmd);
   void abort();
   bool commit();
 

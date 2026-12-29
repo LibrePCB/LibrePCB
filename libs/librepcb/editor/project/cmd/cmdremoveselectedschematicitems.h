@@ -23,31 +23,23 @@
 /*******************************************************************************
  *  Includes
  ******************************************************************************/
-#include "../../undocommandgroup.h"
-
-#include <librepcb/core/project/schematic/schematicnetsegmentsplitter.h>
+#include "../../undocommand.h"
 
 #include <QtCore>
+
+#include <memory>
 
 /*******************************************************************************
  *  Namespace / Forward Declarations
  ******************************************************************************/
 namespace librepcb {
 
-class ComponentSignalInstance;
-class NetSignal;
-class SI_BusJunction;
-class SI_BusLabel;
-class SI_BusLine;
 class SI_BusSegment;
-class SI_NetLabel;
-class SI_NetLine;
-class SI_NetPoint;
 class SI_NetSegment;
-class SI_Symbol;
 
 namespace editor {
 
+class CmdRemoveSchematicItems;
 class SchematicGraphicsScene;
 
 /*******************************************************************************
@@ -57,12 +49,7 @@ class SchematicGraphicsScene;
 /**
  * @brief The CmdRemoveSelectedSchematicItems class
  */
-class CmdRemoveSelectedSchematicItems final : public UndoCommandGroup {
-  struct Segment {
-    NetSignal* net;
-    SchematicNetSegmentSplitter::Segment elements;
-  };
-
+class CmdRemoveSelectedSchematicItems final : public UndoCommand {
 public:
   // Constructors / Destructor
   explicit CmdRemoveSelectedSchematicItems(
@@ -70,42 +57,22 @@ public:
   ~CmdRemoveSelectedSchematicItems() noexcept override;
 
   // Output
-  const QSet<SI_NetSegment*>& getModifiedNetSegments() const noexcept {
-    return mModifiedNetSegments;
-  }
-  const QSet<SI_BusSegment*>& getModifiedBusSegments() const noexcept {
-    return mModifiedBusSegments;
-  }
+  QSet<SI_BusSegment*> getModifiedBusSegments() const noexcept;
+  QSet<SI_NetSegment*> getModifiedNetSegments() const noexcept;
 
-private:
-  // Private Methods
-
+private:  // Methods
   /// @copydoc ::librepcb::editor::UndoCommand::performExecute()
   bool performExecute() override;
 
-  void removeNetSegmentItems(SI_NetSegment& netsegment,
-                             const QSet<SI_NetPoint*>& netpointsToRemove,
-                             const QSet<SI_NetLine*>& netlinesToRemove,
-                             const QSet<SI_NetLabel*>& netlabelsToRemove,
-                             const QSet<SI_BusJunction*>& busJunctionsToReplace,
-                             QVector<Segment>& remainingNetSegments);
-  void removeBusSegmentItems(
-      SI_BusSegment& busSegment, const QSet<SI_BusJunction*>& junctionsToRemove,
-      const QSet<SI_BusLine*>& linesToRemove,
-      const QSet<SI_BusLabel*>& labelsToRemove,
-      QHash<NetLineAnchor, NetLineAnchor>& replacedBusJunctions);
-  void addRemainingNetSegmentItems(
-      const QVector<Segment>& remainingNetSegments,
-      const QHash<NetLineAnchor, NetLineAnchor>& replacedBusJunctions);
-  void removeSymbol(SI_Symbol& symbol);
-  void disconnectComponentSignalInstance(ComponentSignalInstance& signal);
+  /// @copydoc ::librepcb::editor::UndoCommand::performUndo()
+  void performUndo() override;
 
-  // Attributes from the constructor
+  /// @copydoc ::librepcb::editor::UndoCommand::performRedo()
+  void performRedo() override;
+
+private:  // Data
   SchematicGraphicsScene& mScene;
-
-  // Output
-  QSet<SI_NetSegment*> mModifiedNetSegments;
-  QSet<SI_BusSegment*> mModifiedBusSegments;
+  std::unique_ptr<CmdRemoveSchematicItems> mWrappedCommand;
 };
 
 /*******************************************************************************

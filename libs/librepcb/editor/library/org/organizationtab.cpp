@@ -149,7 +149,7 @@ ui::TabData OrganizationTab::getUiData() const noexcept {
       q2s(*mOrganization->getNames().getDefaultValue()),  // Title
       features,  // Features
       !writable,  // Read-only
-      hasUnsavedChanges(),  // Unsaved changes
+      isDirty(),  // Unsaved changes
       q2s(mUndoStack->getUndoCmdText()),  // Undo text
       q2s(mUndoStack->getRedoCmdText()),  // Redo text
       slint::SharedString(),  // Find term
@@ -286,7 +286,7 @@ void OrganizationTab::trigger(ui::TabAction a) noexcept {
 bool OrganizationTab::requestClose() noexcept {
   commitUiData();
 
-  if ((!hasUnsavedChanges()) || (!isWritable())) {
+  if ((!isDirty()) || (!isWritable())) {
     return true;  // Nothing to save.
   }
 
@@ -338,7 +338,7 @@ bool OrganizationTab::autoFixHelper(
   return false;
 }
 
-void OrganizationTab::messageApprovalChanged(const SExpression& approval,
+void OrganizationTab::setMessageApprovedImpl(const SExpression& approval,
                                              bool approved) noexcept {
   if (mOrganization->setMessageApproved(approval, approved)) {
     if (!mManualModificationsMade) {
@@ -376,7 +376,7 @@ bool OrganizationTab::autoFix(const MsgMissingAuthor& msg) {
  ******************************************************************************/
 
 bool OrganizationTab::isWritable() const noexcept {
-  return isPathOutsideLibDir() || mOrganization->getDirectory().isWritable();
+  return isNewElement() || mOrganization->getDirectory().isWritable();
 }
 
 void OrganizationTab::refreshUiData() noexcept {
@@ -436,13 +436,13 @@ bool OrganizationTab::save() noexcept {
   try {
     // Remove obsolete message approvals (bypassing the undo stack). Since
     // the checks are run asynchronously, the approvals may be outdated, so
-    // we first run the checks once synchronosuly.
+    // we first run the checks once synchronously.
     runChecks();
     mOrganization->setMessageApprovals(mOrganization->getMessageApprovals() -
                                        mDisappearedApprovals);
 
     mOrganization->save();
-    if (isPathOutsideLibDir()) {
+    if (isNewElement()) {
       const QString dirName =
           mEditor.getLibrary().getElementsDirectoryName<Organization>();
       const FilePath fp =

@@ -63,7 +63,19 @@ public:
   // Constructors / Destructor
   SQLiteDatabase() = delete;
   SQLiteDatabase(const SQLiteDatabase& other) = delete;
-  SQLiteDatabase(const FilePath& filepath, QObject* parent = nullptr);
+  /**
+   * @brief Constructor
+   *
+   * @param filepath  Database file path.
+   * @param readOnly  If `true`, the database is opened in read-only mode and
+   *                  only queries starting with `SELECT` or `WITH` are
+   *                  allowed. Other statements like `ATTACH` or `VACUUM INTO`
+   *                  are rejected by #prepareQuery() since they could access
+   *                  arbitrary files even on a read-only database.
+   * @param parent    Parent object.
+   */
+  SQLiteDatabase(const FilePath& filepath, bool readOnly = false,
+                 QObject* parent = nullptr);
   ~SQLiteDatabase() noexcept override;
 
   // SQL Commands
@@ -105,6 +117,7 @@ private:  // Methods
   QHash<QString, QString> getSqliteCompileOptions();
 
 private:  // Data
+  const bool mReadOnly;
   QSqlDatabase mDb;
 };
 

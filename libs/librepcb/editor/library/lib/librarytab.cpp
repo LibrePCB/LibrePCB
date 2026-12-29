@@ -305,7 +305,7 @@ void LibraryTab::trigger(ui::TabAction a) noexcept {
 
       // Remove obsolete message approvals (bypassing the undo stack). Since
       // the checks are run asynchronously, the approvals may be outdated, so
-      // we first run the checks once synchronosuly.
+      // we first run the checks once synchronously.
       runChecks();
       mLibrary.setMessageApprovals(mLibrary.getMessageApprovals() -
                                    mDisappearedApprovals);
@@ -478,7 +478,7 @@ bool LibraryTab::autoFixHelper(
   return false;
 }
 
-void LibraryTab::messageApprovalChanged(const SExpression& approval,
+void LibraryTab::setMessageApprovedImpl(const SExpression& approval,
                                         bool approved) noexcept {
   if (mLibrary.setMessageApproved(approval, approved)) {
     mEditor.setManualModificationsMade();

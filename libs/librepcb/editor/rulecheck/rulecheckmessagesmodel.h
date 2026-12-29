@@ -62,6 +62,8 @@ public:
   void setAutofixHandler(AutofixHandler handler) noexcept;
   void setMessages(const RuleCheckMessageList& messages,
                    const QSet<SExpression>& approvals) noexcept;
+  void setMessageApproved(const SExpression& approval, bool approved) noexcept;
+  const RuleCheckMessageList& getMessages() const noexcept { return mMessages; }
   int getUnapprovedCount() const noexcept { return mUnapprovedCount; }
   int getErrorCount() const noexcept { return mErrorCount; }
 
@@ -78,7 +80,7 @@ public:
 signals:
   void unapprovedCountChanged(int count);
   void errorCountChanged(int count);
-  void approvalChanged(const SExpression& approval, bool approved);
+  void approvalRequested(const SExpression& approval, bool approved);
   void highlightRequested(std::shared_ptr<const RuleCheckMessage> msg,
                           bool zoomTo, int windowId);
 

@@ -5,9 +5,14 @@
 #  - Makes LibrePCB using native file dialogs instead of Qt fallback
 export QT_QPA_PLATFORMTHEME=xdgdesktopportal
 
-# Wrapper allowing to bundle both the GUI and the CLI in a single AppImage.
-# If the called AppImage has "cli" in its name, the CLI executable is invoked.
-# If not, the GUI executable is invoked.
+# Wrapper allowing to bundle the GUI, the CLI and the MCP server in a single
+# AppImage:
+#  - If the called AppImage (e.g. a symlink to it) has "mcp" in its name, the
+#    MCP server is invoked.
+#  - If it has "cli" in its name, the CLI executable is invoked.
+#  - If the first argument is "mcp" or "cli", the MCP server or CLI
+#    executable respectively is invoked with the remaining arguments.
+#  - Otherwise, the GUI executable is invoked.
 
 # See https://discourse.appimage.org/t/call-alternative-binary-from-appimage/93.
 
@@ -15,7 +20,13 @@ HERE="$(dirname "$(readlink -f "${0}")")"
 BINARY_NAME=$(basename "$ARGV0")
 
 case $BINARY_NAME in
-  *cli*) exec "$HERE/usr/bin/librepcb-cli" "$@";;
-  *CLI*) exec "$HERE/usr/bin/librepcb-cli" "$@";;
-  *) exec "$HERE/usr/bin/librepcb" "$@";;
+  *mcp*|*MCP*) exec "$HERE/usr/bin/librepcb-mcp" "$@";;
+  *cli*|*CLI*) exec "$HERE/usr/bin/librepcb-cli" "$@";;
 esac
+
+case $1 in
+  mcp) shift; exec "$HERE/usr/bin/librepcb-mcp" "$@";;
+  cli) shift; exec "$HERE/usr/bin/librepcb-cli" "$@";;
+esac
+
+exec "$HERE/usr/bin/librepcb" "$@"

@@ -88,7 +88,7 @@ protected:
                      bool checkOnly);
   template <typename MessageType>
   bool autoFix(const MessageType& msg);
-  void messageApprovalChanged(const SExpression& approval,
+  void setMessageApprovedImpl(const SExpression& approval,
                               bool approved) noexcept override;
   void notifyDerivedUiDataChanged() noexcept override;
 

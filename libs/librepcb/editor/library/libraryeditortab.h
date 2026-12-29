@@ -64,27 +64,31 @@ public:
   ~LibraryEditorTab() noexcept override;
 
   // General Methods
+  LibraryEditor& getEditor() noexcept { return mEditor; }
+  UndoStack& getUndoStack() noexcept { return *mUndoStack; }
+  bool isNewElement() const noexcept;
+  bool isDirty() const noexcept;
+  std::optional<std::pair<RuleCheckMessageList, QSet<SExpression>>>
+      runChecks() noexcept;
+  void setMessageApproved(const SExpression& approval, bool approved) noexcept;
   virtual FilePath getDirectoryPath() const noexcept = 0;
 
   // Operator Overloadings
   LibraryEditorTab& operator=(const LibraryEditorTab& rhs) = delete;
 
 protected:
-  bool isPathOutsideLibDir() const noexcept;
   void updateAgeDays(const QDateTime& created) noexcept;
-  bool hasUnsavedChanges() const noexcept;
   void undoBreakingChanges(const bool& interfaceBroken) noexcept;
   void setWatchedFiles(const TransactionalDirectory& dir,
                        const QSet<QString>& filenames) noexcept;
   virtual void watchedFilesModifiedChanged() noexcept {}
   virtual void reloadFromDisk() {}
   void scheduleChecks() noexcept;
-  void runChecks() noexcept;
   virtual std::optional<std::pair<RuleCheckMessageList, QSet<SExpression>>>
       runChecksImpl() = 0;
   virtual bool autoFixImpl(const std::shared_ptr<const RuleCheckMessage>& msg,
                            bool checkOnly) = 0;
-  virtual void messageApprovalChanged(const SExpression& approval,
+  virtual void setMessageApprovedImpl(const SExpression& approval,
                                       bool approved) noexcept = 0;
   virtual void notifyDerivedUiDataChanged() noexcept = 0;
   QString getWorkspaceSettingsUserName() const noexcept;

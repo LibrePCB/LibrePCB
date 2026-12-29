@@ -91,7 +91,8 @@ std::optional<UnsignedRatio> deserialize(const SExpression& node) {
  ******************************************************************************/
 
 GraphicsExportSettings::GraphicsExportSettings() noexcept
-  : mPageSize(std::nullopt),  // Auto
+  : mRegion(std::nullopt),  // Whole content
+    mPageSize(std::nullopt),  // Auto
     mOrientation(Orientation::Auto),
     mMarginLeft(10000000),  // 10mm
     mMarginTop(10000000),  // 10mm
@@ -101,6 +102,7 @@ GraphicsExportSettings::GraphicsExportSettings() noexcept
     mMirror(false),
     mScale(std::nullopt),  // Fit in page
     mPixmapDpi(600),
+    mPixmapMaxSize(std::nullopt),  // No limit
     mBlackWhite(false),
     mBackgroundColor(Qt::transparent),
     mMinLineWidth(100000),
@@ -304,6 +306,7 @@ QImage GraphicsExportSettings::convertImageColors(QImage img) const noexcept {
 
 GraphicsExportSettings& GraphicsExportSettings::operator=(
     const GraphicsExportSettings& rhs) noexcept {
+  mRegion = rhs.mRegion;
   mPageSize = rhs.mPageSize;
   mOrientation = rhs.mOrientation;
   mMarginLeft = rhs.mMarginLeft;
@@ -314,6 +317,7 @@ GraphicsExportSettings& GraphicsExportSettings::operator=(
   mMirror = rhs.mMirror;
   mScale = rhs.mScale;
   mPixmapDpi = rhs.mPixmapDpi;
+  mPixmapMaxSize = rhs.mPixmapMaxSize;
   mBlackWhite = rhs.mBlackWhite;
   mBackgroundColor = rhs.mBackgroundColor;
   mMinLineWidth = rhs.mMinLineWidth;
@@ -323,6 +327,7 @@ GraphicsExportSettings& GraphicsExportSettings::operator=(
 
 bool GraphicsExportSettings::operator==(
     const GraphicsExportSettings& rhs) const noexcept {
+  if (mRegion != rhs.mRegion) return false;
   if (mPageSize != rhs.mPageSize) return false;
   if (mOrientation != rhs.mOrientation) return false;
   if (mMarginLeft != rhs.mMarginLeft) return false;
@@ -333,6 +338,7 @@ bool GraphicsExportSettings::operator==(
   if (mMirror != rhs.mMirror) return false;
   if (mScale != rhs.mScale) return false;
   if (mPixmapDpi != rhs.mPixmapDpi) return false;
+  if (mPixmapMaxSize != rhs.mPixmapMaxSize) return false;
   if (mBlackWhite != rhs.mBlackWhite) return false;
   if (mBackgroundColor != rhs.mBackgroundColor) return false;
   if (mMinLineWidth != rhs.mMinLineWidth) return false;

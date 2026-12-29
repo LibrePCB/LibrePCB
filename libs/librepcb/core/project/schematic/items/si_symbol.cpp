@@ -24,6 +24,7 @@
 
 #include "../../../library/cmp/component.h"
 #include "../../../library/sym/symbol.h"
+#include "../../../utils/scopeguard.h"
 #include "../../../utils/scopeguardlist.h"
 #include "../../../utils/transform.h"
 #include "../../circuit/circuit.h"
@@ -70,6 +71,13 @@ SI_Symbol::SI_Symbol(Schematic& schematic, const Uuid& uuid,
                            .arg(mSymbVarItem->getSymbolUuid().toStr()));
   }
 
+  // Free the created child objects if the constructor throws, since the
+  // destructor is not called then.
+  auto sg = scopeGuard([this]() {
+    qDeleteAll(mTexts);
+    qDeleteAll(mPins);
+  });
+
   // Add initial texts.
   if (loadInitialTexts) {
     for (const Text& text : getDefaultTexts()) {
@@ -94,9 +102,17 @@ SI_Symbol::SI_Symbol(Schematic& schematic, const Uuid& uuid,
           QString("The symbol pin UUID \"%1\" is defined multiple times.")
               .arg(libPin.getUuid().toStr()));
     }
+    if (!mComponentInstance.getSignalInstance(*item.getSignalUuid())) {
+      throw RuntimeError(
+          __FILE__, __LINE__,
+          QString("The symbol pin \"%1\" is mapped to the inexistent "
+                  "component signal \"%2\".")
+              .arg(libPin.getUuid().toStr(), item.getSignalUuid()->toStr()));
+    }
     SI_SymbolPin* pin = new SI_SymbolPin(*this, libPin, item);  // can throw
     mPins.insert(libPin.getUuid(), pin);
   }
+  sg.dismiss();
 
   // Emit the "attributesChanged" signal when the schematic or component
   // instance has emitted it.
