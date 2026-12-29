@@ -215,9 +215,8 @@ std::unique_ptr<GraphicsLayerList> GraphicsLayerList::libraryLayers(
   std::unique_ptr<GraphicsLayerList> l(new GraphicsLayerList(ws));
   const ColorScheme& sch = ws ? ws->schematicColorSchemes.getActive()
                               : BaseColorScheme::schematicLibrePcbLight();
-  const ColorScheme& brd = ws
-      ? ws->boardColorSchemes.getActive()
-      : BaseColorScheme::schematicLibrePcbLight();  // TODO
+  const ColorScheme& brd = ws ? ws->boardColorSchemes.getActive()
+                              : BaseColorScheme::boardLibrePcbDark();
 
   // Add all required schematic layers.
   l->add(sch, ColorRole::schematicReferences(), true, true);
