@@ -998,12 +998,6 @@ bool BoardEditorState_Select::processGraphicsSceneRightMouseButtonReleased(
           scene->selectNetSegment(netline->getNetLine().getNetSegment());
         },
         EditorCommand::ActionFlag::DoubleClickShortcut));
-    mb.addSeparator();
-    mb.addAction(
-        cmd.traceMeasureLength.createAction(&menu, this, [this, netline]() {
-          netline->setSelected(true);
-          measureSelectedItems(netline->getNetLine());
-        }));
   } else if (auto netpoint =
                  std::dynamic_pointer_cast<BGI_NetPoint>(selectedItem)) {
     const Point pos = netpoint->getNetPoint().getPosition();
@@ -1022,17 +1016,6 @@ bool BoardEditorState_Select::processGraphicsSceneRightMouseButtonReleased(
         &menu, this, [this]() { snapSelectedItemsToGrid(); });
     aSnap->setEnabled(!pos.isOnGrid(getGridInterval()));
     mb.addAction(aSnap);
-    if (!netpoint->getNetPoint().getNetLines().isEmpty()) {
-      mb.addSeparator();
-      BI_NetLine* netline = *netpoint->getNetPoint().getNetLines().begin();
-      mb.addAction(cmd.traceMeasureLength.createAction(
-          &menu, this, [this, scene, netline]() {
-            if (auto item = scene->getNetLines().value(netline)) {
-              item->setSelected(true);
-            }
-            measureSelectedItems(*netline);
-          }));
-    }
   } else if (auto via = std::dynamic_pointer_cast<BGI_Via>(selectedItem)) {
     const Point pos = via->getVia().getPosition();
     mb.addAction(
@@ -1804,90 +1787,6 @@ bool BoardEditorState_Select::findZoneVerticesAtPosition(
   mSelectedZone = nullptr;
   mSelectedZoneVertices.clear();
   return false;
-}
-
-bool BoardEditorState_Select::measureSelectedItems(
-    const BI_NetLine& netline) noexcept {
-  BoardGraphicsScene* scene = getActiveBoardScene();
-  if (!scene) return false;
-
-  // Store UUIDs of visited netlines
-  QSet<Uuid> visitedNetLines;
-  visitedNetLines.insert(netline.getUuid());
-
-  // Get the netline length. Then traverse the selected netlines first in one
-  // direction, then in the other direction.
-  UnsignedLength totalLength = netline.getLength();
-  try {
-    measureLengthInDirection(*scene, false, netline, visitedNetLines,
-                             totalLength);  // can throw
-    measureLengthInDirection(*scene, true, netline, visitedNetLines,
-                             totalLength);  // can throw
-  } catch (const Exception& e) {
-    QMessageBox::critical(parentWidget(), tr("Error"), e.getMsg());
-    return false;
-  }
-
-  // Query the total number of selected netlines
-  BoardSelectionQuery query(*scene, true);
-  query.addSelectedNetLines();
-  int totalSelectedNetlines = query.getNetLines().size();
-
-  // Show result
-  QLocale locale;
-  QString title = tr("Measurement Result");
-  QString text =
-      tr("Total length of %n trace segment(s): %2 mm / %3 in", "",
-         visitedNetLines.count())
-          .arg(Toolbox::floatToString(totalLength->toMm(), 6, locale),
-               Toolbox::floatToString(totalLength->toInch(), 6, locale));
-  if (totalSelectedNetlines == visitedNetLines.count()) {
-    QMessageBox::information(parentWidget(), title, text);
-  } else {
-    text += "\n\n" +
-        tr("WARNING: There are %1 trace segments selected, but "
-           "not all of them are connected!")
-            .arg(totalSelectedNetlines);
-    QMessageBox::warning(parentWidget(), title, text);
-  }
-
-  return true;
-}
-
-void BoardEditorState_Select::measureLengthInDirection(
-    BoardGraphicsScene& scene, bool directionBackwards,
-    const BI_NetLine& netline, QSet<Uuid>& visitedNetLines,
-    UnsignedLength& totalLength) {
-  const BI_NetLineAnchor* currentAnchor =
-      directionBackwards ? &netline.getP1() : &netline.getP2();
-
-  for (;;) {
-    const BI_NetLine* nextNetline = nullptr;
-    for (BI_NetLine* nl : currentAnchor->getNetLines()) {
-      // Don't visit a netline twice
-      if (visitedNetLines.contains(nl->getUuid())) {
-        continue;
-      }
-      // Only visit selected netlines
-      BGI_NetLine* item = scene.getNetLines().value(nl).get();
-      if (item && item->isSelected()) {
-        if (nextNetline != nullptr) {
-          // There's already another connected and selected netline
-          throw LogicError(__FILE__, __LINE__,
-                           tr("Selected trace segments may not branch!"));
-        }
-
-        totalLength += nl->getLength();
-        nextNetline = nl;
-        visitedNetLines.insert(nl->getUuid());
-      }
-    }
-    if (nextNetline != nullptr) {
-      currentAnchor = nextNetline->getOtherPoint(*currentAnchor);
-    } else {
-      break;
-    }
-  }
 }
 
 bool BoardEditorState_Select::openPropertiesDialog(

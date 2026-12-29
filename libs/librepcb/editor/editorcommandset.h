@@ -1844,7 +1844,8 @@ public:
       {},
       &categoryContextMenu,
   };
-  EditorCommand traceMeasureLength{
+  // Not used anymore, just kept here to not loose the translations.
+  EditorCommand _traceMeasureLength{
       "trace_measure_length",  // clang-format break
       QT_TR_NOOP("Measure Selected Segments Length"),
       QT_TR_NOOP("Measure the total length of all selected trace segments"),
