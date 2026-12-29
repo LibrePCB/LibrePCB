@@ -56,7 +56,7 @@ CmdPackageModelRemove::~CmdPackageModelRemove() noexcept {
 bool CmdPackageModelRemove::performExecute() {
   mFileContent = mPackage.getDirectory().readIfExists(mModel->getFileName());
 
-  mIndex = mPackage.getModels().indexOf(mModel.get());
+  mIndex = mPackage.getModels().indexOf(mModel.get()).value_or(-1);
   if (mIndex < 0) throw LogicError(__FILE__, __LINE__, "Element not in list.");
 
   for (auto fptIt = mPackage.getFootprints().begin();

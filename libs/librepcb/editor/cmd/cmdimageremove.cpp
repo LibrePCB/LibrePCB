@@ -68,7 +68,7 @@ bool CmdImageRemove::performExecute() {
   }
 
   // Memorize current image index.
-  mIndex = mList.indexOf(mImage.get());
+  mIndex = mList.indexOf(mImage.get()).value_or(-1);
   if (mIndex < 0) throw LogicError(__FILE__, __LINE__, "Element not in list.");
 
   performRedo();  // can throw

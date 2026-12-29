@@ -185,7 +185,6 @@ void PackageModelListModel::trigger(int index,
 
   try {
     if (a == ui::PackageModelAction::MoveUp) {
-      const int index = mPackage->getModels().indexOf(obj.get());
       execCmd(
           new CmdPackageModelsSwap(mPackage->getModels(), index, index - 1));
     } else if (a == ui::PackageModelAction::Browse) {

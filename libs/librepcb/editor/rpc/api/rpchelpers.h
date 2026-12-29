@@ -480,13 +480,13 @@ bool updateListItem(UndoStackTransaction& transaction,
                     const SExpression& node, LayerScope scope) {
   auto obj = std::make_shared<T>(node);  // can throw
   sanitizeItem(*obj, scope);  // can throw
-  const int index = list.indexOf(obj->getUuid());
-  if (index < 0) {
+  const std::optional<int> index = list.indexOf(obj->getUuid());
+  if (!index) {
     return false;
   }
   transaction.append(
-      new CmdListElementRemove<T, P, E...>(list, list.at(index).get()));
-  transaction.append(new CmdListElementInsert<T, P, E...>(list, obj, index));
+      new CmdListElementRemove<T, P, E...>(list, list.at(*index).get()));
+  transaction.append(new CmdListElementInsert<T, P, E...>(list, obj, *index));
   return true;
 }
 

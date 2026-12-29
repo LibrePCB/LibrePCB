@@ -66,7 +66,9 @@ bool CmdAssemblyVariantRemove::performExecute() {
   }
 
   // Memorize index.
-  mIndex = mCircuit.getAssemblyVariants().indexOf(mAssemblyVariant.get());
+  mIndex = mCircuit.getAssemblyVariants()
+               .indexOf(mAssemblyVariant.get())
+               .value_or(-1);
   Q_ASSERT(mIndex >= 0);
 
   performRedo();  // can throw
