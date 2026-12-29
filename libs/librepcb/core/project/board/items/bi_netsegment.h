@@ -84,6 +84,15 @@ public:
   /// @return The net name or the fallback.
   QString getNetNameToDisplay(bool fallback = false) const noexcept;
 
+  /**
+   * @brief Determine the length of the longest path through this net segment
+   *
+   * @return  The length of the longest path, or `std::nullopt` if this net
+   *          segment contains no net lines at all, or contains a loop (then
+   *          the longest path is not determinable with reasonable effort).
+   */
+  std::optional<Length> calcLongestPathLength() const noexcept;
+
   bool isUsed() const noexcept;
 
   // Setters

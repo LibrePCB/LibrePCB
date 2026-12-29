@@ -2264,6 +2264,9 @@ QString BoardEditorState_Select::processSelection(
   InfoBoxValue<Length> width;  // Trace, polygon line, text stroke
   InfoBoxValue<Length> drill;  // Hole, via drill
   InfoBoxValue<Length> size;  // Via size
+  std::optional<Length> traceLength;  // Total length of selected traces
+  std::optional<Length> pathMin;  // Shortest of the longest net segment paths
+  std::optional<Length> pathMax;  // Longest of the longest net segment paths
   std::optional<Point> position;
   QSet<const NetSignal*> crossProbeNets;
   QSet<const ComponentInstance*> crossProbeComponents;
@@ -2364,16 +2367,33 @@ QString BoardEditorState_Select::processSelection(
         layer.setMultiple();
       }
     }
+    QHash<const BI_NetSegment*, int> netSegments;  // Selected net lines count
+    if (!query.getNetLines().isEmpty()) {
+      traceLength = Length(0);
+    }
     for (const BI_NetLine* nl : query.getNetLines()) {
       net.add(nl->getNetSegment().getNetSignal());  // Can be nullptr
+      ++netSegments[&nl->getNetSegment()];
       layer.add(&nl->getLayer());
       width.add(*nl->getWidth());
+      *traceLength += *nl->getLength();
       if (auto n = nl->getNetSegment().getNetSignal()) {
         crossProbeNets.insert(n);
       }
-      if ((crossProbeNets.count() ==
-           mContext.project.getCircuit().getNetSignals().count()) &&
-          layer.hasMultiple() && width.hasMultiple()) {
+    }
+    // If only complete, loop-free net segments are selected, also determine
+    // the shortest and longest of their longest paths.
+    for (auto it = netSegments.begin(); it != netSegments.end(); it++) {
+      const std::optional<Length> len =
+          (it.value() == it.key()->getNetLines().count())
+          ? it.key()->calcLongestPathLength()
+          : std::nullopt;
+      if (len) {
+        pathMin = std::min(pathMin.value_or(*len), *len);
+        pathMax = std::max(pathMax.value_or(*len), *len);
+      } else {
+        pathMin = std::nullopt;
+        pathMax = std::nullopt;
         break;
       }
     }
@@ -2389,10 +2409,11 @@ QString BoardEditorState_Select::processSelection(
   // Build key/value pairs for selected objects.
   QVector<std::pair<QString, QString>> keyValues;
   const LengthUnit& unit = getLengthUnit();
-  auto formatLength = [&unit](const Length& l) {
-    return Toolbox::floatToString(unit.convertToUnit(l),
-                                  unit.getReasonableNumberOfDecimals() + 1,
-                                  QLocale());
+  auto formatLength = [&unit](const Length& l, int addDecimals = 1) {
+    return Toolbox::floatToString(
+        unit.convertToUnit(l),
+        std::max(unit.getReasonableNumberOfDecimals() + addDecimals, 0),
+        QLocale());
   };
   auto appendNet = [&](std::optional<const NetSignal*> v) {
     keyValues.append(std::make_pair(tr("Net"), (*v) ? *(*v)->getName() : "✖"));
@@ -2478,6 +2499,27 @@ QString BoardEditorState_Select::processSelection(
     keyValues.append(std::make_pair(
         tr("Width"),
         QString("%1 %2").arg(formatLength(*v), unit.toShortStringTr())));
+  }
+  if (traceLength) {
+    keyValues.append(
+        std::make_pair(tr("Length"),
+                       QString("%1 %2").arg(formatLength(*traceLength, -1),
+                                            unit.toShortStringTr())));
+  }
+  if (pathMin && (pathMin != pathMax)) {
+    keyValues.append(
+        std::make_pair(tr("Path Min"),
+                       QString("%1 %2").arg(formatLength(*pathMin, -1),
+                                            unit.toShortStringTr())));
+    keyValues.append(
+        std::make_pair(tr("Path Max"),
+                       QString("%1 %2").arg(formatLength(*pathMax, -1),
+                                            unit.toShortStringTr())));
+  } else if (pathMax && (pathMax != traceLength)) {
+    keyValues.append(
+        std::make_pair(tr("Path"),
+                       QString("%1 %2").arg(formatLength(*pathMax, -1),
+                                            unit.toShortStringTr())));
   }
   if (auto v = drill.get()) {
     keyValues.append(std::make_pair(

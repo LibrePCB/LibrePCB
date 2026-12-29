@@ -68,6 +68,45 @@ QString BI_NetSegment::getNetNameToDisplay(bool fallback) const noexcept {
                     : (fallback ? tr("(no net)") : QString());
 }
 
+std::optional<Length> BI_NetSegment::calcLongestPathLength() const noexcept {
+  if (mNetLines.isEmpty()) {
+    return std::nullopt;  // There is no path at all.
+  }
+
+  // Determine the distance of each anchor to the given start anchor, assuming
+  // there are no loops (then every anchor is reached exactly once).
+  auto getDistances = [](const BI_NetLineAnchor& start) {
+    QHash<const BI_NetLineAnchor*, Length> distances{{&start, Length(0)}};
+    QVector<const BI_NetLineAnchor*> queue{&start};
+    while (!queue.isEmpty()) {
+      const BI_NetLineAnchor* anchor = queue.takeLast();
+      const Length distance = distances.value(anchor);
+      for (const BI_NetLine* netLine : anchor->getNetLines()) {
+        const BI_NetLineAnchor* next = netLine->getOtherPoint(*anchor);
+        if (!distances.contains(next)) {
+          distances.insert(next, distance + netLine->getLength());
+          queue.append(next);
+        }
+      }
+    }
+    return distances;
+  };
+
+  // Since net segments are always connected, they are loop-free exactly if
+  // they contain one net line less than anchors.
+  auto distances = getDistances(mNetLines.first()->getP1());
+  if (mNetLines.count() != (distances.count() - 1)) {
+    return std::nullopt;
+  }
+
+  // Double sweep algorithm: The anchor with the highest distance to an
+  // arbitrary anchor is an endpoint of the longest path, thus a second sweep
+  // starting from there leads to its length.
+  const auto otherEnd = std::max_element(distances.begin(), distances.end());
+  distances = getDistances(*otherEnd.key());
+  return *std::max_element(distances.begin(), distances.end());
+}
+
 bool BI_NetSegment::isUsed() const noexcept {
   return ((!mVias.isEmpty()) || (!mNetPoints.isEmpty()) ||
           (!mNetLines.isEmpty()));
