@@ -29,6 +29,9 @@
 
 #include <QtCore>
 
+#include <memory>
+#include <optional>
+
 /*******************************************************************************
  *  Namespace / Forward Declarations
  ******************************************************************************/
@@ -146,6 +149,39 @@ using ComponentSymbolVariantList =
     SerializableObjectList<ComponentSymbolVariant,
                            ComponentSymbolVariantListNameProvider,
                            ComponentSymbolVariant::Event>;
+
+/*******************************************************************************
+ *  Class ComponentSymbolVariantListHelpers
+ ******************************************************************************/
+
+class ComponentSymbolVariantListHelpers {
+public:
+  ComponentSymbolVariantListHelpers() = delete;  // disable instantiation
+
+  /**
+   * @brief Determine the most suitable symbol variant out of a list
+   *
+   * Intended to preselect a reasonable symbol variant when adding a component
+   * to a schematic, see https://github.com/LibrePCB/LibrePCB/issues/1797.
+   *
+   * @param list          Symbol variants to choose from.
+   * @param usedUuids     Symbol variants which are already used in the
+   *                      project. Highest priority, to keep the project
+   *                      consistent.
+   * @param lastUsedUuid  Symbol variant which the user has manually chosen the
+   *                      last time, if any. Second highest priority.
+   * @param normOrder     Preferred norms in descending priority, e.g. the
+   *                      norms configured in the project followed by the norms
+   *                      configured in the workspace. Compared case
+   *                      insensitive and ignoring special characters.
+   *
+   * @return  The determined symbol variant, or `nullptr` if the passed list is
+   *          empty. If no criteria matches, the first variant is returned.
+   */
+  static std::shared_ptr<const ComponentSymbolVariant> determineDefault(
+      const ComponentSymbolVariantList& list, const QSet<Uuid>& usedUuids,
+      const std::optional<Uuid>& lastUsedUuid, QStringList normOrder) noexcept;
+};
 
 /*******************************************************************************
  *  End of File

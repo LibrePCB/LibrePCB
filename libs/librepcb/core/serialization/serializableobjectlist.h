@@ -199,6 +199,14 @@ public:
   bool isEmpty() const noexcept { return mObjects.empty(); }
   int count() const noexcept { return mObjects.count(); }
   const QVector<std::shared_ptr<T>>& values() noexcept { return mObjects; }
+  QVector<std::shared_ptr<const T>> values() const noexcept {
+    QVector<std::shared_ptr<const T>> objects;
+    objects.reserve(mObjects.count());
+    for (const std::shared_ptr<T>& obj : mObjects) {
+      objects.append(std::const_pointer_cast<const T>(obj));
+    }
+    return objects;
+  }
   std::vector<Uuid> getUuids() const noexcept {
     std::vector<Uuid> uuids;
     uuids.reserve(mObjects.count());

@@ -123,7 +123,6 @@ public:
   std::shared_ptr<const ComponentSignal> getSignalOfPin(const Uuid& symbVar,
                                                         const Uuid& item,
                                                         const Uuid& pin) const;
-  int getSymbolVariantIndexByNorm(const QStringList& normOrder) const noexcept;
   std::shared_ptr<ComponentSymbolVariantItem> getSymbVarItem(
       const Uuid& symbVar, const Uuid& item);
   std::shared_ptr<const ComponentSymbolVariantItem> getSymbVarItem(
@@ -153,7 +152,6 @@ protected:  // Methods
 private:  // Methods
   Component(std::unique_ptr<TransactionalDirectory> directory,
             const SExpression& root);
-  static QString cleanNorm(QString norm) noexcept;
 
 private:  // Data
   bool mSchematicOnly;  ///< if true, this component is schematic-only (no

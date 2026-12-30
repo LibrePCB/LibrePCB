@@ -22,7 +22,7 @@
  ******************************************************************************/
 #include "serialization.h"
 
-#include <QString>
+#include <QtCore>
 
 /*******************************************************************************
  *  Namespace
@@ -60,6 +60,26 @@ QString serializeToString(const QString& obj) noexcept {
 template <>
 std::optional<QString> deserialize(QStringView str) noexcept {
   return str.toString();
+}
+
+template <>
+QString serializeToString(const QSize& obj) noexcept {
+  return QString("%1x%2").arg(obj.width()).arg(obj.height());
+}
+
+template <>
+std::optional<QSize> deserialize(QStringView str) noexcept {
+  const QList<QStringView> tokens = str.split(QChar('x'));
+  if (tokens.count() != 2) {
+    return std::nullopt;
+  }
+  bool widthOk = false, heightOk = false;
+  const int width = tokens.at(0).toInt(&widthOk);
+  const int height = tokens.at(1).toInt(&heightOk);
+  if ((!widthOk) || (!heightOk) || (width < 0) || (height < 0)) {
+    return std::nullopt;
+  }
+  return QSize(width, height);
 }
 
 /*******************************************************************************

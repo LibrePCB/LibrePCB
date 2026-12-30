@@ -112,7 +112,7 @@ TEST_F(AddComponentDialogTest, testAddMore) {
   const bool newValue = false;
 
   {
-    AddComponentDialog dialog(*mWsDb, settings, {}, {});
+    AddComponentDialog dialog(*mWsDb, settings, {}, {}, nullptr);
 
     // Check the default value.
     QCheckBox& cbx = TestHelpers::getChild<QCheckBox>(dialog, "cbxAddMore");
@@ -126,7 +126,7 @@ TEST_F(AddComponentDialogTest, testAddMore) {
 
   // Check if the setting is saved and restored automatically.
   {
-    AddComponentDialog dialog(*mWsDb, settings, {}, {});
+    AddComponentDialog dialog(*mWsDb, settings, {}, {}, nullptr);
     QCheckBox& cbx = TestHelpers::getChild<QCheckBox>(dialog, "cbxAddMore");
     EXPECT_EQ(newValue, cbx.isChecked());
     EXPECT_EQ(newValue, dialog.getAutoOpenAgain());
@@ -196,7 +196,7 @@ TEST_F(AddComponentDialogTest, testChooseComponentDevice) {
 
   // Create dialog
   WorkspaceSettings settings;
-  AddComponentDialog dialog(*mWsDb, settings, {}, {});
+  AddComponentDialog dialog(*mWsDb, settings, {}, {}, nullptr);
   QTreeView& catView =
       TestHelpers::getChild<QTreeView>(dialog, "treeCategories");
   QTreeWidget& cmpView =
@@ -278,7 +278,7 @@ TEST_F(AddComponentDialogTest, testSetNormOrder) {
 
   // Create dialog
   WorkspaceSettings settings;
-  AddComponentDialog dialog(*mWsDb, settings, {}, {"NORM"});
+  AddComponentDialog dialog(*mWsDb, settings, {}, {"NORM"}, nullptr);
   QTreeView& catView =
       TestHelpers::getChild<QTreeView>(dialog, "treeCategories");
   QTreeWidget& cmpView =
@@ -301,6 +301,107 @@ TEST_F(AddComponentDialogTest, testSetNormOrder) {
   EXPECT_EQ("var 1", cbxSymbVar.currentText().toStdString());
 }
 
+// https://github.com/LibrePCB/LibrePCB/issues/1797
+TEST_F(AddComponentDialogTest, testPreselectedSymbolVariant) {
+  // - cat 1
+  //   - cmp 1
+  int catId = mWriter->addCategory<ComponentCategory>(
+      0, toAbs("cat1"), uuid(1), version("0.1"), false, std::nullopt);
+  mWriter->addTranslation<ComponentCategory>(catId, "", ElementName("cat 1"),
+                                             std::nullopt, std::nullopt);
+  int cmpId = mWriter->addElement<Component>(0, toAbs(uuid(2).toStr()), uuid(2),
+                                             version("0.1"), false, QString());
+  mWriter->addTranslation<Component>(cmpId, "", ElementName("cmp 1"),
+                                     std::nullopt, std::nullopt);
+  mWriter->addToCategory<Component>(cmpId, uuid(1));
+
+  // Create component with three symbol variants
+  TransactionalDirectory cmpDir(mFs, uuid(2).toStr());
+  Component cmp(uuid(2), version("0.1"), "", QDateTime::currentDateTime(),
+                ElementName("cmp 1"), "", "");
+  cmp.getSymbolVariants().append(std::make_shared<ComponentSymbolVariant>(
+      uuid(3), "", ElementName("var 1"), ""));
+  cmp.getSymbolVariants().append(std::make_shared<ComponentSymbolVariant>(
+      uuid(4), "IEC 60617", ElementName("var 2"), ""));
+  cmp.getSymbolVariants().append(std::make_shared<ComponentSymbolVariant>(
+      uuid(5), "IEEE 315", ElementName("var 3"), ""));
+  cmp.saveTo(cmpDir);
+
+  // Save everything to disk
+  mFs->save();
+
+  // Helper to select the component and return the preselected symbol variant
+  auto getPreselectedSymbVar = [](AddComponentDialog& dialog) {
+    QTreeView& catView =
+        TestHelpers::getChild<QTreeView>(dialog, "treeCategories");
+    QTreeWidget& cmpView =
+        TestHelpers::getChild<QTreeWidget>(dialog, "treeComponents");
+    catView.setCurrentIndex(catView.model()->index(0, 0));
+    cmpView.setCurrentIndex(cmpView.model()->index(0, 0));
+    return TestHelpers::getChild<QComboBox>(dialog, "cbxSymbVar")
+        .currentText()
+        .toStdString();
+  };
+
+  WorkspaceSettings settings;
+  settings.libraryNormOrder.set({"IEEE 315"});
+
+  // Without any norms configured, the first variant is preselected.
+  {
+    WorkspaceSettings emptySettings;
+    AddComponentDialog dialog(*mWsDb, emptySettings, {}, {}, nullptr);
+    EXPECT_EQ("var 1", getPreselectedSymbVar(dialog));
+  }
+
+  // If no variant matches the project norm, the workspace norm is used.
+  {
+    AddComponentDialog dialog(*mWsDb, settings, {}, {"DIN 40900"}, nullptr);
+    EXPECT_EQ("var 3 [IEEE 315]", getPreselectedSymbVar(dialog));
+  }
+
+  // The project norm has priority over the workspace norm. In addition, the
+  // norms are compared case insensitive and ignoring special characters.
+  {
+    AddComponentDialog dialog(*mWsDb, settings, {}, {"iec-60617"}, nullptr);
+    EXPECT_EQ("var 2 [IEC 60617]", getPreselectedSymbVar(dialog));
+  }
+
+  // A variant which is already used in the project has the highest priority.
+  {
+    auto getUsedSymbVars = [this](const Uuid& libCmp) {
+      return (libCmp == uuid(2)) ? QSet<Uuid>{uuid(5)} : QSet<Uuid>();
+    };
+    AddComponentDialog dialog(*mWsDb, settings, {}, {"IEC 60617"},
+                              getUsedSymbVars);
+    EXPECT_EQ("var 3 [IEEE 315]", getPreselectedSymbVar(dialog));
+  }
+
+  // A manually chosen variant is memorized for the next time.
+  {
+    AddComponentDialog dialog(*mWsDb, settings, {}, {"IEC 60617"},
+                              [](const Uuid&) { return QSet<Uuid>(); });
+    EXPECT_EQ("var 2 [IEC 60617]", getPreselectedSymbVar(dialog));
+    TestHelpers::getChild<QComboBox>(dialog, "cbxSymbVar").setCurrentIndex(0);
+    TestHelpers::getChild<QDialogButtonBox>(dialog, "buttonBox")
+        .button(QDialogButtonBox::Ok)
+        ->click();
+  }
+  {
+    AddComponentDialog dialog(*mWsDb, settings, {}, {"IEC 60617"},
+                              [](const Uuid&) { return QSet<Uuid>(); });
+    EXPECT_EQ("var 1", getPreselectedSymbVar(dialog));
+  }
+
+  // But a variant already used in the project still has a higher priority.
+  {
+    auto getUsedSymbVars = [this](const Uuid& libCmp) {
+      return (libCmp == uuid(2)) ? QSet<Uuid>{uuid(4)} : QSet<Uuid>();
+    };
+    AddComponentDialog dialog(*mWsDb, settings, {}, {}, getUsedSymbVars);
+    EXPECT_EQ("var 2 [IEC 60617]", getPreselectedSymbVar(dialog));
+  }
+}
+
 TEST_F(AddComponentDialogTest, testSearch) {
   int cmpId = mWriter->addElement<Component>(0, toAbs("cmp1"), uuid(1),
                                              version("0.1"), false, QString());
@@ -313,7 +414,7 @@ TEST_F(AddComponentDialogTest, testSearch) {
 
   // Create dialog
   WorkspaceSettings settings;
-  AddComponentDialog dialog(*mWsDb, settings, {}, {});
+  AddComponentDialog dialog(*mWsDb, settings, {}, {}, nullptr);
   QLineEdit& edtSearch = TestHelpers::getChild<QLineEdit>(dialog, "edtSearch");
   QTreeWidget& cmpView =
       TestHelpers::getChild<QTreeWidget>(dialog, "treeComponents");

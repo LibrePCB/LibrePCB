@@ -23,6 +23,7 @@
 #include "uuid.h"
 
 #include "../exceptions.h"
+#include "../serialization/serialization.h"
 #include "../serialization/sexpression.h"
 
 #include <QRegularExpressionValidator>
@@ -132,6 +133,16 @@ std::optional<Uuid> Uuid::tryFromString(const QString& str) noexcept {
 /*******************************************************************************
  *  Non-Member Functions
  ******************************************************************************/
+
+template <>
+QString serializeToString(const Uuid& obj) noexcept {
+  return obj.toStr();
+}
+
+template <>
+std::optional<Uuid> deserialize(QStringView str) noexcept {
+  return Uuid::tryFromString(str.toString());
+}
 
 template <>
 std::unique_ptr<SExpression> serialize(const Uuid& obj) {

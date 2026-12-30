@@ -22,6 +22,7 @@
  ******************************************************************************/
 #include "addcomponentdialog.h"
 
+#include "../clientsettings.h"
 #include "../editorcommandset.h"
 #include "../graphics/graphicslayerlist.h"
 #include "../graphics/graphicsscene.h"
@@ -68,12 +69,14 @@ AddComponentDialog::AddComponentDialog(const WorkspaceLibraryDb& db,
                                        const WorkspaceSettings& settings,
                                        const QStringList& localeOrder,
                                        const QStringList& normOrder,
+                                       GetUsedSymbVarsCallback getUsedSymbVars,
                                        QWidget* parent)
   : QDialog(parent),
     mDb(db),
     mSettings(settings),
     mLocaleOrder(localeOrder),
     mNormOrder(normOrder),
+    mGetUsedSymbVars(getUsedSymbVars),
     mUi(new Ui::AddComponentDialog),
     mComponentPreviewScene(new GraphicsScene()),
     mDevicePreviewScene(new GraphicsScene()),
@@ -82,6 +85,7 @@ AddComponentDialog::AddComponentDialog(const WorkspaceLibraryDb& db,
         mDb, mLocaleOrder,
         CategoryTreeModelLegacy::Filter::CmpCatWithComponents)),
     mPartToolTip(new PartInformationToolTip(mSettings, this)),
+    mClientSettings(new ClientSettings({"add_component_dialog"})),
     mPartInfoProgress(0),
     mUpdatePartInformationScheduled(false),
     mUpdatePartInformationDownloadStart(0),
@@ -247,14 +251,21 @@ AddComponentDialog::AddComponentDialog(const WorkspaceLibraryDb& db,
   setSelectedComponent(nullptr);
 
   // Restore client settings.
-  QSettings clientSettings;
-  mUi->cbxAddMore->setChecked(
-      clientSettings
-          .value("schematic_editor/add_component_dialog/add_more", true)
-          .toBool());
+  const QSettings oldSettings;  // Migration of old keys, remove some day.
+  std::optional<bool> addMore = mClientSettings->get<bool>("add_more");
+  if (!addMore) {
+    addMore = oldSettings
+                  .value("schematic_editor/add_component_dialog/add_more", true)
+                  .toBool();
+  }
+  mUi->cbxAddMore->setChecked(addMore.value_or(true));
   QSize windowSize =
-      clientSettings.value("schematic_editor/add_component_dialog/window_size")
-          .toSize();
+      mClientSettings->get<QSize>("window_size").value_or(QSize());
+  if (windowSize.isEmpty()) {
+    windowSize =
+        oldSettings.value("schematic_editor/add_component_dialog/window_size")
+            .toSize();
+  }
   if (!windowSize.isEmpty()) {
     resize(windowSize);
   }
@@ -264,12 +275,8 @@ AddComponentDialog::AddComponentDialog(const WorkspaceLibraryDb& db,
 }
 
 AddComponentDialog::~AddComponentDialog() noexcept {
-  // Save client settings.
-  QSettings clientSettings;
-  clientSettings.setValue("schematic_editor/add_component_dialog/add_more",
-                          mUi->cbxAddMore->isChecked());
-  clientSettings.setValue("schematic_editor/add_component_dialog/window_size",
-                          size());
+  mClientSettings->set("add_more", mUi->cbxAddMore->isChecked());
+  mClientSettings->set("window_size", size());
 }
 
 /*******************************************************************************
@@ -811,6 +818,7 @@ void AddComponentDialog::setSelectedComponent(
   setSelectedDevice(nullptr);
   setSelectedSymbVar(nullptr);
   mSelectedComponent = cmp;
+  mPreselectedSymbVar = nullptr;
 
   if (mSelectedComponent) {
     mUi->lblCompName->setText(*cmp->getNames().value(mLocaleOrder));
@@ -824,9 +832,11 @@ void AddComponentDialog::setSelectedComponent(
       }
       mUi->cbxSymbVar->addItem(text, symbVar.getUuid().toStr());
     }
-    if (!cmp->getSymbolVariants().isEmpty()) {
-      mUi->cbxSymbVar->setCurrentIndex(
-          qMax(0, cmp->getSymbolVariantIndexByNorm(mNormOrder)));
+    mPreselectedSymbVar = determinePreselectedSymbVar(*cmp);
+    if (mPreselectedSymbVar) {
+      mUi->cbxSymbVar->setCurrentIndex(cmp->getSymbolVariants()
+                                           .indexOf(mPreselectedSymbVar.get())
+                                           .value_or(0));
     }
   }
 
@@ -1015,12 +1025,35 @@ void AddComponentDialog::updatePartsInformation(int downloadDelayMs) noexcept {
   PartInformationProvider::instance().requestScheduledParts();
 }
 
+std::shared_ptr<const ComponentSymbolVariant>
+    AddComponentDialog::determinePreselectedSymbVar(
+        const Component& cmp) const noexcept {
+  // Since the project norms have a higher priority than the workspace norms,
+  // they are simply listed first in the passed norm order.
+  return ComponentSymbolVariantListHelpers::determineDefault(
+      cmp.getSymbolVariants(),
+      mGetUsedSymbVars ? mGetUsedSymbVars(cmp.getUuid()) : QSet<Uuid>(),
+      mClientSettings->get<Uuid>(
+          QString("component/%1/symbol_variant").arg(cmp.getUuid().toStr())),
+      mNormOrder + mSettings.libraryNormOrder.get());
+}
+
 void AddComponentDialog::accept() noexcept {
   if ((!mSelectedComponent) || (!mSelectedSymbVar)) {
     QMessageBox::information(
         this, tr("Invalid Selection"),
         tr("Please select a component and a symbol variant."));
     return;
+  }
+
+  // Only if the user has manually changed to another symbol variant, memorize
+  // it in client setting for the current component.
+  if (mGetUsedSymbVars && mSelectedComponent && mSelectedSymbVar &&
+      mPreselectedSymbVar &&
+      (mSelectedSymbVar->getUuid() != mPreselectedSymbVar->getUuid())) {
+    mClientSettings->set(QString("component/%1/symbol_variant")
+                             .arg(mSelectedComponent->getUuid().toStr()),
+                         mSelectedSymbVar->getUuid());
   }
 
   QDialog::accept();
