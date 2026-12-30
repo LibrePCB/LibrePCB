@@ -223,7 +223,11 @@ bool ProjectAttributeLookup::query(const AssemblyVariant& av,
     value = *av.getName();
     return true;
   } else if (key == QLatin1String("VARIANT_INDEX")) {
-    value = QString::number(circuit.getAssemblyVariants().indexOf(&av));
+    if (auto index = circuit.getAssemblyVariants().indexOf(&av)) {
+      value = QString::number(*index);
+    } else {
+      value = QString();
+    }
     return true;
   }
   return false;

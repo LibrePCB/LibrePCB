@@ -433,13 +433,22 @@ void SchematicEditorState_AddComponent::startAddingComponent(
         mAddComponentDialog->setLocaleOrder(mContext.project.getLocaleOrder());
         mAddComponentDialog->setNormOrder(mContext.project.getNormOrder());
       } else {
+        auto getUsedSymbVars = [&prj = mContext.project](const Uuid& libCmp) {
+          QSet<Uuid> symbVars;
+          for (const auto* inst : prj.getCircuit().getComponentInstances()) {
+            if (inst->getLibComponent().getUuid() == libCmp) {
+              symbVars.insert(inst->getSymbolVariant().getUuid());
+            }
+          }
+          return symbVars;
+        };
         // Warning: Do not pass parentWidget() as the parent QWidget because
         // it breaks the mouse cursor after closing the dialog (it stucks with
         // the default pointer)!
         mAddComponentDialog.reset(new AddComponentDialog(
             mContext.workspace.getLibraryDb(), mContext.workspace.getSettings(),
-            mContext.project.getLocaleOrder(),
-            mContext.project.getNormOrder()));
+            mContext.project.getLocaleOrder(), mContext.project.getNormOrder(),
+            getUsedSymbVars));
       }
       if (!searchTerm.isEmpty()) {
         mAddComponentDialog->selectComponentByKeyword(searchTerm);

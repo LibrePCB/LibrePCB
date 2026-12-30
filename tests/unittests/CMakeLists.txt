@@ -55,6 +55,7 @@ add_executable(
   core/library/cmp/componentprefixtest.cpp
   core/library/cmp/componentsymbolvariantitemsuffixtest.cpp
   core/library/cmp/componentsymbolvariantitemtest.cpp
+  core/library/cmp/componentsymbolvarianttest.cpp
   core/library/cmp/componenttest.cpp
   core/library/cmpcat/componentcategorytest.cpp
   core/library/dev/devicetest.cpp

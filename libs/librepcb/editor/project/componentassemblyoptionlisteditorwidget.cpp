@@ -214,7 +214,7 @@ void ComponentAssemblyOptionListEditorWidget::addOption() noexcept {
 
     AddComponentDialog dlg(
         mWorkspace->getLibraryDb(), mWorkspace->getSettings(),
-        mProject->getLocaleOrder(), mProject->getNormOrder(), this);
+        mProject->getLocaleOrder(), mProject->getNormOrder(), nullptr, this);
     dlg.selectComponentByKeyword(
         mComponent->getLibComponent().getUuid().toStr());
     if (dlg.exec() != QDialog::Accepted) {
@@ -281,7 +281,7 @@ bool ComponentAssemblyOptionListEditorWidget::addPart() noexcept {
 
     AddComponentDialog dlg(
         mWorkspace->getLibraryDb(), mWorkspace->getSettings(),
-        mProject->getLocaleOrder(), mProject->getNormOrder(), this);
+        mProject->getLocaleOrder(), mProject->getNormOrder(), nullptr, this);
     dlg.selectComponentByKeyword(
         mComponent->getLibComponent().getUuid().toStr(), option->getDevice());
     if (dlg.exec() != QDialog::Accepted) {

@@ -2304,7 +2304,7 @@ void Board2dTab::setSelectedUnplacedComponentDeviceAndPackage(
     // Select most relevant footprint.
     if (auto uuid = getSuggestedFootprint(mUnplacedComponentPackage->getUuid(),
                                           package)) {
-      fptIndex = std::max(package->getFootprints().indexOf(*uuid), 0);
+      fptIndex = package->getFootprints().indexOf(*uuid).value_or(0);
     }
   }
 

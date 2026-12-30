@@ -162,7 +162,7 @@ TEST_F(SerializableObjectListTest, testIndexOfNameCaseSensitive) {
   List l{mMocks[0], mMocks[1], mMocks[2]};
   EXPECT_EQ(2, l.indexOf("pcb"));
   EXPECT_EQ(2, l.indexOf("pcb", Qt::CaseSensitive));
-  EXPECT_EQ(-1, l.indexOf("PCB"));
+  EXPECT_EQ(std::nullopt, l.indexOf("PCB"));
 }
 
 TEST_F(SerializableObjectListTest, testIndexOfNameCaseInsensitive) {

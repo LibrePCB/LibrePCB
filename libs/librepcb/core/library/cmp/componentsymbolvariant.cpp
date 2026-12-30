@@ -190,6 +190,51 @@ void ComponentSymbolVariant::itemsEdited(
 }
 
 /*******************************************************************************
+ *  Class ComponentSymbolVariantListHelpers
+ ******************************************************************************/
+
+std::shared_ptr<const ComponentSymbolVariant>
+    ComponentSymbolVariantListHelpers::determineDefault(
+        const ComponentSymbolVariantList& list, const QSet<Uuid>& usedUuids,
+        const std::optional<Uuid>& lastUsedUuid,
+        QStringList normOrder) noexcept {
+  // Norms are compared case insensitive and ignoring special characters.
+  auto cleanNorm = [](const QString& norm) {
+    static const QRegularExpression sRe("[^0-9A-Z]");
+    return norm.toUpper().remove(sRe);
+  };
+  for (QString& norm : normOrder) {
+    norm = cleanNorm(norm);
+  }
+  auto getNormIndex = [&](const QString& norm) {
+    const qsizetype index = normOrder.indexOf(cleanNorm(norm));
+    return (index >= 0) ? index : normOrder.count();
+  };
+
+  auto compareVariants = [&](const auto& a, const auto& b) {
+    // Priority 1: Use the variant already present in the project.
+    const bool aUsed = usedUuids.contains(a->getUuid());
+    const bool bUsed = usedUuids.contains(b->getUuid());
+    if (aUsed != bUsed) return aUsed;
+    // Priority 2: Use the variant which has been used the last time.
+    const bool aLastUsed = a->getUuid() == lastUsedUuid;
+    const bool bLastUsed = b->getUuid() == lastUsedUuid;
+    if (aLastUsed != bLastUsed) return aLastUsed;
+    // Priority 3 & 4: Use the variant which matches the project norm, or the
+    // workspace norm (both concatenated in normOrder).
+    const qsizetype aNormIndex = getNormIndex(a->getNorm());
+    const qsizetype bNormIndex = getNormIndex(b->getNorm());
+    if (aNormIndex != bNormIndex) return aNormIndex < bNormIndex;
+    // Priority 5: Keep the order defined in the component (stable sort).
+    return false;
+  };
+
+  auto variants = list.values();
+  std::stable_sort(variants.begin(), variants.end(), compareVariants);
+  return variants.value(0, nullptr);
+}
+
+/*******************************************************************************
  *  End of File
  ******************************************************************************/
 

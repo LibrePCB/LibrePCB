@@ -254,7 +254,6 @@ void FootprintListModel::trigger(int index, std::shared_ptr<Footprint> obj,
 
   try {
     if (a == ui::FootprintAction::MoveUp) {
-      const int index = mPackage->getFootprints().indexOf(obj.get());
       execCmd(
           new CmdFootprintsSwap(mPackage->getFootprints(), index, index - 1));
     } else if (a == ui::FootprintAction::Duplicate) {

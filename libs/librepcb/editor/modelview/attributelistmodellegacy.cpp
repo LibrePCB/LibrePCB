@@ -134,9 +134,9 @@ void AttributeListModelLegacy::moveUp(
 
   try {
     QString key = itemIndex.data(Qt::EditRole).toString();
-    int index = mAttributeList->indexOf(key);
-    if ((index >= 1) && (index < mAttributeList->count())) {
-      execCmd(new CmdAttributesSwap(*mAttributeList, index, index - 1));
+    const std::optional<int> index = mAttributeList->indexOf(key);
+    if (index && (*index >= 1)) {
+      execCmd(new CmdAttributesSwap(*mAttributeList, *index, *index - 1));
     }
   } catch (const Exception& e) {
     QMessageBox::critical(nullptr, tr("Error"), e.getMsg());
@@ -151,9 +151,9 @@ void AttributeListModelLegacy::moveDown(
 
   try {
     QString key = itemIndex.data(Qt::EditRole).toString();
-    int index = mAttributeList->indexOf(key);
-    if ((index >= 0) && (index < mAttributeList->count() - 1)) {
-      execCmd(new CmdAttributesSwap(*mAttributeList, index, index + 1));
+    const std::optional<int> index = mAttributeList->indexOf(key);
+    if (index && (*index < mAttributeList->count() - 1)) {
+      execCmd(new CmdAttributesSwap(*mAttributeList, *index, *index + 1));
     }
   } catch (const Exception& e) {
     QMessageBox::critical(nullptr, tr("Error"), e.getMsg());

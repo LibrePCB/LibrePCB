@@ -25,6 +25,7 @@
 #include <librepcb/core/fileio/fileutils.h>
 #include <librepcb/core/types/enums.h>
 #include <librepcb/core/types/layer.h>
+#include <librepcb/core/types/uuid.h>
 #include <librepcb/editor/clientsettings.h>
 
 #include <QtCore>
@@ -62,7 +63,9 @@ TEST_F(ClientSettingsTest, testFileContent) {
     s.set("angle", Angle::deg45());
     s.set("layer", Layer::topCopper());
     s.set("mode", WireMode::Deg9045);
+    s.set("size", QSize(800, 600));
     s.set("string", QStringLiteral("Hello World!"));
+    s.set("uuid", Uuid::fromString("7040952d-7016-49cd-8c3e-6078ecca98b9"));
   }  // Destructor syncs the settings to disk.
 
   {
@@ -75,7 +78,9 @@ TEST_F(ClientSettingsTest, testFileContent) {
 angle=45.0
 layer=top_cu
 mode=90_45
+size=800x600
 string=Hello World!
+uuid=7040952d-7016-49cd-8c3e-6078ecca98b9
 
 [foo]
 bar\hello\world=true
@@ -89,11 +94,16 @@ TEST_F(ClientSettingsTest, testSetGet) {
   s.set("angle", Angle::deg45());
   s.set("layer", Layer::topCopper());
   s.set("mode", WireMode::Deg9045);
+  s.set("size", QSize(800, 600));
+  s.set("uuid", Uuid::fromString("7040952d-7016-49cd-8c3e-6078ecca98b9"));
   s.set("nested/bool", true);
   EXPECT_EQ("Hello World!", s.get<QString>("string"));
   EXPECT_EQ(Angle::deg45(), s.get<Angle>("angle"));
   EXPECT_EQ(WireMode::Deg9045, s.get<WireMode>("mode"));
   EXPECT_EQ(&Layer::topCopper(), s.get<const Layer*>("layer"));
+  EXPECT_EQ(QSize(800, 600), s.get<QSize>("size"));
+  EXPECT_EQ(Uuid::fromString("7040952d-7016-49cd-8c3e-6078ecca98b9"),
+            s.get<Uuid>("uuid"));
   EXPECT_EQ(true, s.get<bool>("nested/bool"));
 }
 
@@ -110,10 +120,18 @@ TEST_F(ClientSettingsTest, testGetInvalid) {
   s.set("angle", QStringLiteral("invalid"));
   s.set("mode", QStringLiteral("invalid"));
   s.set("layer", QStringLiteral(""));
+  s.set("size_suffix", QStringLiteral("800x600x400"));
+  s.set("size_negative", QStringLiteral("800x-600"));
+  s.set("size_nonumber", QStringLiteral("800xfoo"));
+  s.set("uuid", QStringLiteral("invalid"));
   EXPECT_EQ(std::nullopt, s.get<bool>("bool"));
   EXPECT_EQ(std::nullopt, s.get<Angle>("angle"));
   EXPECT_EQ(std::nullopt, s.get<WireMode>("mode"));
   EXPECT_EQ(std::nullopt, s.get<const Layer*>("layer"));
+  EXPECT_EQ(std::nullopt, s.get<QSize>("size_suffix"));
+  EXPECT_EQ(std::nullopt, s.get<QSize>("size_negative"));
+  EXPECT_EQ(std::nullopt, s.get<QSize>("size_nonumber"));
+  EXPECT_EQ(std::nullopt, s.get<Uuid>("uuid"));
 }
 
 TEST_F(ClientSettingsTest, testGetAngle) {

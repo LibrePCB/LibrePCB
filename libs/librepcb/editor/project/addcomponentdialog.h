@@ -24,7 +24,6 @@
  *  Includes
  ******************************************************************************/
 #include "../workspace/categorytreemodellegacy.h"
-#include "partinformationprovider.h"
 
 #include <librepcb/core/fileio/filepath.h>
 #include <librepcb/core/library/dev/part.h>
@@ -34,6 +33,7 @@
 #include <QtCore>
 #include <QtWidgets>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -52,6 +52,7 @@ class WorkspaceSettings;
 
 namespace editor {
 
+class ClientSettings;
 class FootprintGraphicsItem;
 class GraphicsLayerList;
 class GraphicsScene;
@@ -97,12 +98,20 @@ class AddComponentDialog final : public QDialog {
     int partsCount = 0;
   };
 
+  /**
+   * @brief Callback to get all symbol variants used already in the project
+   *
+   * The passed UUID is the library component UUID.
+   */
+  typedef std::function<QSet<Uuid>(const Uuid&)> GetUsedSymbVarsCallback;
+
 public:
   // Constructors / Destructor
   explicit AddComponentDialog(const WorkspaceLibraryDb& db,
                               const WorkspaceSettings& settings,
                               const QStringList& localeOrder,
                               const QStringList& normOrder,
+                              GetUsedSymbVarsCallback getUsedSymbVars,
                               QWidget* parent = nullptr);
   ~AddComponentDialog() noexcept override;
 
@@ -176,6 +185,8 @@ private:
   void addPartItem(std::shared_ptr<Part> part, QTreeWidgetItem* parent);
   void schedulePartsInformationUpdate() noexcept;
   void updatePartsInformation(int downloadDelayMs = 0) noexcept;
+  std::shared_ptr<const ComponentSymbolVariant> determinePreselectedSymbVar(
+      const Component& cmp) const noexcept;
   void accept() noexcept override;
 
   // General
@@ -183,12 +194,14 @@ private:
   const WorkspaceSettings& mSettings;
   QStringList mLocaleOrder;
   QStringList mNormOrder;
+  GetUsedSymbVarsCallback mGetUsedSymbVars;
   QScopedPointer<Ui::AddComponentDialog> mUi;
   QScopedPointer<GraphicsScene> mComponentPreviewScene;
   QScopedPointer<GraphicsScene> mDevicePreviewScene;
   std::unique_ptr<GraphicsLayerList> mLayers;
   QScopedPointer<CategoryTreeModelLegacy> mCategoryTreeModel;
   QScopedPointer<PartInformationToolTip> mPartToolTip;
+  std::unique_ptr<ClientSettings> mClientSettings;
   uint mPartInfoProgress;
   bool mUpdatePartInformationScheduled;
   qint64 mUpdatePartInformationDownloadStart;
@@ -199,6 +212,7 @@ private:
   std::optional<Uuid> mSelectedCategoryUuid;
   std::shared_ptr<const Component> mSelectedComponent;
   std::shared_ptr<const ComponentSymbolVariant> mSelectedSymbVar;
+  std::shared_ptr<const ComponentSymbolVariant> mPreselectedSymbVar;
   std::shared_ptr<const Device> mSelectedDevice;
   std::unique_ptr<Package> mSelectedPackage;
   std::shared_ptr<const Part> mSelectedPart;

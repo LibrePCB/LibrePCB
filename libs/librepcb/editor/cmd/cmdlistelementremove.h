@@ -62,7 +62,7 @@ public:
 private:  // Methods
   /// @copydoc ::librepcb::editor::UndoCommand::performExecute()
   bool performExecute() override {
-    mIndex = mList.indexOf(mElement);
+    mIndex = mList.indexOf(mElement).value_or(-1);
     if (mIndex < 0) {
       throw LogicError(__FILE__, __LINE__, "Invalid list index.");
     }

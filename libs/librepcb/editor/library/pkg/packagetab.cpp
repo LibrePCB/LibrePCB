@@ -371,10 +371,13 @@ ui::PackageTabData PackageTab::getDerivedUiData() const noexcept {
       mNewPadName,  // New pad name
       mNewPadNameError,  // New pad name error
       mFootprints,  // Footprints
-      mPackage->getFootprints().indexOf(
-          mFsm->getCurrentFootprint().get()),  // Footprint index
+      mPackage->getFootprints()
+          .indexOf(mFsm->getCurrentFootprint().get())
+          .value_or(-1),  // Footprint index
       mModels,  // Models
-      mPackage->getModels().indexOf(mCurrentModel.get()),  // Model index
+      mPackage->getModels()
+          .indexOf(mCurrentModel.get())
+          .value_or(-1),  // Model index
       ui::RuleCheckData{
           ui::RuleCheckType::PackageCheck,  // Check type
           ui::RuleCheckState::UpToDate,  // Check state
@@ -2218,10 +2221,12 @@ void PackageTab::reloadFromDisk() {
   mAutoReloadOnFileModifications = true;  // Enable auto-reload.
 
   if (currentFpt && mPackage->getFootprints().find(*currentFpt)) {
-    setCurrentFootprintIndex(mPackage->getFootprints().indexOf(*currentFpt));
+    setCurrentFootprintIndex(
+        mPackage->getFootprints().indexOf(*currentFpt).value_or(-1));
   }
   if (currentModel && mPackage->getModels().find(*currentModel)) {
-    setCurrentModelIndex(mPackage->getModels().indexOf(*currentModel));
+    setCurrentModelIndex(
+        mPackage->getModels().indexOf(*currentModel).value_or(-1));
   }
 
   // This is actually already called by the undo stack change, but the
@@ -2355,7 +2360,7 @@ bool PackageTab::autoFix(const MsgSuspiciousAssemblyType& msg) {
 template <>
 bool PackageTab::autoFix(const MsgMissingPackageOutline& msg) {
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   mFsm->processGenerateOutline();
   return true;
 }
@@ -2363,7 +2368,7 @@ bool PackageTab::autoFix(const MsgMissingPackageOutline& msg) {
 template <>
 bool PackageTab::autoFix(const MsgMissingCourtyard& msg) {
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   mFsm->processGenerateCourtyard();
   return true;
 }
@@ -2372,7 +2377,8 @@ template <>
 bool PackageTab::autoFix(const MsgMinimumWidthViolation& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
 
   QDialog dlg(getWindow());
   dlg.setWindowTitle(tr("New Line Width"));
@@ -2424,7 +2430,7 @@ bool PackageTab::autoFix(const MsgMissingFootprint& msg) {
 template <>
 bool PackageTab::autoFix(const MsgMissingFootprintModel& msg) {
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   mCurrentPageIndex = 2;
   mView3d = true;
   onDerivedUiDataChanged.notify();
@@ -2435,7 +2441,7 @@ template <>
 bool PackageTab::autoFix(const MsgMissingFootprintName& msg) {
   Q_UNUSED(msg);
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   mFsm->processStartAddingNames();
   return true;
 }
@@ -2444,7 +2450,7 @@ template <>
 bool PackageTab::autoFix(const MsgMissingFootprintValue& msg) {
   Q_UNUSED(msg);
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   mFsm->processStartAddingValues();
   return true;
 }
@@ -2454,7 +2460,7 @@ bool PackageTab::autoFix(const MsgFootprintOriginNotInCenter& msg) {
   mFsm->processAbortCommand();
   mFsm->processAbortCommand();
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   mFsm->processSelectAll();
   mFsm->processMove(-msg.getCenter());
   mFsm->processAbortCommand();  // Clear selection.
@@ -2465,7 +2471,8 @@ template <>
 bool PackageTab::autoFix(const MsgWrongFootprintTextLayer& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<StrokeText> text =
       footprint->getStrokeTexts().get(msg.getText().get());
   std::unique_ptr<CmdStrokeTextEdit> cmd(new CmdStrokeTextEdit(*text));
@@ -2478,7 +2485,8 @@ template <>
 bool PackageTab::autoFix(const MsgUnusedCustomPadOutline& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<FootprintPad> pad =
       footprint->getPads().get(msg.getPad().get());
   std::unique_ptr<CmdFootprintPadEdit> cmd(new CmdFootprintPadEdit(*pad));
@@ -2491,7 +2499,8 @@ template <>
 bool PackageTab::autoFix(const MsgInvalidCustomPadOutline& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<FootprintPad> pad =
       footprint->getPads().get(msg.getPad().get());
   std::unique_ptr<CmdFootprintPadEdit> cmd(new CmdFootprintPadEdit(*pad));
@@ -2504,7 +2513,8 @@ template <>
 bool PackageTab::autoFix(const MsgPadStopMaskOff& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<FootprintPad> pad =
       footprint->getPads().get(msg.getPad().get());
   std::unique_ptr<CmdFootprintPadEdit> cmd(new CmdFootprintPadEdit(*pad));
@@ -2517,7 +2527,8 @@ template <>
 bool PackageTab::autoFix(const MsgSmtPadWithSolderPaste& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<FootprintPad> pad =
       footprint->getPads().get(msg.getPad().get());
   std::unique_ptr<CmdFootprintPadEdit> cmd(new CmdFootprintPadEdit(*pad));
@@ -2530,7 +2541,8 @@ template <>
 bool PackageTab::autoFix(const MsgThtPadWithSolderPaste& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<FootprintPad> pad =
       footprint->getPads().get(msg.getPad().get());
   std::unique_ptr<CmdFootprintPadEdit> cmd(new CmdFootprintPadEdit(*pad));
@@ -2543,7 +2555,8 @@ template <>
 bool PackageTab::autoFix(const MsgPadWithCopperClearance& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<FootprintPad> pad =
       footprint->getPads().get(msg.getPad().get());
   std::unique_ptr<CmdFootprintPadEdit> cmd(new CmdFootprintPadEdit(*pad));
@@ -2556,7 +2569,8 @@ template <>
 bool PackageTab::autoFix(const MsgFiducialClearanceLessThanStopMask& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<FootprintPad> pad =
       footprint->getPads().get(msg.getPad().get());
   const std::optional<Length> offset = pad->getStopMaskConfig().getOffset();
@@ -2573,7 +2587,8 @@ template <>
 bool PackageTab::autoFix(const MsgHoleWithoutStopMask& msg) {
   std::shared_ptr<Footprint> footprint =
       mPackage->getFootprints().get(msg.getFootprint().get());
-  setCurrentFootprintIndex(mPackage->getFootprints().indexOf(footprint.get()));
+  setCurrentFootprintIndex(
+      mPackage->getFootprints().indexOf(footprint.get()).value_or(-1));
   std::shared_ptr<Hole> hole = footprint->getHoles().get(msg.getHole().get());
   std::unique_ptr<CmdHoleEdit> cmd(new CmdHoleEdit(*hole));
   cmd->setStopMaskConfig(MaskConfig::automatic());
@@ -2584,14 +2599,14 @@ bool PackageTab::autoFix(const MsgHoleWithoutStopMask& msg) {
 template <>
 bool PackageTab::autoFix(const MsgUnspecifiedPadFunction& msg) {
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   return fixPadFunction(msg);
 }
 
 template <>
 bool PackageTab::autoFix(const MsgSuspiciousPadFunction& msg) {
   setCurrentFootprintIndex(
-      mPackage->getFootprints().indexOf(msg.getFootprint().get()));
+      mPackage->getFootprints().indexOf(msg.getFootprint().get()).value_or(-1));
   return fixPadFunction(msg);
 }
 
@@ -2667,7 +2682,7 @@ void PackageTab::footprintsEdited(const FootprintList& list, int index,
         [this, index]() {
           const FootprintList& footprints = mPackage->getFootprints();
           if (mFsm &&
-              (footprints.indexOf(mFsm->getCurrentFootprint().get()) < 0)) {
+              (!footprints.contains(mFsm->getCurrentFootprint().get()))) {
             setCurrentFootprintIndex(std::min(index, footprints.count() - 1));
           }
         },

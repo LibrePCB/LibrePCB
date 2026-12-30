@@ -32,6 +32,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 
 /*******************************************************************************
  *  Namespace / Forward Declarations
@@ -198,6 +199,14 @@ public:
   bool isEmpty() const noexcept { return mObjects.empty(); }
   int count() const noexcept { return mObjects.count(); }
   const QVector<std::shared_ptr<T>>& values() noexcept { return mObjects; }
+  QVector<std::shared_ptr<const T>> values() const noexcept {
+    QVector<std::shared_ptr<const T>> objects;
+    objects.reserve(mObjects.count());
+    for (const std::shared_ptr<T>& obj : mObjects) {
+      objects.append(std::const_pointer_cast<const T>(obj));
+    }
+    return objects;
+  }
   std::vector<Uuid> getUuids() const noexcept {
     std::vector<Uuid> uuids;
     uuids.reserve(mObjects.count());
@@ -216,38 +225,43 @@ public:
   }
 
   // Element Query
-  int indexOf(const T* obj) const noexcept {
+  std::optional<int> indexOf(const T* obj) const noexcept {
     for (int i = 0; i < count(); ++i) {
       if (mObjects[i].get() == obj) {
         return i;
       }
     }
-    return -1;
+    return std::nullopt;
   }
-  int indexOf(const Uuid& key) const noexcept {
+  std::optional<int> indexOf(const Uuid& key) const noexcept {
     for (int i = 0; i < count(); ++i) {
       if (mObjects[i]->getUuid() == key) {
         return i;
       }
     }
-    return -1;
+    return std::nullopt;
   }
-  int indexOf(const QString& name,
-              Qt::CaseSensitivity cs = Qt::CaseSensitive) const noexcept {
+  std::optional<int> indexOf(
+      const QString& name,
+      Qt::CaseSensitivity cs = Qt::CaseSensitive) const noexcept {
     for (int i = 0; i < count(); ++i) {
       if (QString::compare(asStr(mObjects[i]->getName()), name, cs) == 0) {
         return i;
       }
     }
-    return -1;
+    return std::nullopt;
   }
   bool contains(int index) const noexcept {
     return index >= 0 && index < mObjects.count();
   }
-  bool contains(const T* obj) const noexcept { return indexOf(obj) >= 0; }
-  bool contains(const Uuid& key) const noexcept { return indexOf(key) >= 0; }
+  bool contains(const T* obj) const noexcept {
+    return indexOf(obj).has_value();
+  }
+  bool contains(const Uuid& key) const noexcept {
+    return indexOf(key).has_value();
+  }
   bool contains(const QString& name) const noexcept {
-    return indexOf(name) >= 0;
+    return indexOf(name).has_value();
   }
 
   // "Soft" Element Access (null if not found)
@@ -255,21 +269,23 @@ public:
   std::shared_ptr<const T> value(int index) const noexcept {
     return std::const_pointer_cast<const T>(mObjects.value(index));
   }
-  std::shared_ptr<T> find(const T* obj) noexcept { return value(indexOf(obj)); }
+  std::shared_ptr<T> find(const T* obj) noexcept {
+    return value(indexOf(obj).value_or(-1));
+  }
   std::shared_ptr<T> find(const Uuid& key) noexcept {
-    return value(indexOf(key));
+    return value(indexOf(key).value_or(-1));
   }
   std::shared_ptr<const T> find(const Uuid& key) const noexcept {
-    return value(indexOf(key));
+    return value(indexOf(key).value_or(-1));
   }
   std::shared_ptr<T> find(const QString& name,
                           Qt::CaseSensitivity cs = Qt::CaseSensitive) noexcept {
-    return value(indexOf(name, cs));
+    return value(indexOf(name, cs).value_or(-1));
   }
   std::shared_ptr<const T> find(
       const QString& name,
       Qt::CaseSensitivity cs = Qt::CaseSensitive) const noexcept {
-    return value(indexOf(name, cs));
+    return value(indexOf(name, cs).value_or(-1));
   }
 
   // "Hard" Element Access (assertion or exception if not found!)
@@ -353,12 +369,14 @@ public:
     Q_ASSERT(contains(index));
     return takeElement(index);
   }
-  std::shared_ptr<T> take(const T* obj) noexcept { return take(indexOf(obj)); }
+  std::shared_ptr<T> take(const T* obj) noexcept {
+    return take(indexOf(obj).value_or(-1));
+  }
   std::shared_ptr<T> take(const Uuid& uuid) noexcept {
-    return take(indexOf(uuid));
+    return take(indexOf(uuid).value_or(-1));
   }
   std::shared_ptr<T> take(const QString& name) noexcept {
-    return take(indexOf(name));
+    return take(indexOf(name).value_or(-1));
   }
   void remove(int index) noexcept { take(index); }
   void remove(const T* obj) noexcept { take(obj); }
@@ -467,10 +485,9 @@ protected:  // Methods
     return obj;
   }
   void elementEditedHandler(const T& obj, OnEditedArgs... args) noexcept {
-    int index = indexOf(&obj);
-    if (contains(index)) {
-      onElementEdited.notify(index, at(index), args...);
-      onEdited.notify(index, at(index), Event::ElementEdited);
+    if (const std::optional<int> index = indexOf(&obj)) {
+      onElementEdited.notify(*index, at(*index), args...);
+      onEdited.notify(*index, at(*index), Event::ElementEdited);
     } else {
       qCritical() << "Received notification from unknown list element!";
     }
