@@ -357,11 +357,7 @@
         <widget class="QComboBox" name="cbxFunction"/>
        </item>
        <item row="0" column="1">
-        <widget class="QLabel" name="lblNetSignal">
-         <property name="text">
-          <string>TextLabel</string>
-         </property>
-        </widget>
+        <widget class="QComboBox" name="cbxNetSignal"/>
        </item>
        <item row="11" column="0">
         <widget class="QLabel" name="label_16">
@@ -750,6 +746,7 @@
   </customwidget>
  </customwidgets>
  <tabstops>
+  <tabstop>cbxNetSignal</tabstop>
   <tabstop>cbxFunction</tabstop>
   <tabstop>btnComponentSideTop</tabstop>
   <tabstop>btnComponentSideBottom</tabstop>

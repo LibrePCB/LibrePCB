@@ -23,14 +23,19 @@
 #include "boardviapropertiesdialog.h"
 
 #include "../../project/cmd/cmdboardviaedit.h"
+#include "../../undocommandgroup.h"
 #include "../../undostack.h"
+#include "../cmd/cmdchangenetsignalofboardnetsegment.h"
 #include "ui_boardviapropertiesdialog.h"
 
 #include <librepcb/core/project/board/board.h>
 #include <librepcb/core/project/board/boarddesignrules.h>
 #include <librepcb/core/project/board/items/bi_netsegment.h>
 #include <librepcb/core/project/board/items/bi_via.h>
+#include <librepcb/core/project/circuit/circuit.h>
 #include <librepcb/core/project/circuit/netsignal.h>
+#include <librepcb/core/project/project.h>
+#include <librepcb/core/utils/toolbox.h>
 
 #include <QtCore>
 #include <QtWidgets>
@@ -112,8 +117,31 @@ BoardViaPropertiesDialog::BoardViaPropertiesDialog(
             }
           });
 
-  // netsignal name
-  mUi->lblNetSignal->setText(mVia.getNetSegment().getNetNameToDisplay(true));
+  // Net signal combobox (only modifiable if not enforced by the netlist).
+  QList<NetSignal*> netSignals = mProject.getCircuit().getNetSignals().values();
+  Toolbox::sortNumeric(
+      netSignals,
+      [](const QCollator& cmp, const NetSignal* lhs, const NetSignal* rhs) {
+        return cmp(*lhs->getName(), *rhs->getName());
+      },
+      Qt::CaseInsensitive, false);
+  mUi->cbxNetSignal->addItem("[" % tr("None") % "]", QString());
+  for (const NetSignal* netsignal : std::as_const(netSignals)) {
+    mUi->cbxNetSignal->addItem(*netsignal->getName(),
+                               netsignal->getUuid().toStr());
+  }
+  if (const NetSignal* netsignal = mVia.getNetSegment().getNetSignal()) {
+    mUi->cbxNetSignal->setCurrentIndex(
+        mUi->cbxNetSignal->findData(netsignal->getUuid().toStr()));
+  } else {
+    mUi->cbxNetSignal->setCurrentIndex(0);
+  }
+  if (mVia.getNetSegment().containsFootprintPads()) {
+    mUi->cbxNetSignal->setEnabled(false);
+    mUi->cbxNetSignal->setToolTip(
+        tr("The net cannot be changed because this net segment is connected "
+           "to pads of devices."));
+  }
 
   // Position spinboxes
   mUi->edtPosX->setValue(mVia.getPosition().getX());
@@ -204,6 +232,13 @@ bool BoardViaPropertiesDialog::applyChanges() noexcept {
   }
 
   try {
+    std::unique_ptr<UndoCommandGroup> cmdGroup(
+        new UndoCommandGroup(tr("Edit Via")));
+
+    // Net signal (affects the whole net segment).
+    cmdGroup->appendChild(new CmdChangeNetSignalOfBoardNetSegment(
+        mVia.getNetSegment(), getSelectedNetSignal()));
+
     std::unique_ptr<CmdBoardViaEdit> cmd(new CmdBoardViaEdit(mVia));
     cmd->setPosition(Point(mUi->edtPosX->getValue(), mUi->edtPosY->getValue()),
                      false);
@@ -229,12 +264,19 @@ bool BoardViaPropertiesDialog::applyChanges() noexcept {
     } else {
       qCritical() << "Unknown UI configuration for via stop mask.";
     }
-    mUndoStack.execCmd(cmd.release());
+    cmdGroup->appendChild(cmd.release());
+    mUndoStack.execCmd(cmdGroup.release());
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(this, tr("Error"), e.getMsg());
     return false;
   }
+}
+
+NetSignal* BoardViaPropertiesDialog::getSelectedNetSignal() const noexcept {
+  const auto uuid =
+      Uuid::tryFromString(mUi->cbxNetSignal->currentData().toString());
+  return uuid ? mProject.getCircuit().getNetSignals().value(*uuid) : nullptr;
 }
 
 /*******************************************************************************

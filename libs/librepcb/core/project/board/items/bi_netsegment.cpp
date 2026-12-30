@@ -68,6 +68,19 @@ QString BI_NetSegment::getNetNameToDisplay(bool fallback) const noexcept {
                     : (fallback ? tr("(no net)") : QString());
 }
 
+bool BI_NetSegment::containsFootprintPads() const noexcept {
+  for (const BI_NetLine* netLine : mNetLines) {
+    for (const BI_NetLineAnchor* anchor :
+         {&netLine->getP1(), &netLine->getP2()}) {
+      const BI_Pad* pad = dynamic_cast<const BI_Pad*>(anchor);
+      if (pad && pad->getDevice()) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 std::optional<Length> BI_NetSegment::calcLongestPathLength() const noexcept {
   if (mNetLines.isEmpty()) {
     return std::nullopt;  // There is no path at all.

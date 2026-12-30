@@ -84,6 +84,16 @@ public:
   /// @return The net name or the fallback.
   QString getNetNameToDisplay(bool fallback = false) const noexcept;
 
+  /// Check whether the segment contains any footprint pads of devices
+  ///
+  /// This is the case if any trace of this net segment is connected to a pad
+  /// of a device, which means that the net is determined by the netlist and
+  /// thus must not be modified in the board.
+  ///
+  /// @retval true  Contains pads -> net signal must not be modified.
+  /// @retval false No pads -> net signal can be modified as desired.
+  bool containsFootprintPads() const noexcept;
+
   /**
    * @brief Determine the length of the longest path through this net segment
    *

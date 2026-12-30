@@ -22,12 +22,17 @@
  ******************************************************************************/
 #include "boardpadpropertiesdialog.h"
 
+#include "../../undocommandgroup.h"
 #include "../../undostack.h"
 #include "../cmd/cmdboardpadedit.h"
+#include "../cmd/cmdchangenetsignalofboardnetsegment.h"
 #include "ui_boardpadpropertiesdialog.h"
 
+#include <librepcb/core/project/board/items/bi_netsegment.h>
 #include <librepcb/core/project/board/items/bi_pad.h>
+#include <librepcb/core/project/circuit/circuit.h>
 #include <librepcb/core/project/circuit/netsignal.h>
+#include <librepcb/core/utils/toolbox.h>
 
 #include <QtCore>
 #include <QtWidgets>
@@ -171,9 +176,34 @@ BoardPadPropertiesDialog::BoardPadPropertiesDialog(
                               QVariant::fromValue(value));
   }
 
+  // Net signal combobox (only modifiable if not enforced by the netlist).
+  QList<NetSignal*> netSignals = mPad.getCircuit().getNetSignals().values();
+  Toolbox::sortNumeric(
+      netSignals,
+      [](const QCollator& cmp, const NetSignal* lhs, const NetSignal* rhs) {
+        return cmp(*lhs->getName(), *rhs->getName());
+      },
+      Qt::CaseInsensitive, false);
+  mUi->cbxNetSignal->addItem("[" % tr("None") % "]", QString());
+  for (const NetSignal* netsignal : std::as_const(netSignals)) {
+    mUi->cbxNetSignal->addItem(*netsignal->getName(),
+                               netsignal->getUuid().toStr());
+  }
+  if (const NetSignal* netsignal = mPad.getNetSignal()) {
+    mUi->cbxNetSignal->setCurrentIndex(
+        mUi->cbxNetSignal->findData(netsignal->getUuid().toStr()));
+  } else {
+    mUi->cbxNetSignal->setCurrentIndex(0);
+  }
+  const BI_NetSegment* netSegment = mPad.getNetSegment();
+  if ((!netSegment) || netSegment->containsFootprintPads()) {
+    mUi->cbxNetSignal->setEnabled(false);
+    mUi->cbxNetSignal->setToolTip(
+        tr("The net cannot be changed because this net segment is connected "
+           "to pads of devices."));
+  }
+
   // load pad attributes
-  const NetSignal* ns = mPad.getNetSignal();
-  mUi->lblNetSignal->setText(ns ? *ns->getName() : QString());
   mUi->cbxFunction->setCurrentIndex(mUi->cbxFunction->findData(
       QVariant::fromValue(mPad.getProperties().getFunction())));
   if (mPad.getComponentSide() == Pad::ComponentSide::Bottom) {
@@ -427,6 +457,15 @@ bool BoardPadPropertiesDialog::applyChanges() noexcept {
   }
 
   try {
+    std::unique_ptr<UndoCommandGroup> cmdGroup(
+        new UndoCommandGroup(tr("Edit Pad")));
+
+    // Net signal (affects the whole net segment).
+    if (BI_NetSegment* netSegment = mPad.getNetSegment()) {
+      cmdGroup->appendChild(new CmdChangeNetSignalOfBoardNetSegment(
+          *netSegment, getSelectedNetSignal()));
+    }
+
     std::unique_ptr<CmdBoardPadEdit> cmd(new CmdBoardPadEdit(mPad));
     QVariant function = mUi->cbxFunction->currentData();
     if (function.isValid() && function.canConvert<Pad::Function>()) {
@@ -473,12 +512,19 @@ bool BoardPadPropertiesDialog::applyChanges() noexcept {
                      false);
     cmd->setRotation(mUi->edtRotation->getValue(), false);
     cmd->setLocked(mUi->cbxLock->isChecked());
-    mUndoStack.execCmd(cmd.release());
+    cmdGroup->appendChild(cmd.release());
+    mUndoStack.execCmd(cmdGroup.release());
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(this, tr("Error"), e.getMsg());
     return false;
   }
+}
+
+NetSignal* BoardPadPropertiesDialog::getSelectedNetSignal() const noexcept {
+  const auto uuid =
+      Uuid::tryFromString(mUi->cbxNetSignal->currentData().toString());
+  return uuid ? mPad.getCircuit().getNetSignals().value(*uuid) : nullptr;
 }
 
 /*******************************************************************************

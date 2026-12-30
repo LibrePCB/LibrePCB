@@ -26,11 +26,10 @@
 #include "../../cmd/cmdboardedit.h"
 #include "../../cmd/cmdboardnetsegmentadd.h"
 #include "../../cmd/cmdboardnetsegmentaddelements.h"
-#include "../../cmd/cmdboardnetsegmentedit.h"
-#include "../../cmd/cmdboardnetsegmentremove.h"
 #include "../../cmd/cmdboardnetsegmentremoveelements.h"
 #include "../../cmd/cmdboardsplitnetline.h"
 #include "../../cmd/cmdboardviaedit.h"
+#include "../../cmd/cmdchangenetsignalofboardnetsegment.h"
 #include "../../cmd/cmdcombineboardnetsegments.h"
 #include "../../cmd/cmdnetclassedit.h"
 #include "../boardgraphicsscene.h"
@@ -501,18 +500,11 @@ bool BoardEditorState_AddVia::abortCommand(bool showErrMsgBox) noexcept {
 }
 
 void BoardEditorState_AddVia::applySelectedNetSignal() noexcept {
-  NetSignal* netsignal = getCurrentNetSignal();
-  if ((mIsUndoCmdActive) && (mCurrentViaToPlace) &&
-      (netsignal != mCurrentViaToPlace->getNetSegment().getNetSignal())) {
+  if (mIsUndoCmdActive && mCurrentViaToPlace) {
     try {
       mContext.undoStack.appendToCmdGroup(
-          new CmdBoardNetSegmentRemove(mCurrentViaToPlace->getNetSegment()));
-      std::unique_ptr<CmdBoardNetSegmentEdit> cmdEdit(
-          new CmdBoardNetSegmentEdit(mCurrentViaToPlace->getNetSegment()));
-      cmdEdit->setNetSignal(netsignal);
-      mContext.undoStack.appendToCmdGroup(cmdEdit.release());
-      mContext.undoStack.appendToCmdGroup(
-          new CmdBoardNetSegmentAdd(mCurrentViaToPlace->getNetSegment()));
+          new CmdChangeNetSignalOfBoardNetSegment(
+              mCurrentViaToPlace->getNetSegment(), getCurrentNetSignal()));
     } catch (const Exception& e) {
       QMessageBox::critical(parentWidget(), tr("Error"), e.getMsg());
     }

@@ -35,6 +35,7 @@ namespace librepcb {
 
 class BI_Pad;
 class LengthUnit;
+class NetSignal;
 
 namespace editor {
 
@@ -83,6 +84,7 @@ private:  // Methods
   void buttonBoxClicked(QAbstractButton* button);
   void accept() noexcept override;
   bool applyChanges() noexcept;
+  NetSignal* getSelectedNetSignal() const noexcept;
 
 private:  // Data
   BI_Pad& mPad;
