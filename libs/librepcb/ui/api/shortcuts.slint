@@ -931,6 +931,24 @@ export global Shortcuts {
         } else if Backend.is-shortcut(event, Cmd.tool-component) {
             Backend.trigger-tab(section, tab, TabAction.tool-component);
             return true;
+        } else if Data.workspace-contains-standard-components && Backend.is-shortcut(event, Cmd.component-resistor) {
+            Backend.trigger-tab(section, tab, TabAction.tool-component-resistor);
+            return true;
+        } else if Data.workspace-contains-standard-components && Backend.is-shortcut(event, Cmd.component-inductor) {
+            Backend.trigger-tab(section, tab, TabAction.tool-component-inductor);
+            return true;
+        } else if Data.workspace-contains-standard-components && Backend.is-shortcut(event, Cmd.component-capacitor-bipolar) {
+            Backend.trigger-tab(section, tab, TabAction.tool-component-capacitor-bipolar);
+            return true;
+        } else if Data.workspace-contains-standard-components && Backend.is-shortcut(event, Cmd.component-capacitor-unipolar) {
+            Backend.trigger-tab(section, tab, TabAction.tool-component-capacitor-unipolar);
+            return true;
+        } else if Data.workspace-contains-standard-components && Backend.is-shortcut(event, Cmd.component-vcc) {
+            Backend.trigger-tab(section, tab, TabAction.tool-component-vcc);
+            return true;
+        } else if Data.workspace-contains-standard-components && Backend.is-shortcut(event, Cmd.component-gnd) {
+            Backend.trigger-tab(section, tab, TabAction.tool-component-gnd);
+            return true;
         } else if Backend.is-shortcut(event, Cmd.tool-measure) {
             Backend.trigger-tab(section, tab, TabAction.tool-measure);
             return true;
