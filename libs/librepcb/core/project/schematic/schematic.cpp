@@ -424,7 +424,7 @@ void Schematic::save() {
     root->ensureLineBreak();
     for (const SI_Text* obj : std::as_const(mTexts)) {
       root->ensureLineBreak();
-      obj->getTextObj().serialize(root->appendList("text"));
+      obj->getData().serialize(root->appendList("text"));
     }
     root->ensureLineBreak();
     for (const SI_Image* obj : std::as_const(mImages)) {

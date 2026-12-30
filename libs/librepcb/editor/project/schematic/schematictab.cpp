@@ -26,7 +26,6 @@
 #include "../../graphics/graphicslayerlist.h"
 #include "../../graphics/slintgraphicsview.h"
 #include "../../guiapplication.h"
-#include "../../rulecheck/rulecheckmessagesmodel.h"
 #include "../../undostack.h"
 #include "../../utils/editortoolbox.h"
 #include "../../utils/imagehelpers.h"
@@ -724,7 +723,7 @@ void SchematicTab::trigger(ui::TabAction a) noexcept {
     case ui::TabAction::FindRefreshSuggestions: {
       QVector<SearchContext::Candidate> objects;
       for (const SI_Symbol* sym : mSchematic.getSymbols()) {
-        if (!sym->getComponentInstance().isPureSchematicOnly()) {
+        if (!sym->getComponentInstance().isAnonymous()) {
           objects.append(
               {SearchContext::ObjectType::Component, sym->getName()});
         }

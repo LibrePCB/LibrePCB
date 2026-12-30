@@ -247,7 +247,7 @@ void SchematicGraphicsScene::selectItemsInRect(const Point& p1,
     // Locked symbol texts shall act as an extended grab area for the symbol.
     if ((!selectSymbol) && (!mContext->ignorePlacementLocks)) {
       for (SI_Text* text : item->getSymbol().getTexts()) {
-        if (text->getTextObj().isLocked()) {
+        if (text->getData().isLocked()) {
           if (auto textItem = mTexts.value(text)) {
             if (textItem->mapToScene(textItem->shape()).intersects(rectPx)) {
               selectSymbol = true;
@@ -292,7 +292,7 @@ void SchematicGraphicsScene::selectItemsInRect(const Point& p1,
     auto symbol = item->getSymbolGraphicsItem().lock();
     if (symbol && symbol->isSelected()) {
       item->setSelected(true);
-    } else if ((!item->getText().getTextObj().isLocked()) ||
+    } else if ((!item->getText().getData().isLocked()) ||
                mContext->ignorePlacementLocks) {
       item->setSelected(item->mapToScene(item->shape()).intersects(rectPx));
     }

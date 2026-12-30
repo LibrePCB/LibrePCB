@@ -87,7 +87,8 @@ SymbolInstancePropertiesDialog::SymbolInstancePropertiesDialog(
           &SymbolInstancePropertiesDialog::buttonBoxClicked);
 
   // Component Instance Attributes
-  const bool hideName = mComponentInstance.isPureSchematicOnly();
+  // Hide name, see https://github.com/LibrePCB/LibrePCB/issues/1872.
+  const bool hideName = mComponentInstance.isAnonymous();
   if (hideName) {
     EditorToolbox::removeFormLayoutRow(*mUi->lblCmpName);
   }

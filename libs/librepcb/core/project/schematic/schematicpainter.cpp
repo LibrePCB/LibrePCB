@@ -91,7 +91,7 @@ SchematicPainter::SchematicPainter(const Schematic& schematic,
     }
     if (!thumbnail) {
       for (const SI_Text* text : symbol->getTexts()) {
-        Text copy(text->getTextObj());
+        Text copy(text->getData());
         copy.setText(text->getText());  // Memorize substituted text.
         mTexts.append(copy);
       }
@@ -125,7 +125,7 @@ SchematicPainter::SchematicPainter(const Schematic& schematic,
   }
   if (!thumbnail) {
     foreach (const SI_Text* text, schematic.getTexts()) {
-      Text copy(text->getTextObj());
+      Text copy(text->getData());
       copy.setText(text->getText());  // Memorize substituted text.
       mTexts.append(copy);
     }

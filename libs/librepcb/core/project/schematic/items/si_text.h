@@ -66,12 +66,12 @@ public:
   ~SI_Text() noexcept override;
 
   // Getters
-  const Uuid& getUuid() const noexcept { return mTextObj.getUuid(); }
-  const Point& getPosition() const noexcept { return mTextObj.getPosition(); }
-  const Angle& getRotation() const noexcept { return mTextObj.getRotation(); }
+  const Uuid& getUuid() const noexcept { return mData.getUuid(); }
+  const Point& getPosition() const noexcept { return mData.getPosition(); }
+  const Angle& getRotation() const noexcept { return mData.getRotation(); }
   const QString& getText() const noexcept { return mText; }
-  Text& getTextObj() noexcept { return mTextObj; }
-  const Text& getTextObj() const noexcept { return mTextObj; }
+  Text& getData() noexcept { return mData; }
+  const Text& getData() const noexcept { return mData; }
 
   // General Methods
   SI_Symbol* getSymbol() const noexcept { return mSymbol; }
@@ -88,7 +88,7 @@ private:  // Methods
 
 private:  // Attributes
   QPointer<SI_Symbol> mSymbol;
-  Text mTextObj;
+  Text mData;
 
   // Cached Attributes
   QString mText;

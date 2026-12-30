@@ -22,7 +22,7 @@
  ******************************************************************************/
 #include "si_symbol.h"
 
-#include "../../../library/cmp/component.h"
+#include "../../../library/cmp/componentsymbolvariant.h"
 #include "../../../library/sym/symbol.h"
 #include "../../../utils/scopeguard.h"
 #include "../../../utils/scopeguardlist.h"
@@ -273,7 +273,7 @@ void SI_Symbol::serialize(SExpression& root) const {
   root.ensureLineBreak();
   for (const SI_Text* obj : mTexts) {
     root.ensureLineBreak();
-    obj->getTextObj().serialize(root.appendList("text"));
+    obj->getData().serialize(root.appendList("text"));
   }
   root.ensureLineBreak();
 }

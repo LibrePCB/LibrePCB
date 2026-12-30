@@ -51,7 +51,7 @@ SGI_Text::SGI_Text(
     mSymbolGraphicsItem(symbolItem),
     mLayers(layers),
     mContext(context),
-    mTextGraphicsItem(new TextGraphicsItem(mText.getTextObj(), layers, this)),
+    mTextGraphicsItem(new TextGraphicsItem(mText.getData(), layers, this)),
     mAnchorGraphicsItem(new LineGraphicsItem()),
     mOnEditedSlot(*this, &SGI_Text::textEdited),
     mOnSymbolEditedSlot(*this, &SGI_Text::symbolGraphicsItemEdited) {
@@ -161,7 +161,7 @@ void SGI_Text::updateText() noexcept {
 
 void SGI_Text::updateAnchorLayer() noexcept {
   Q_ASSERT(mAnchorGraphicsItem);
-  if (mText.getSymbol() && (!mText.getTextObj().isLocked()) && isSelected()) {
+  if (mText.getSymbol() && (!mText.getData().isLocked()) && isSelected()) {
     mAnchorGraphicsItem->setLayer(
         mLayers.get(ColorRole::schematicReferences()));
     mAnchorGraphicsItem->setSelected(true);
@@ -170,13 +170,13 @@ void SGI_Text::updateAnchorLayer() noexcept {
     mAnchorGraphicsItem->setSelected(false);
   }
 
-  mTextGraphicsItem->setOriginCrossVisible(!mText.getTextObj().isLocked());
+  mTextGraphicsItem->setOriginCrossVisible(!mText.getData().isLocked());
 }
 
 void SGI_Text::updateAnchorLine() noexcept {
   Q_ASSERT(mAnchorGraphicsItem);
   if (SI_Symbol* symbol = mText.getSymbol()) {
-    mAnchorGraphicsItem->setLine(mText.getTextObj().getPosition(),
+    mAnchorGraphicsItem->setLine(mText.getData().getPosition(),
                                  symbol->getPosition());
   }
 }

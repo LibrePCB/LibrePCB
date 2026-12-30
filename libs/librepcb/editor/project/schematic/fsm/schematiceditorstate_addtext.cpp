@@ -114,7 +114,7 @@ bool SchematicEditorState_AddText::processMirror(
 
   mCurrentTextEditCmd->mirror(orientation, mCurrentTextToPlace->getPosition(),
                               true);
-  mCurrentProperties = mCurrentTextToPlace->getTextObj();
+  mCurrentProperties = mCurrentTextToPlace->getData();
   return true;
 }
 
@@ -237,7 +237,7 @@ bool SchematicEditorState_AddText::addText(const Point& pos) noexcept {
         new CmdSchematicTextAdd(*mCurrentTextToPlace));
     mContext.undoStack.appendToCmdGroup(cmdAdd.release());
     mCurrentTextEditCmd =
-        std::make_unique<CmdTextEdit>(mCurrentTextToPlace->getTextObj());
+        std::make_unique<CmdTextEdit>(mCurrentTextToPlace->getData());
     return true;
   } catch (const Exception& e) {
     QMessageBox::critical(parentWidget(), tr("Error"), e.getMsg());
@@ -250,7 +250,7 @@ bool SchematicEditorState_AddText::rotateText(const Angle& angle) noexcept {
   if ((!mCurrentTextEditCmd) || (!mCurrentTextToPlace)) return false;
 
   mCurrentTextEditCmd->rotate(angle, mCurrentTextToPlace->getPosition(), true);
-  mCurrentProperties = mCurrentTextToPlace->getTextObj();
+  mCurrentProperties = mCurrentTextToPlace->getData();
   mSettings.set("rotation", mCurrentProperties.getRotation());
 
   return true;  // Event handled
