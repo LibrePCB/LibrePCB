@@ -78,6 +78,7 @@ add_executable(
   core/project/board/boardpickplacegeneratortest.cpp
   core/project/board/boardplanefragmentsbuildertest.cpp
   core/project/board/boardspecctraexporttest.cpp
+  core/project/board/items/bi_netsegmenttest.cpp
   core/project/outputjobrunnertest.cpp
   core/project/projectjsonexporttest.cpp
   core/project/projectlibrarytest.cpp

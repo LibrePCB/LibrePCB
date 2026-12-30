@@ -229,6 +229,15 @@ private:
    */
   void updateClearanceCircleRadius() noexcept;
 
+  /**
+   * @brief Update the text in the info box
+   *
+   * Shows the length of the longest path of the net segment which is
+   * currently drawn, or nothing if no trace is drawn or the length is not
+   * determinable (see ::librepcb::BI_NetSegment::calcLongestPathLength()).
+   */
+  void updateInfoBoxText() noexcept;
+
   // State
   SubState mSubState;  ///< the current substate
   QPointer<NetClass> mCurrentNetClass;  ///< `nullptr` in idle state

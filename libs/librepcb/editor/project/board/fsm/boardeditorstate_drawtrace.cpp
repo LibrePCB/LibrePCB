@@ -134,6 +134,7 @@ bool BoardEditorState_DrawTrace::exit() noexcept {
 
   mAdapter.fsmSetViewCursor(std::nullopt);
   mAdapter.fsmSetSceneCursor(Point(), GraphicsSceneCursor());
+  mAdapter.fsmSetViewInfoBoxText(QString());
   mAdapter.fsmToolLeave();
   return true;
 }
@@ -947,6 +948,7 @@ bool BoardEditorState_DrawTrace::abortPositioning(
   }
 
   updateNetClass();
+  updateInfoBoxText();
 
   return success;
 }
@@ -1008,6 +1010,9 @@ void BoardEditorState_DrawTrace::updateNetpointPositions() noexcept {
 
   // Keep the cursor in sync with the current net's properties.
   updateClearanceCircleRadius();
+
+  // Show the length of the trace drawn so far.
+  updateInfoBoxText();
 
   // Force updating airwires immediately as they are important for creating
   // traces.
@@ -1156,6 +1161,23 @@ void BoardEditorState_DrawTrace::updateClearanceCircleRadius() noexcept {
     cursor.clearanceRadius = UnsignedLength(minClearance + (mCurrentWidth / 2));
   }
   mAdapter.fsmSetSceneCursor(mTargetPos, cursor);
+}
+
+void BoardEditorState_DrawTrace::updateInfoBoxText() noexcept {
+  QString text;
+  if (mCurrentNetSegment) {
+    if (auto length = mCurrentNetSegment->calcLongestPathLength()) {
+      // Formatting identical to BoardEditorState_Select.
+      const LengthUnit& unit = getLengthUnit();
+      text = tr("Path") % ": " %
+          Toolbox::floatToString(
+                 unit.convertToUnit(*length),
+                 std::max(unit.getReasonableNumberOfDecimals() - 1, 0),
+                 QLocale()) %
+          " " % unit.toShortStringTr();
+    }
+  }
+  mAdapter.fsmSetViewInfoBoxText(text);
 }
 
 /*******************************************************************************
