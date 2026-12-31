@@ -262,18 +262,18 @@ const BaseColorScheme& BaseColorScheme::boardLibrePcbLight() noexcept {
           {"#82775d12", "#b45c4608", &ColorRole::boardFinishBot()},
           {"#64545860", "#90505a62", &ColorRole::boardGlueTop()},
           {"#64545860", "#90505a62", &ColorRole::boardGlueBot()},
-          {"#96b13b27", "#ffa91d0c", &ColorRole::boardCopperTop()},
+          {"#96b13b27", "#c0a91d0c", &ColorRole::boardCopperTop()},
       } +
           repeatedInnerCopperLayers({
-              {"#968e4289", "#ff692268"},  //
-              {"#96936b19", "#ff705009"},  //
-              {"#96256f68", "#ff095a51"},  //
-              {"#9670549c", "#ff53317e"},  //
-              {"#96794c34", "#ff63331d"},  //
-              {"#96496533", "#ff304e18"},  //
+              {"#968e4289", "#c0692268"},  //
+              {"#96936b19", "#c0705009"},  //
+              {"#96256f68", "#c0095a51"},  //
+              {"#9670549c", "#c053317e"},  //
+              {"#96794c34", "#c063331d"},  //
+              {"#96496533", "#c0304e18"},  //
           }) +
           QVector<Colors>{
-              {"#96265f9e", "#ff084d9d", &ColorRole::boardCopperBot()},
+              {"#96265f9e", "#c0084d9d", &ColorRole::boardCopperBot()},
           });
   return sObj;
 }
