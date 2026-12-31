@@ -264,6 +264,8 @@ private:
   bool mDeprecated;
   std::shared_ptr<LibraryElementCategoriesModel> mCategories;
   std::shared_ptr<CategoryTreeModel> mCategoriesTree;
+  slint::SharedString mDatasheetUrl;
+  slint::SharedString mDatasheetUrlError;
   Package::AssemblyType mAssemblyType;
   LengthEditContext mMinCopperClearance;
   std::shared_ptr<PackagePadListModel> mPads;
