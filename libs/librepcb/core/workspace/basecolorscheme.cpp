@@ -230,7 +230,7 @@ const BaseColorScheme& BaseColorScheme::boardLibrePcbLight() noexcept {
           {"#c0357447", "#ff124f28", &ColorRole::boardPads()},
           {"#cf417d59", "#ff184931", &ColorRole::boardVias()},
           {"#80747877", "#b0475658", &ColorRole::boardZones()},
-          {"#ff765500", "#ff4e3800", &ColorRole::boardAirWires()},
+          {"#ff000099", "#ff000055", &ColorRole::boardAirWires()},
           {"#dc62631a", "#ff383f06", &ColorRole::boardMeasures()},
           {"#c88a5100", "#ff573100", &ColorRole::boardAlignment()},
           {"#a66b583d", "#e03f382d", &ColorRole::boardDocumentation()},
@@ -262,18 +262,18 @@ const BaseColorScheme& BaseColorScheme::boardLibrePcbLight() noexcept {
           {"#82775d12", "#b45c4608", &ColorRole::boardFinishBot()},
           {"#64545860", "#90505a62", &ColorRole::boardGlueTop()},
           {"#64545860", "#90505a62", &ColorRole::boardGlueBot()},
-          {"#d0b13b27", "#ffa91d0c", &ColorRole::boardCopperTop()},
+          {"#96b13b27", "#ffa91d0c", &ColorRole::boardCopperTop()},
       } +
           repeatedInnerCopperLayers({
-              {"#d08e4289", "#ff692268"},  //
-              {"#d0936b19", "#ff705009"},  //
-              {"#d0256f68", "#ff095a51"},  //
-              {"#d070549c", "#ff53317e"},  //
-              {"#d0794c34", "#ff63331d"},  //
-              {"#d0496533", "#ff304e18"},  //
+              {"#968e4289", "#ff692268"},  //
+              {"#96936b19", "#ff705009"},  //
+              {"#96256f68", "#ff095a51"},  //
+              {"#9670549c", "#ff53317e"},  //
+              {"#96794c34", "#ff63331d"},  //
+              {"#96496533", "#ff304e18"},  //
           }) +
           QVector<Colors>{
-              {"#d0265f9e", "#ff084d9d", &ColorRole::boardCopperBot()},
+              {"#96265f9e", "#ff084d9d", &ColorRole::boardCopperBot()},
           });
   return sObj;
 }
