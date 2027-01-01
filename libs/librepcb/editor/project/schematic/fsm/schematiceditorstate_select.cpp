@@ -355,7 +355,7 @@ bool SchematicEditorState_Select::processEditProperties() noexcept {
     return true;
   }
   foreach (auto ptr, query.getTexts()) {
-    openTextPropertiesDialog(ptr->getTextObj());
+    openTextPropertiesDialog(ptr->getData());
     return true;
   }
   return false;
@@ -1177,7 +1177,7 @@ bool SchematicEditorState_Select::openPropertiesDialog(
     openPolygonPropertiesDialog(polygon->getObj());
     return true;
   } else if (auto text = std::dynamic_pointer_cast<SGI_Text>(item)) {
-    openTextPropertiesDialog(text->getText().getTextObj());
+    openTextPropertiesDialog(text->getText().getData());
     return true;
   }
   return false;

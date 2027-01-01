@@ -45,10 +45,10 @@ SI_Text::SI_Text(Schematic& schematic, const Text& text)
   : SI_Base(schematic),
     onEdited(*this),
     mSymbol(nullptr),
-    mTextObj(text),
+    mData(text),
     mText(),
     mOnTextEditedSlot(*this, &SI_Text::textEdited) {
-  mTextObj.onEdited.attach(mOnTextEditedSlot);
+  mData.onEdited.attach(mOnTextEditedSlot);
 
   // Connect to the "attributes changed" signal of the schematic.
   connect(&mSchematic, &Schematic::attributesChanged, this,
@@ -140,7 +140,7 @@ void SI_Text::updateText() noexcept {
     }
   };
   const QString text =
-      AttributeSubstitutor::substitute(mTextObj.getText(), getLookup());
+      AttributeSubstitutor::substitute(mData.getText(), getLookup());
   if (text != mText) {
     mText = text;
     onEdited.notify(Event::TextChanged);

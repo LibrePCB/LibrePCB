@@ -22,15 +22,19 @@
  ******************************************************************************/
 #include "componentinstance.h"
 
+#include "../../attribute/attributesubstitutor.h"
 #include "../../exceptions.h"
 #include "../../library/cmp/component.h"
 #include "../../library/dev/device.h"
+#include "../../library/pkg/package.h"
 #include "../../utils/scopeguardlist.h"
 #include "../board/board.h"
 #include "../board/items/bi_device.h"
+#include "../board/items/bi_stroketext.h"
 #include "../project.h"
 #include "../projectlibrary.h"
 #include "../schematic/items/si_symbol.h"
+#include "../schematic/items/si_text.h"
 #include "../schematic/schematic.h"
 #include "circuit.h"
 #include "componentsignalinstance.h"
@@ -90,17 +94,6 @@ ComponentInstance::~ComponentInstance() noexcept {
  *  Getters
  ******************************************************************************/
 
-bool ComponentInstance::isPureSchematicOnly() const noexcept {
-  if (!mIsPureSchematicOnly) {
-    // Maybe we should also check for the existence of {{NAME}} text elements
-    // (or any text on the text layer), but that feels a bit wrong at this
-    // place (texts are schematic elements, not circuit elements).
-    mIsPureSchematicOnly =
-        mLibComponent.isSchematicOnly() && mAssemblyOptions.isEmpty();
-  }
-  return *mIsPureSchematicOnly;
-}
-
 QSet<Uuid> ComponentInstance::getCompatibleDevices() const noexcept {
   QSet<Uuid> result;
   for (const ComponentAssemblyOption& option : mAssemblyOptions) {
@@ -154,6 +147,54 @@ bool ComponentInstance::isUsed() const noexcept {
   return false;
 }
 
+// Helper for isAnonymous()
+template <typename T>
+static bool hasNameLabel(const T& texts) noexcept {
+  return std::any_of(texts.begin(), texts.end(), [](const auto& txt) {
+    bool nameRequested = false;
+    auto lookup = [&nameRequested](const QString& s) {
+      if (s == QStringLiteral("NAME")) {
+        nameRequested = true;
+      }
+      return QString();
+    };
+    AttributeSubstitutor::substitute(txt->getData().getText(), lookup);
+    return nameRequested;
+  });
+}
+
+bool ComponentInstance::isAnonymous() const noexcept {
+  // See also https://github.com/LibrePCB/LibrePCB/issues/1872.
+
+  // If the component is added to any assembly variant (i.e. a BOM), it is
+  // not anonymous for sure. That catches most standard components.
+  for (const ComponentAssemblyOption& ao : mAssemblyOptions) {
+    if (!ao.getAssemblyVariants().isEmpty()) {
+      return false;
+    }
+  }
+
+  // If there is any device on a board with assembly type other than "none",
+  // it is considered as a standard component, i.e. not anonymous.
+  for (const BI_Device* dev : mRegisteredDevices) {
+    if (dev->getLibPackage().getAssemblyType(true) !=
+        Package::AssemblyType::None) {
+      return false;
+    }
+  }
+
+  // For the remaining components, check if there is any "{{NAME}}" text in the
+  // schematics or boards.
+  return std::none_of(mRegisteredSymbols.begin(), mRegisteredSymbols.end(),
+                      [](const SI_Symbol* sym) {
+                        return hasNameLabel(sym->getTexts());
+                      }) &&
+      std::none_of(mRegisteredDevices.begin(), mRegisteredDevices.end(),
+                   [](const BI_Device* dev) {
+                     return hasNameLabel(dev->getStrokeTexts());
+                   });
+}
+
 /*******************************************************************************
  *  Setters
  ******************************************************************************/
@@ -184,7 +225,6 @@ void ComponentInstance::setAssemblyOptions(
     const ComponentAssemblyOptionList& options) noexcept {
   if (options != mAssemblyOptions) {
     mAssemblyOptions = options;
-    mIsPureSchematicOnly = std::nullopt;  // Invalidate cache.
     emit attributesChanged();
   }
 }

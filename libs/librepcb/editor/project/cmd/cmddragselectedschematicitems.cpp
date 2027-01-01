@@ -161,7 +161,7 @@ CmdDragSelectedSchematicItems::CmdDragSelectedSchematicItems(
       mCenterPos += text->getPosition();
       ++mItemCount;
     }
-    CmdTextEdit* cmd = new CmdTextEdit(text->getTextObj());
+    CmdTextEdit* cmd = new CmdTextEdit(text->getData());
     mTextEditCmds.append(cmd);
   }
   foreach (SI_Image* image, query.getImages()) {

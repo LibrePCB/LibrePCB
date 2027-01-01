@@ -35,7 +35,6 @@
 #include <librepcb/core/project/schematic/items/si_netsegment.h>
 #include <librepcb/core/project/schematic/items/si_symbol.h>
 #include <librepcb/core/project/schematic/items/si_symbolpin.h>
-#include <librepcb/core/project/schematic/items/si_text.h>
 #include <librepcb/core/project/schematic/schematic.h>
 #include <librepcb/rust-core/ffi.h>
 
@@ -193,21 +192,8 @@ void RenumberComponentsModel::update() const noexcept {
   }
 
   // Create model items.
-  auto hideComponent = [](const ComponentInstance* cmp) {
-    if (!cmp->isPureSchematicOnly()) {
-      return false;
-    }
-    for (const SI_Symbol* sym : cmp->getSymbols()) {
-      for (const SI_Text* text : sym->getTexts()) {
-        if (text->getTextObj().getText().contains("NAME")) {
-          return false;
-        }
-      }
-    }
-    return true;
-  };
   for (auto it = mRenames.begin(); it != mRenames.end(); it++) {
-    if ((it.key()->getName() != it.value()) && (!hideComponent(it.key()))) {
+    if ((it.key()->getName() != it.value()) && (!it.key()->isAnonymous())) {
       ProjectAttributeLookup lookup(*it.key(), {}, {});
       const QString value =
           AttributeSubstitutor::substitute(it.key()->getValue(), lookup)

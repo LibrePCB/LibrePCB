@@ -342,8 +342,7 @@ QList<std::shared_ptr<QGraphicsItem>> SchematicEditorState::findItemsAtPos(
   if (flags.testFlag(FindFlag::Texts)) {
     for (auto it = scene->getTexts().begin(); it != scene->getTexts().end();
          it++) {
-      if ((!it.key()->getTextObj().isLocked()) ||
-          mAdapter.fsmGetIgnoreLocks()) {
+      if ((!it.key()->getData().isLocked()) || mAdapter.fsmGetIgnoreLocks()) {
         processItem(it.value(), it.value(), it.key()->getPosition(), 60, false,
                     std::nullopt);
       } else if (flags.testFlag(FindFlag::Symbols)) {

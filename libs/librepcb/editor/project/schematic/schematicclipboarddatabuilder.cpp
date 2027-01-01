@@ -127,7 +127,7 @@ std::unique_ptr<SchematicClipboardData> SchematicClipboardDataBuilder::generate(
     }
     TextList texts;
     foreach (const SI_Text* t, symbol->getTexts()) {
-      texts.append(std::make_shared<Text>(t->getTextObj()));
+      texts.append(std::make_shared<Text>(t->getData()));
     }
     data->getSymbolInstances().append(
         std::make_shared<SchematicClipboardData::SymbolInstance>(
@@ -215,7 +215,7 @@ std::unique_ptr<SchematicClipboardData> SchematicClipboardDataBuilder::generate(
 
   // Add texts
   foreach (SI_Text* text, query.getTexts()) {
-    data->getTexts().append(std::make_shared<Text>(text->getTextObj()));
+    data->getTexts().append(std::make_shared<Text>(text->getData()));
   }
 
   // Add images

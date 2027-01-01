@@ -66,7 +66,6 @@ public:
   // Getters: Attributes
   const Uuid& getUuid() const noexcept { return mUuid; }
   const CircuitIdentifier& getName() const noexcept { return mName; }
-  bool isPureSchematicOnly() const noexcept;
   const QString& getValue() const noexcept { return mValue; }
   const QPointer<const BI_Device>& getPrimaryDevice() const noexcept {
     return mPrimaryDevice;
@@ -103,6 +102,28 @@ public:
   int getRegisteredElementsCount() const noexcept;
   bool isUsed() const noexcept;
   bool isAddedToCircuit() const noexcept { return mIsAddedToCircuit; }
+
+  /**
+   * @brief Check whether the component is considered as "anonymous"
+   *
+   * This is a helper function for the editors to detect whether the component
+   * is considered "anonymous". Anonymous means that the component won't appear
+   * in any BOM, and its designator is not shown in any schematic or board. In
+   * other words, the designator of the component is not shown anywhere. That
+   * is the case for supply symbols or sheet frames. But as soon as there is
+   * a "{{NAME}}" text for this component in any schematic, it is not
+   * considered anonymous (e.g. for simulation components, see
+   * https://github.com/LibrePCB/LibrePCB/issues/1872).
+   *
+   * @note The return value of this method depends on if and how the component
+   *       is added to any schematics or boards, and is therefore not purely a
+   *       circuit property. It should therefore be used only for editor tools,
+   *       not for any data export etc.
+   *
+   * @retval true   Anonymous - component designator is irrelevant.
+   * @retval false  Not anonymous - component designator is relevant.
+   */
+  bool isAnonymous() const noexcept;
 
   // Setters
 
@@ -216,7 +237,6 @@ private:
 
   // Cached Properties
   QPointer<const BI_Device> mPrimaryDevice;
-  mutable std::optional<bool> mIsPureSchematicOnly;
 };
 
 /*******************************************************************************
