@@ -365,6 +365,8 @@ ui::PackageTabData PackageTab::getDerivedUiData() const noexcept {
       mCategoriesTree,  // Categories tree
       mChooseCategory,  // Choose category
       {},  // Choose category filter term (not needed in this direction)
+      mDatasheetUrl,  // Datasheet URL
+      mDatasheetUrlError,  // Datasheet URL error
       l2s(mAssemblyType),  // Assembly type
       mMinCopperClearance.getUiData(),  // Min. copper clearance
       mPadsSorted,  // Package pads
@@ -509,6 +511,8 @@ void PackageTab::setDerivedUiData(const ui::PackageTabData& data) noexcept {
   }
   mChooseCategory = data.choose_category;
   mCategoriesTree->setFilterTerm(s2q(data.choose_category_filter_term));
+  mDatasheetUrl = data.datasheet_url;
+  validateUrl(s2q(mDatasheetUrl), mDatasheetUrlError, true);
   if (auto at = s2assemblyType(data.assembly_type)) {
     mAssemblyType = *at;
   }
@@ -876,6 +880,15 @@ void PackageTab::trigger(ui::TabAction a) noexcept {
     case ui::TabAction::Close: {
       if (requestClose()) {
         WindowTab::trigger(a);
+      }
+      break;
+    }
+    case ui::TabAction::OpenDatasheet: {
+      commitUiData();
+      if (auto dbRes = mPackage->getResources().value(0)) {
+        DesktopServices::downloadAndOpenResourceAsync(
+            mApp.getWorkspace().getSettings(), *dbRes->getName(),
+            dbRes->getMediaType(), dbRes->getUrl().toQUrl(), getWindow());
       }
       break;
     }
@@ -2763,6 +2776,13 @@ void PackageTab::refreshUiData() noexcept {
   mMinCopperClearance.setValueUnsigned(mPackage->getMinCopperClearance());
   updateAgeDays(mPackage->getCreated());
 
+  if (auto dbRes = mPackage->getResources().value(0)) {
+    mDatasheetUrl = q2s(dbRes->getUrl().toPrettyStr());
+  } else {
+    mDatasheetUrl = slint::SharedString();
+  }
+  mDatasheetUrlError = slint::SharedString();
+
   // Update "interface broken" only when no command is active since it would
   // be annoying to get it during intermediate states.
   if (!mUndoStack->isCommandGroupActive()) {
@@ -2827,6 +2847,27 @@ void PackageTab::commitUiData() noexcept {
       cmd->setMinCopperClearance(
           UnsignedLength(mMinCopperClearance.getValue()));
     }
+
+    try {
+      ResourceList resources = mPackage->getResources();
+      const ElementName name(
+          cleanElementName("Drawing " % s2q(mName).trimmed()));
+      const QString dbUrlStr = s2q(mDatasheetUrl).trimmed();
+      const auto dbUrl = Url::tryFromUserInput(dbUrlStr);
+      std::shared_ptr<Resource> res = resources.value(0);
+      if (dbUrl && (!res)) {
+        resources.append(
+            std::make_shared<Resource>(name, "application/pdf", *dbUrl));
+      } else if ((!dbUrl) && res) {
+        resources.remove(res.get());
+      } else if (dbUrl && res && (dbUrlStr != res->getUrl().toPrettyStr())) {
+        res->setName(name);
+        res->setUrl(*dbUrl);
+      }
+      cmd->setResources(resources);
+    } catch (const Exception& e) {
+    }
+
     mUndoStack->execCmd(cmd.release());  // can throw
 
     mPads->apply();  // can throw

@@ -5,6 +5,80 @@ Test the package editor
 from slint_testing import keys
 
 
+def test_edit_metadata(librepcb):
+    """
+    Test that modified metadata is restored after saving and reopening
+    """
+    librepcb.add_local_library_to_workspace("libraries/Populated Library.lplib")
+    with librepcb.open() as app:
+        app.get("SideBar::libraries-btn").click()
+        app.get("LibrariesPanel::local-libs #LibraryListViewItem").dclick()
+        tabs = app.get("#TabButton *")
+
+        # Open the R-0603 package.
+        categories = app.get(
+            "LibraryContentTab::categories-view LibraryTreeView::item-ta *"
+        )
+        categories.wait_for_item(lambda item: item.label == "R-SMT").click()
+        packages = app.get(
+            "LibraryContentTab::elements-view LibraryTreeView::item-ta *"
+        )
+        packages.wait_for_item(lambda item: item.label == "R-0603").dclick()
+        tabs.wait(3)
+        nav_items = app.get("PackageTab::navbar NavBar::item-btn *")
+        nav_items.wait_for_item(lambda item: item.label == "Metadata").click()
+
+        # Get UI elements.
+        name_edt = app.get("PackageMetadataTab::name-edt")
+        description_edt = app.get("PackageMetadataTab::description-edt")
+        keywords_edt = app.get("PackageMetadataTab::keywords-edt")
+        author_edt = app.get("PackageMetadataTab::author-edt")
+        version_edt = app.get("PackageMetadataTab::version-edt")
+        deprecated_sw = app.get("PackageMetadataTab::deprecated-sw")
+        url_edt = app.get("PackageMetadataTab::datasheet-cell UrlRowCell::edt")
+        assembly_type_cbx = app.get("PackageMetadataTab::assembly-type-cbx")
+
+        # Check initial metadata.
+        name_edt.wait_for(value="R-0603")
+        description_edt.wait_for(value="")
+        keywords_edt.wait_for(value="")
+        author_edt.wait_for(value="LibrePCB")
+        version_edt.wait_for(value="0.1")
+        deprecated_sw.wait_for(checked=False)
+        url_edt.wait_for(value="")
+        assembly_type_cbx.wait_for(value="Auto-detect (not recommended)")
+
+        # Modify metadata.
+        name_edt.set_value("New Name")
+        description_edt.set_value("New\nDescription")
+        keywords_edt.set_value("new,keywords")
+        author_edt.set_value("New Author")
+        version_edt.set_value("0.2")
+        deprecated_sw.set_checked(True)
+        url_edt.set_value("https://example.com/drawing.pdf")
+        assembly_type_cbx.decrement()
+
+        # Save, close and reopen the package.
+        app.get(
+            "PackageMetadataTab::footer-cell MetadataFooterRowCell::save-btn"
+        ).click()
+        tabs[-1].mclick()
+        tabs.wait(2)
+        packages.wait_for_item(lambda item: item.label == "New Name").dclick()
+        tabs.wait(3)
+        nav_items.wait_for_item(lambda item: item.label == "Metadata").click()
+
+        # Check restored metadata.
+        name_edt.wait_for(value="New Name")
+        description_edt.wait_for(value="New\nDescription")
+        keywords_edt.wait_for(value="new,keywords")
+        author_edt.wait_for(value="New Author")
+        version_edt.wait_for(value="0.2")
+        deprecated_sw.wait_for(checked=True)
+        url_edt.wait_for(value="https://example.com/drawing.pdf")
+        assembly_type_cbx.wait_for(value="None (excluded from BOM/PnP)")
+
+
 def test_edit_categories(librepcb):
     """
     Test adding and removing categories with the category chooser dialog.
@@ -85,13 +159,11 @@ def test_find_usages(librepcb):
         categories = app.get(
             "LibraryContentTab::categories-view LibraryTreeView::item-ta *"
         )
-        categories.wait(20, None)
-        categories[19].click()  # R-SMT
+        categories.wait_for_item(lambda item: item.label == "R-SMT").click()
         packages = app.get(
             "LibraryContentTab::elements-view LibraryTreeView::item-ta *"
         )
-        packages.wait(3, None)
-        packages[2].dclick()  # R-0603
+        packages.wait_for_item(lambda item: item.label == "R-0603").dclick()
         tabs.wait(3)
         assert tabs[-1].label == "R-0603"
 

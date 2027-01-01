@@ -19,6 +19,8 @@ import {
     AuthorRowHeader,
     CategoriesRowCell,
     CategoriesRowHeader,
+    DatasheetRowCell,
+    DatasheetRowHeader,
     DeprecatedRowCell,
     DeprecatedRowHeader,
     DescriptionRowHeader,
@@ -204,6 +206,33 @@ component PackageMetadataTab inherits GridLayout {
 
             add-triggered => {
                 tabs[index].choose-category = true;
+            }
+        }
+    }
+
+    Row {
+        datasheet-txt := DatasheetRowHeader {
+            text: @tr("Drawing:");
+        }
+
+        datasheet-cell := DatasheetRowCell {
+            url: tabs[index].datasheet-url;
+            url-error: tabs[index].datasheet-url-error;
+            read-only: read-only;
+            label: datasheet-txt.text;
+            placeholder-text: @tr("URL to online package drawing (optional)");
+
+            text-edited(text) => {
+                tabs[index].datasheet-url = text;
+            }
+
+            text-accepted(text) => {
+                tabs[index].datasheet-url = text;
+                Backend.trigger-tab(section-index, index, TabAction.apply);
+            }
+
+            open-url-clicked(url) => {
+                Backend.trigger-tab(section-index, index, TabAction.open-datasheet);
             }
         }
     }
