@@ -95,6 +95,7 @@ public:
 
   // Board Color Schemes
   static const BaseColorScheme& boardLibrePcbDark() noexcept;
+  static const BaseColorScheme& boardLibrePcbLight() noexcept;
 
   // 3D View Color Schemes
   static const BaseColorScheme& view3dLibrePcbLight() noexcept;

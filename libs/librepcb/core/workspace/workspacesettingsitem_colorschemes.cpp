@@ -46,6 +46,7 @@ WorkspaceSettingsItem_ColorSchemes::WorkspaceSettingsItem_ColorSchemes(
     mBaseSchemes.append(&BaseColorScheme::schematicSolarizedDark());
   } else if (kind == Kind::BOARD) {
     mBaseSchemes.append(&BaseColorScheme::boardLibrePcbDark());  // Default
+    mBaseSchemes.append(&BaseColorScheme::boardLibrePcbLight());
   } else if (kind == Kind::VIEW_3D) {
     mBaseSchemes.append(&BaseColorScheme::view3dLibrePcbLight());  // Default
     mBaseSchemes.append(&BaseColorScheme::view3dLibrePcbDark());
