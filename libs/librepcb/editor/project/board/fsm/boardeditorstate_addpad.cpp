@@ -25,9 +25,8 @@
 #include "../../../undostack.h"
 #include "../../cmd/cmdboardnetsegmentadd.h"
 #include "../../cmd/cmdboardnetsegmentaddelements.h"
-#include "../../cmd/cmdboardnetsegmentedit.h"
-#include "../../cmd/cmdboardnetsegmentremove.h"
 #include "../../cmd/cmdboardpadedit.h"
+#include "../../cmd/cmdchangenetsignalofboardnetsegment.h"
 #include "../boardgraphicsscene.h"
 
 #include <librepcb/core/project/board/board.h>
@@ -541,17 +540,11 @@ bool BoardEditorState_AddPad::abortCommand(bool showErrMsgBox) noexcept {
 
 void BoardEditorState_AddPad::applySelectedNetSignal() noexcept {
   NetSignal* netsignal = getCurrentNetSignal();
-  if ((mIsUndoCmdActive) && (mCurrentPad) &&
-      (netsignal != mCurrentPad->getNetSegment()->getNetSignal())) {
+  if (mIsUndoCmdActive && mCurrentPad) {
     try {
       mContext.undoStack.appendToCmdGroup(
-          new CmdBoardNetSegmentRemove(*mCurrentPad->getNetSegment()));
-      std::unique_ptr<CmdBoardNetSegmentEdit> cmdEdit(
-          new CmdBoardNetSegmentEdit(*mCurrentPad->getNetSegment()));
-      cmdEdit->setNetSignal(netsignal);
-      mContext.undoStack.appendToCmdGroup(cmdEdit.release());
-      mContext.undoStack.appendToCmdGroup(
-          new CmdBoardNetSegmentAdd(*mCurrentPad->getNetSegment()));
+          new CmdChangeNetSignalOfBoardNetSegment(*mCurrentPad->getNetSegment(),
+                                                  netsignal));
     } catch (const Exception& e) {
       QMessageBox::critical(parentWidget(), tr("Error"), e.getMsg());
     }

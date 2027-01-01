@@ -33,6 +33,7 @@ namespace librepcb {
 
 class BI_Via;
 class LengthUnit;
+class NetSignal;
 class Project;
 
 namespace editor {
@@ -70,6 +71,7 @@ private:
   void buttonBoxClicked(QAbstractButton* button) noexcept;
   void accept() noexcept override;
   bool applyChanges() noexcept;
+  NetSignal* getSelectedNetSignal() const noexcept;
 
   // General
   Project& mProject;

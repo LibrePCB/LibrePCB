@@ -27,11 +27,7 @@
       </widget>
      </item>
      <item row="0" column="1">
-      <widget class="QLabel" name="lblNetSignal">
-       <property name="text">
-        <string notr="true">-</string>
-       </property>
-      </widget>
+      <widget class="QComboBox" name="cbxNetSignal"/>
      </item>
      <item row="1" column="0">
       <widget class="QLabel" name="label_5">
@@ -201,6 +197,7 @@
   </customwidget>
  </customwidgets>
  <tabstops>
+  <tabstop>cbxNetSignal</tabstop>
   <tabstop>edtPosX</tabstop>
   <tabstop>edtPosY</tabstop>
   <tabstop>edtDrillDiameter</tabstop>

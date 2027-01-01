@@ -598,6 +598,8 @@ add_library(
   project/cmd/cmdbusremove.h
   project/cmd/cmdchangebusofschematicbussegment.cpp
   project/cmd/cmdchangebusofschematicbussegment.h
+  project/cmd/cmdchangenetsignalofboardnetsegment.cpp
+  project/cmd/cmdchangenetsignalofboardnetsegment.h
   project/cmd/cmdchangenetsignalofschematicnetsegment.cpp
   project/cmd/cmdchangenetsignalofschematicnetsegment.h
   project/cmd/cmdcombineboardnetsegments.cpp
