@@ -24,6 +24,8 @@
 
 #include <QtCore>
 
+#include <algorithm>
+
 /*******************************************************************************
  *  Namespace
  ******************************************************************************/
@@ -33,12 +35,39 @@ namespace librepcb {
  *  General Methods
  ******************************************************************************/
 
-bool ClipperHelpers::allPointsInside(const ClipperLib::Path& points,
+ClipperLib::IntRect ClipperHelpers::boundingRect(
+    const ClipperLib::Path& path) noexcept {
+  if (path.empty()) {
+    return ClipperLib::IntRect{0, 0, 0, 0};
+  }
+  // Note: Like in ClipperLib, "top" is the minimum and "bottom" the maximum.
+  ClipperLib::IntRect rect{path.front().X, path.front().Y, path.front().X,
+                           path.front().Y};
+  for (const ClipperLib::IntPoint& p : path) {
+    rect.left = std::min(rect.left, p.X);
+    rect.top = std::min(rect.top, p.Y);
+    rect.right = std::max(rect.right, p.X);
+    rect.bottom = std::max(rect.bottom, p.Y);
+  }
+  return rect;
+}
+
+bool ClipperHelpers::rectsOverlap(const ClipperLib::IntRect& a,
+                                  const ClipperLib::IntRect& b,
+                                  const Length& margin) noexcept {
+  const ClipperLib::cInt m = margin.toNm();
+  return (a.left - m <= b.right) && (b.left <= a.right + m) &&
+      (a.top - m <= b.bottom) && (b.top <= a.bottom + m);
+}
+
+bool ClipperHelpers::allPointsInside(const ClipperLib::Paths& points,
                                      const ClipperLib::Path& path) {
   try {
-    for (const ClipperLib::IntPoint& p : points) {
-      if (ClipperLib::PointInPolygon(p, path) == 0) {
-        return false;
+    for (const ClipperLib::Path& pointsPath : points) {
+      for (const ClipperLib::IntPoint& point : pointsPath) {
+        if (ClipperLib::PointInPolygon(point, path) == 0) {
+          return false;
+        }
       }
     }
     return true;
@@ -46,22 +75,6 @@ bool ClipperHelpers::allPointsInside(const ClipperLib::Path& points,
     throw LogicError(
         __FILE__, __LINE__,
         QString("ClipperHelpers::allPointsInside() failed: %1").arg(e.what()));
-  }
-}
-
-bool ClipperHelpers::anyPointsInside(const ClipperLib::Path& points,
-                                     const ClipperLib::Path& path) {
-  try {
-    for (const ClipperLib::IntPoint& point : points) {
-      if (ClipperLib::PointInPolygon(point, path) > 0) {
-        return true;
-      }
-    }
-    return false;
-  } catch (const std::exception& e) {
-    throw LogicError(
-        __FILE__, __LINE__,
-        QString("ClipperHelpers::anyPointsInside() failed: %1").arg(e.what()));
   }
 }
 
@@ -83,18 +96,6 @@ bool ClipperHelpers::anyPointsInside(const ClipperLib::Paths& points,
   }
 }
 
-void ClipperHelpers::unite(ClipperLib::Paths& paths,
-                           ClipperLib::PolyFillType fillType) {
-  try {
-    ClipperLib::Clipper c;
-    c.AddPaths(paths, ClipperLib::ptSubject, true);
-    c.Execute(ClipperLib::ctUnion, paths, fillType, ClipperLib::pftEvenOdd);
-  } catch (const std::exception& e) {
-    throw LogicError(__FILE__, __LINE__,
-                     QString("Failed to unite paths: %1").arg(e.what()));
-  }
-}
-
 void ClipperHelpers::unite(ClipperLib::Paths& subject,
                            const ClipperLib::Paths& clip,
                            ClipperLib::PolyFillType subjectFillType,
@@ -104,22 +105,6 @@ void ClipperHelpers::unite(ClipperLib::Paths& subject,
     c.AddPaths(subject, ClipperLib::ptSubject, true);
     c.AddPaths(clip, ClipperLib::ptClip, true);
     c.Execute(ClipperLib::ctUnion, subject, subjectFillType, clipFillType);
-  } catch (const std::exception& e) {
-    throw LogicError(__FILE__, __LINE__,
-                     QString("Failed to unite paths: %1").arg(e.what()));
-  }
-}
-
-std::unique_ptr<ClipperLib::PolyTree> ClipperHelpers::uniteToTree(
-    const ClipperLib::Paths& paths, ClipperLib::PolyFillType fillType) {
-  try {
-    // Wrap the PolyTree object in a smart pointer since PolyTree cannot
-    // safely be copied (i.e. returned by value), it would lead to a crash!!!
-    std::unique_ptr<ClipperLib::PolyTree> result(new ClipperLib::PolyTree());
-    ClipperLib::Clipper c;
-    c.AddPaths(paths, ClipperLib::ptSubject, true);
-    c.Execute(ClipperLib::ctUnion, *result, fillType, ClipperLib::pftEvenOdd);
-    return result;
   } catch (const std::exception& e) {
     throw LogicError(__FILE__, __LINE__,
                      QString("Failed to unite paths: %1").arg(e.what()));
@@ -291,22 +276,32 @@ ClipperLib::Paths ClipperHelpers::treeToPaths(
   }
 }
 
+std::vector<ClipperLib::Paths> ClipperHelpers::splitTree(
+    const ClipperLib::PolyNode& node) {
+  std::vector<ClipperLib::Paths> areas;
+  for (const ClipperLib::PolyNode* outline : node.Childs) {  // notypo
+    Q_ASSERT(outline);
+    if (outline->IsHole()) throw LogicError(__FILE__, __LINE__);
+    ClipperLib::Paths area{outline->Contour};
+    for (const ClipperLib::PolyNode* hole : outline->Childs) {  // notypo
+      Q_ASSERT(hole);
+      if (!hole->IsHole()) throw LogicError(__FILE__, __LINE__);
+      area.push_back(hole->Contour);
+      for (ClipperLib::Paths& subarea : splitTree(*hole)) {  // can throw
+        areas.push_back(std::move(subarea));
+      }
+    }
+    areas.push_back(std::move(area));
+  }
+  return areas;
+}
+
 ClipperLib::Paths ClipperHelpers::flattenTree(
     const ClipperLib::PolyNode& node) {
   ClipperLib::Paths paths;
-  for (const ClipperLib::PolyNode* outlineChild : node.Childs) {  // notypo
-    Q_ASSERT(outlineChild);
-    if (outlineChild->IsHole()) throw LogicError(__FILE__, __LINE__);
-    ClipperLib::Paths holes;
-    for (ClipperLib::PolyNode* holeChild : outlineChild->Childs) {  // notypo
-      Q_ASSERT(holeChild);
-      if (!holeChild->IsHole()) throw LogicError(__FILE__, __LINE__);
-      holes.push_back(holeChild->Contour);
-      ClipperLib::Paths subpaths = flattenTree(*holeChild);  // can throw
-      paths.insert(paths.end(), subpaths.begin(), subpaths.end());
-    }
-    paths.push_back(
-        convertHolesToCutIns(outlineChild->Contour, holes));  // can throw
+  for (const ClipperLib::Paths& area : splitTree(node)) {  // can throw
+    const ClipperLib::Paths holes(area.begin() + 1, area.end());
+    paths.push_back(convertHolesToCutIns(area.front(), holes));  // can throw
   }
   return paths;
 }

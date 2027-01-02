@@ -40,6 +40,50 @@ class ClipperHelpersTest : public ::testing::Test {};
  *  Test Methods
  ******************************************************************************/
 
+TEST_F(ClipperHelpersTest, testBoundingRect) {
+  const ClipperLib::IntRect rect =
+      ClipperHelpers::boundingRect({{5, -3}, {-2, 7}, {1, 20}});
+  EXPECT_EQ(-2, rect.left);
+  EXPECT_EQ(-3, rect.top);
+  EXPECT_EQ(5, rect.right);
+  EXPECT_EQ(20, rect.bottom);
+}
+
+TEST_F(ClipperHelpersTest, testRectsOverlap) {
+  const ClipperLib::IntRect a{0, 0, 10, 10};
+  EXPECT_TRUE(ClipperHelpers::rectsOverlap(a, {2, 2, 3, 3}));  // Inside.
+  EXPECT_TRUE(ClipperHelpers::rectsOverlap({2, 2, 3, 3}, a));  // Around.
+  EXPECT_TRUE(ClipperHelpers::rectsOverlap(a, {10, 10, 20, 20}));  // Touching.
+  EXPECT_FALSE(ClipperHelpers::rectsOverlap(a, {15, 0, 20, 10}));  // Right.
+  EXPECT_FALSE(ClipperHelpers::rectsOverlap(a, {-9, 0, -5, 10}));  // Left.
+  EXPECT_FALSE(ClipperHelpers::rectsOverlap(a, {0, 15, 10, 20}));  // Above.
+  EXPECT_FALSE(ClipperHelpers::rectsOverlap(a, {0, -9, 10, -5}));  // Below.
+  EXPECT_FALSE(ClipperHelpers::rectsOverlap(a, {15, 0, 20, 10}, Length(4)));
+  EXPECT_TRUE(ClipperHelpers::rectsOverlap(a, {15, 0, 20, 10}, Length(5)));
+}
+
+TEST_F(ClipperHelpersTest, testSplitTree) {
+  // Area with two holes, one of them containing another area.
+  const ClipperLib::Paths paths{
+      {{0, 0}, {100, 0}, {100, 100}, {0, 100}},
+      {{10, 10}, {50, 10}, {50, 50}, {10, 50}},
+      {{20, 20}, {40, 20}, {40, 40}, {20, 40}},
+      {{60, 60}, {90, 60}, {90, 90}, {60, 90}},
+  };
+  const std::unique_ptr<ClipperLib::PolyTree> tree =
+      ClipperHelpers::uniteToTree(paths, {}, ClipperLib::pftEvenOdd,
+                                  ClipperLib::pftEvenOdd);
+  const std::vector<ClipperLib::Paths> areas = ClipperHelpers::splitTree(*tree);
+  ASSERT_EQ(2U, areas.size());
+  ASSERT_EQ(1U, areas.at(0).size());
+  EXPECT_EQ(400, ClipperLib::Area(areas.at(0).at(0)));
+  ASSERT_EQ(3U, areas.at(1).size());
+  EXPECT_EQ(10000, ClipperLib::Area(areas.at(1).at(0)));
+  // Note: The order of the holes doesn't matter, it may be changed if needed.
+  EXPECT_EQ(-900, ClipperLib::Area(areas.at(1).at(1)));
+  EXPECT_EQ(-1600, ClipperLib::Area(areas.at(1).at(2)));
+}
+
 // Test to reproduce https://github.com/LibrePCB/LibrePCB/issues/974
 TEST_F(ClipperHelpersTest, testConvertPathWithApproximate) {
   Path input({Vertex(Point(30875000, 32385000), -Angle::deg180()),

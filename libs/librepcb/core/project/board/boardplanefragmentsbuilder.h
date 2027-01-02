@@ -173,6 +173,7 @@ private:  // Methods
     Path path;
     UnsignedLength width;
     bool filled;
+    ClipperLib::IntRect pathBoundingRect = {};  // Populated in preprocessing.
   };
 
   struct ViaData {

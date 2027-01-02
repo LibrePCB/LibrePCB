@@ -2564,7 +2564,8 @@ ClipperLib::Paths BoardDesignRuleCheck::getBoardClearanceArea(
         outline.toOutlineStrokes(clearanceWidth), maxArcTolerance());
     result.insert(result.end(), clipperPaths.begin(), clipperPaths.end());
   }
-  ClipperHelpers::unite(result, ClipperLib::pftNonZero);
+  ClipperHelpers::unite(result, {}, ClipperLib::pftNonZero,
+                        ClipperLib::pftEvenOdd);
   return result;
 }
 
