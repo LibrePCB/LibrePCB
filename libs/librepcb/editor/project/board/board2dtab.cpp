@@ -1171,11 +1171,16 @@ bool Board2dTab::processSceneKeyReleased(
   return false;
 }
 
-QSet<const Layer*> Board2dTab::getVisibleCopperLayers() const noexcept {
+QSet<const Layer*> Board2dTab::getPlaneRebuildLayers() const noexcept {
+  // If airwires are visible, planes on *all* layers need to be rebuilt, to
+  // ensure the airwires are correct. See
+  // https://github.com/LibrePCB/LibrePCB/issues/1666.
+  const auto airWiresLayer = mLayers->get(ColorRole::boardAirWires());
+  const bool airWiresVisible = airWiresLayer && airWiresLayer->isVisible();
   QSet<const Layer*> layers;
-  foreach (const Layer* layer, mBoard.getCopperLayers()) {
+  for (const Layer* layer : mBoard.getCopperLayers()) {
     if (auto graphicsLayer = mLayers->get(*layer)) {
-      if (graphicsLayer->isVisible()) {
+      if (graphicsLayer->isVisible() || airWiresVisible) {
         layers.insert(layer);
       }
     }

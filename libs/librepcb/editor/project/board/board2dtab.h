@@ -129,7 +129,7 @@ public:
       const slint::language::KeyEvent& e) noexcept override;
   bool processSceneKeyReleased(
       const slint::language::KeyEvent& e) noexcept override;
-  QSet<const Layer*> getVisibleCopperLayers() const noexcept;
+  QSet<const Layer*> getPlaneRebuildLayers() const noexcept;
 
   // IF_GraphicsViewEventHandler
   bool graphicsSceneKeyPressed(

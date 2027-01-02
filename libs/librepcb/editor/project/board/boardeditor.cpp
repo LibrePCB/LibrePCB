@@ -303,7 +303,10 @@ void BoardEditor::startPlanesRebuild(bool force) noexcept {
     started = mPlanesBuilder->start(mBoard);
   } else {
     // Automatic rebuild -> only modified & visible layers. However, if the
-    // 3D view is open, all planes on outer layers are visible!
+    // 3D view is open, all planes on outer layers are visible! And if the
+    // airwires layer is visible, 2D tabs will return all copper layers to
+    // make sure airwires will be correct (see
+    // https://github.com/LibrePCB/LibrePCB/issues/1666).
     QSet<const Layer*> layers;
     if (!mActive3dTabs.isEmpty()) {
       layers.insert(&Layer::topCopper());
@@ -311,7 +314,7 @@ void BoardEditor::startPlanesRebuild(bool force) noexcept {
     }
     for (const auto& tab : std::as_const(mActive2dTabs)) {
       if (tab) {
-        layers |= tab->getVisibleCopperLayers();
+        layers |= tab->getPlaneRebuildLayers();
       }
     }
     started = mPlanesBuilder->start(mBoard, &layers);
