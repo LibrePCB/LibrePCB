@@ -30,6 +30,7 @@
 #include <QtCore>
 
 #include <memory>
+#include <vector>
 
 /*******************************************************************************
  *  Namespace / Forward Declarations
@@ -52,19 +53,18 @@ public:
   ~ClipperHelpers() = delete;
 
   // General Methods
-  static bool allPointsInside(const ClipperLib::Path& points,
-                              const ClipperLib::Path& path);
-  static bool anyPointsInside(const ClipperLib::Path& points,
+  static ClipperLib::IntRect boundingRect(
+      const ClipperLib::Path& path) noexcept;
+  static bool rectsOverlap(const ClipperLib::IntRect& a,
+                           const ClipperLib::IntRect& b,
+                           const Length& margin = Length(0)) noexcept;
+  static bool allPointsInside(const ClipperLib::Paths& points,
                               const ClipperLib::Path& path);
   static bool anyPointsInside(const ClipperLib::Paths& points,
                               const ClipperLib::Path& path);
-  static void unite(ClipperLib::Paths& paths,
-                    ClipperLib::PolyFillType fillType);
   static void unite(ClipperLib::Paths& subject, const ClipperLib::Paths& clip,
                     ClipperLib::PolyFillType subjectFillType,
                     ClipperLib::PolyFillType clipFillType);
-  static std::unique_ptr<ClipperLib::PolyTree> uniteToTree(
-      const ClipperLib::Paths& paths, ClipperLib::PolyFillType fillType);
   static std::unique_ptr<ClipperLib::PolyTree> uniteToTree(
       const ClipperLib::Paths& paths, const ClipperLib::Paths& clip,
       ClipperLib::PolyFillType subjectFillType,
@@ -94,6 +94,27 @@ public:
       const ClipperLib::Paths& paths, const Length& offset,
       const PositiveLength& maxArcTolerance);
   static ClipperLib::Paths treeToPaths(const ClipperLib::PolyTree& tree);
+  /**
+   * @brief Split a tree into its separate areas, without flattening them
+   *
+   * @param node  The tree to split.
+   *
+   * @return One item per area, each containing the outline followed by its
+   *         holes.
+   */
+  static std::vector<ClipperLib::Paths> splitTree(
+      const ClipperLib::PolyNode& node);
+
+  /**
+   * @brief Flatten a tree into separate areas with cut-ins
+   *
+   * Similar to #splitTree(), but converts hole paths to cut-ins, so a single
+   * path is returned per area, including all its holes.
+   *
+   * @param node  The tree to split.
+   *
+   * @return One path per area (containing cut-ins).
+   */
   static ClipperLib::Paths flattenTree(const ClipperLib::PolyNode& node);
 
   // Type Conversions

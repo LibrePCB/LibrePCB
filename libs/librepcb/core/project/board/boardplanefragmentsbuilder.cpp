@@ -328,9 +328,6 @@ BoardPlaneFragmentsBuilder::Result BoardPlaneFragmentsBuilder::run(
       }
       zone.outline = zone.transform.map(zone.outline.toClosedPath());
     }
-    for (PolygonData& polygon : data->polygons) {
-      polygon.path = polygon.transform.map(polygon.path);
-    }
     for (auto& tuple : data->holes) {
       std::get<2>(tuple) = std::get<0>(tuple).map(std::get<2>(tuple));
     }
@@ -341,6 +338,11 @@ BoardPlaneFragmentsBuilder::Result BoardPlaneFragmentsBuilder::run(
                       positiveToUnsigned(trace.width), false});
     }
     data->traces.clear();
+    for (PolygonData& polygon : data->polygons) {
+      polygon.path = polygon.transform.map(polygon.path);
+      polygon.pathBoundingRect = ClipperHelpers::boundingRect(
+          ClipperHelpers::convert(polygon.path, maxArcTolerance()));
+    }
 
     // Determine board area.
     QVector<Path> boardOutlines;
@@ -452,6 +454,23 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
         break;
       }
 
+      // Objects outside the bounding rect of the plane have no influence on
+      // the result, thus skip them since clipping is very expensive.
+      const ClipperLib::IntRect planeBoundingRect =
+          ClipperHelpers::boundingRect(planeOutline);
+      auto isNearPlane = [&](const ClipperLib::IntRect& boundingRect,
+                             const Length& clearance) {
+        return ClipperHelpers::rectsOverlap(boundingRect, planeBoundingRect,
+                                            clearance + *maxArcTolerance());
+      };
+      auto addRemovedAreas = [&](const ClipperLib::Paths& paths) {
+        for (const ClipperLib::Path& path : paths) {
+          if (isNearPlane(ClipperHelpers::boundingRect(path), Length(0))) {
+            removedAreas.push_back(path);
+          }
+        }
+      };
+
       // Collect other planes.
       for (auto otherIt = data->planes.begin(); otherIt != it; otherIt++) {
         if ((otherIt->layer == it->layer) &&
@@ -460,10 +479,12 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
               std::max(it->minClearanceToCopper, otherIt->minClearanceToCopper);
           ClipperLib::Paths clipperPaths = ClipperHelpers::convert(
               result.planes.value(otherIt->uuid), maxArcTolerance());
+          std::erase_if(clipperPaths, [&](const ClipperLib::Path& path) {
+            return !isNearPlane(ClipperHelpers::boundingRect(path), *clearance);
+          });
           ClipperHelpers::offset(clipperPaths, *clearance,
                                  maxArcTolerance());  // can throw
-          removedAreas.insert(removedAreas.end(), clipperPaths.begin(),
-                              clipperPaths.end());
+          addRemovedAreas(clipperPaths);
         }
       }
       if (mAbort) {
@@ -473,23 +494,19 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
       // Collect keepout zones.
       foreach (const KeepoutZoneData& zone, data->keepoutZones) {
         if (zone.boardLayers.contains(it->layer)) {
-          const ClipperLib::Path clipperPath =
-              ClipperHelpers::convert(zone.outline, maxArcTolerance());
-          removedAreas.push_back(clipperPath);
+          addRemovedAreas(
+              {ClipperHelpers::convert(zone.outline, maxArcTolerance())});
         }
       }
 
-      // Collect holes, if clearance to holes is enabled
+      // Collect holes, if clearance to holes is enabled.
       if (it->minClearanceToNpth) {
         foreach (const auto& tuple, data->holes) {
           const PositiveLength diameter(std::get<1>(tuple) +
                                         *(it->minClearanceToNpth) * 2);
           const QVector<Path> paths =
               std::get<2>(tuple)->toOutlineStrokes(diameter);
-          const ClipperLib::Paths clipperPaths =
-              ClipperHelpers::convert(paths, maxArcTolerance());
-          removedAreas.insert(removedAreas.end(), clipperPaths.begin(),
-                              clipperPaths.end());
+          addRemovedAreas(ClipperHelpers::convert(paths, maxArcTolerance()));
         }
       }
       if (mAbort) {
@@ -501,6 +518,11 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
         if ((via.startLayer->getCopperNumber() >
              it->layer->getCopperNumber()) ||
             (via.endLayer->getCopperNumber() < it->layer->getCopperNumber())) {
+          continue;
+        }
+        if (!isNearPlane(ClipperHelpers::boundingRect(
+                             {ClipperHelpers::convert(via.position)}),
+                         (via.diameter / 2) + *it->minClearanceToCopper)) {
           continue;
         }
         if (it->netSignal && (via.netSignal == it->netSignal)) {
@@ -529,7 +551,9 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
 
       // Collect traces & other strokes.
       foreach (const PolygonData& polygon, data->polygons) {
-        if (polygon.layer == it->layer) {
+        if ((polygon.layer == it->layer) &&
+            isNearPlane(polygon.pathBoundingRect,
+                        (polygon.width / 2) + *it->minClearanceToCopper)) {
           if (it->netSignal && (polygon.netSignal == it->netSignal)) {
             // Same net signal -> memorize as connected area.
             if (polygon.filled) {
@@ -578,6 +602,9 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
       }
 
       // Collect pads.
+      // Note: Unlike vias and traces, distant pads are not skipped early since
+      // determining their bounds (several geometries, holes and clearances) is
+      // too complex for the small speedup. The addRemovedAreas() is sufficient.
       ClipperLib::Paths thermalPadAreas;
       ClipperLib::Paths thermalPadAreasShrunk;
       ClipperLib::Paths thermalPadClearanceAreas;
@@ -642,8 +669,8 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
               ClipperLib::Paths tmp = ClipperHelpers::convert(
                   pad.transform.map(geometry.toOutlines()), maxArcTolerance());
               if (tmp.size() > 1) {
-                ClipperHelpers::unite(tmp,
-                                      ClipperLib::pftNonZero);  // can throw
+                ClipperHelpers::unite(tmp, {}, ClipperLib::pftNonZero,
+                                      ClipperLib::pftEvenOdd);  // can throw
               }
               thermalPadAreas.insert(thermalPadAreas.end(), tmp.begin(),
                                      tmp.end());
@@ -654,8 +681,8 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
                   pad.transform.map(geometry.withOffset(offset).toOutlines()),
                   maxArcTolerance());
               if (tmp.size() > 1) {
-                ClipperHelpers::unite(tmp,
-                                      ClipperLib::pftNonZero);  // can throw
+                ClipperHelpers::unite(tmp, {}, ClipperLib::pftNonZero,
+                                      ClipperLib::pftEvenOdd);  // can throw
               }
               thermalPadClearanceAreas.insert(thermalPadClearanceAreas.end(),
                                               tmp.begin(), tmp.end());
@@ -668,8 +695,7 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
               thermalPadAreasShrunk.insert(thermalPadAreasShrunk.end(),
                                            tmp.begin(), tmp.end());
             }
-            removedAreas.insert(removedAreas.end(), clipperPaths.begin(),
-                                clipperPaths.end());
+            addRemovedAreas(clipperPaths);
 
             // Also create cut-outs for each hole to ensure correct clearance
             // even if the pad outline is too small or invalid.
@@ -679,10 +705,8 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
                                            (clearance * 2));
                 paths =
                     pad.transform.map(hole.getPath()->toOutlineStrokes(width));
-                clipperPaths =
-                    ClipperHelpers::convert(paths, maxArcTolerance());
-                removedAreas.insert(removedAreas.end(), clipperPaths.begin(),
-                                    clipperPaths.end());
+                addRemovedAreas(
+                    ClipperHelpers::convert(paths, maxArcTolerance()));
               }
             }
           }
@@ -716,13 +740,15 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
         break;
       }
 
-      // Split thermal spokes and flatten result for detecting unconnected
-      // thermal spokes.
+      // Split thermal spokes for detecting unconnected thermal spokes. Do not
+      // flatten the areas yet since the overlapping edges of cut-ins would make
+      // further clipping operations very slow.
       std::unique_ptr<ClipperLib::PolyTree> tree =
           ClipperHelpers::subtractToTree(fragments, thermalPadAreasShrunk,
                                          ClipperLib::pftEvenOdd,
                                          ClipperLib::pftNonZero);  // can throw
-      fragments = ClipperHelpers::flattenTree(*tree);  // can throw
+      const std::vector<ClipperLib::Paths> areas =
+          ClipperHelpers::splitTree(*tree);  // can throw
       if (mAbort) {
         break;
       }
@@ -733,11 +759,10 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
             __FILE__, __LINE__,
             "Thermal pads inconsistency, please open a bug report.");
       }
-      auto isUnconnectedSpoke = [&](const ClipperLib::Path& fragment) {
+      auto isUnconnectedSpoke = [&](const ClipperLib::Paths& area) {
         std::optional<std::size_t> padIndex;
         for (std::size_t i = 0; i < thermalPadAreas.size(); ++i) {
-          if (ClipperHelpers::anyPointsInside(fragment,
-                                              thermalPadAreas.at(i))) {
+          if (ClipperHelpers::anyPointsInside(area, thermalPadAreas.at(i))) {
             if (padIndex) {
               return false;
             } else {
@@ -747,11 +772,14 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
         }
         return padIndex &&
             ClipperHelpers::allPointsInside(
-                   fragment, thermalPadClearanceAreas.at(*padIndex));
+                   area, thermalPadClearanceAreas.at(*padIndex));
       };
-      fragments.erase(std::remove_if(fragments.begin(), fragments.end(),
-                                     isUnconnectedSpoke),
-                      fragments.end());
+      fragments.clear();
+      for (const ClipperLib::Paths& area : areas) {
+        if (!isUnconnectedSpoke(area)) {
+          fragments.insert(fragments.end(), area.begin(), area.end());
+        }
+      }
       if (mAbort) {
         break;
       }
@@ -770,9 +798,24 @@ BoardPlaneFragmentsBuilder::LayerJobResult BoardPlaneFragmentsBuilder::runLayer(
 
       // If requested, remove unconnected fragments (islands).
       if (it->netSignal && (!it->keepIslands)) {
+        std::vector<ClipperLib::IntRect> areaBoundingRects;
+        areaBoundingRects.reserve(connectedNetSignalAreas.size());
+        for (const ClipperLib::Path& area : connectedNetSignalAreas) {
+          areaBoundingRects.push_back(ClipperHelpers::boundingRect(area));
+        }
         auto isIsland = [&](const ClipperLib::Path& p) {
+          // Clip only against nearby areas since clipping is very expensive.
+          const ClipperLib::IntRect boundingRect =
+              ClipperHelpers::boundingRect(p);
+          ClipperLib::Paths nearbyAreas;
+          for (std::size_t i = 0; i < areaBoundingRects.size(); ++i) {
+            if (ClipperHelpers::rectsOverlap(areaBoundingRects.at(i),
+                                             boundingRect)) {
+              nearbyAreas.push_back(connectedNetSignalAreas.at(i));
+            }
+          }
           ClipperLib::Paths intersections{p};
-          ClipperHelpers::intersect(intersections, connectedNetSignalAreas,
+          ClipperHelpers::intersect(intersections, nearbyAreas,
                                     ClipperLib::pftNonZero,
                                     ClipperLib::pftNonZero);  // can throw
           return intersections.empty();

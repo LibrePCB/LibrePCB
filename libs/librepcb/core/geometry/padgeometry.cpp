@@ -108,8 +108,8 @@ const QVector<Path> PadGeometry::toOutlines() const {
           ClipperLib::Paths paths =
               ClipperHelpers::convert(result, maxArcTolerance());
           std::unique_ptr<ClipperLib::PolyTree> tree =
-              ClipperHelpers::uniteToTree(paths,
-                                          ClipperLib::pftNonZero);  // can throw
+              ClipperHelpers::uniteToTree(paths, {}, ClipperLib::pftNonZero,
+                                          ClipperLib::pftEvenOdd);  // can throw
           paths = ClipperHelpers::flattenTree(*tree);  // can throw
           result = ClipperHelpers::convert(paths);
         }
