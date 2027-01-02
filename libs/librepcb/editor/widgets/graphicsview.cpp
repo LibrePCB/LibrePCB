@@ -419,6 +419,22 @@ bool GraphicsView::eventFilter(QObject* obj, QEvent* event) {
   return QWidget::eventFilter(obj, event);
 }
 
+void GraphicsView::drawBackground(QPainter* painter, const QRectF& rect) {
+  if (mScene) {
+    mScene->renderBackground(painter, rect);
+  } else {
+    QGraphicsView::drawBackground(painter, rect);
+  }
+}
+
+void GraphicsView::drawForeground(QPainter* painter, const QRectF& rect) {
+  if (mScene) {
+    mScene->renderForeground(painter, rect);
+  } else {
+    QGraphicsView::drawForeground(painter, rect);
+  }
+}
+
 /*******************************************************************************
  *  End of File
  ******************************************************************************/
