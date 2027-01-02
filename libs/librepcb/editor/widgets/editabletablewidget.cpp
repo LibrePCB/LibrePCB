@@ -134,7 +134,7 @@ void EditableTableWidget::reset() {
 
 bool EditableTableWidget::edit(const QModelIndex& index, EditTrigger trigger,
                                QEvent* event) {
-  if (mReadOnly) {
+  if (mReadOnly || (state() == EditingState)) {
     return false;
   } else {
     return QTableView::edit(index, trigger, event);
