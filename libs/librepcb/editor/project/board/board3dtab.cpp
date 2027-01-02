@@ -32,7 +32,6 @@
 #include "boardeditor.h"
 
 #include <librepcb/core/project/board/board.h>
-#include <librepcb/core/project/board/boardplanefragmentsbuilder.h>
 #include <librepcb/core/project/circuit/circuit.h>
 #include <librepcb/core/project/project.h>
 #include <librepcb/core/workspace/colorrole.h>
